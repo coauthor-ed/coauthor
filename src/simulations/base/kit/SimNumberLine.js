@@ -16,15 +16,25 @@
  *   fracLabel(v, den) -> ['frac', n, d] | string
  *   join(...parts) -> { svg, over }      concatenate parts
  *   NUMBER_LINE_CSS                      overlay label CSS (add to the scene CSS)
+ * Powers ruler (the times-b ruler of logarithms and orders of magnitude; spec in SimNumberLineSpec):
+ *   const pr = powersRuler({ rect, base, kMin, kMax, labels: 'num' | 'pow', neg, steps, zone, labelSize });
+ *   pr.x(k) pr.xOf(value) pr.stepOf(value) pr.valueAt(k)     step k sits at base^k; value at step log_b(value)
+ *   powersRulerSvg(pr, { tone, lit, steps, stepWord, zoneText, zoneSub, arrows }) -> { svg, over, at }
+ *       track, ticks, base^k labels (fractions / superscripts as HTML), the step row, the hatched "no place"
+ *       box for 0 and negatives; at: { label: { k: { x, y } }, step: { k: { x, y } } } anchors for a flight
+ *   powerMarkerSvg(pr, value, { text, math, tone, lift, below, pop, fall, slot, of }) -> { svg, over, hit, place, k, x, y }
+ *       value > 0 on the ruler: a markerSvg pin at its step (place 'step' or 'between'); value <= 0: a ball
+ *       resting in the no-place box, slot i of n (place 'none'; fall: true drops it in); off the ends: place 'off', nothing drawn
+ *   POWERS_RULER_CSS                     NUMBER_LINE_CSS plus the fall and the box words (add to the scene CSS)
  * Tones: series numbers 1..8 or 'accent' | 'good' | 'bad' | 'warning'.
  */
 import { esc } from 'simulations/base/SimUi.js';
-import { fmtNum, fracHtml } from './SimText.js';
+import { fmtNum, fracHtml, supHtml } from './SimText.js';
 import { tone as T, chip, fill, stroke, shade, glossOf, cushionCircle } from './SimSvg.js';
 
-import { numberLine, probTrack, fracLabel } from './SimNumberLineSpec.js';
+import { numberLine, probTrack, fracLabel, powersRuler, powerLabel } from './SimNumberLineSpec.js';
 import { lookOf } from './lookProfile.js';
-export { numberLine, probTrack, fracLabel };
+export { numberLine, probTrack, fracLabel, powersRuler, powerLabel };
 
 const EPS = 1e-9;
 const col = (t) => (typeof t === 'number' ? T(t) : `var(--sim-${t})`);
@@ -67,7 +77,8 @@ export function numberLineSvg(nl, o = {}) {
   return { svg, over };
 }
 
-/** A pin at v with a chip (text, or math HTML with math: true). @opts text, math, tone, grab, below, lift, pop */
+/** A pin at v with a chip (text, or math HTML with math: true). size: the chip's size class ('sm' | 'big'), chipCls: extra
+ * chip classes (both additive, default none). @opts text, math, tone, grab, below, lift, pop, size, chipCls */
 export function markerSvg(nl, v, o = {}) {
   const c = col(o.tone ?? 'accent'), x = nl.x(v), dir = o.below ? 1 : -1, lift = o.lift ?? 46, hy = nl.y + dir * lift, r = 13;
   let svg = `<g class="${o.grab ? 'sv-drag' : ''} ${o.pop != null ? 'sv-pop' : ''}" style="${o.pop != null ? `--d:${o.pop}s;` : ''}">`
@@ -78,7 +89,8 @@ export function markerSvg(nl, v, o = {}) {
   svg += '</g>';
   const cy = hy + dir * (r + 24);
   const cx = Math.max(nl.rect.x + 70, Math.min(nl.rect.x + nl.rect.w - 70, x));
-  const over = o.text != null ? chip(o.text, cx, cy, { tone: o.tone ?? 'accent', math: o.math, delay: o.pop, cls: o.pop != null ? 'sv-pop' : '' }) : '';
+  const cls = [o.pop != null ? 'sv-pop' : '', o.chipCls ?? ''].filter(Boolean).join(' ');
+  const over = o.text != null ? chip(o.text, cx, cy, { tone: o.tone ?? 'accent', math: o.math, delay: o.pop, cls, size: o.size }) : '';
   return { svg, over, hit: { x, y: hy, r: r + 16 } };
 }
 
@@ -121,4 +133,116 @@ export function lensSvg(nl, a, b, sub, o = {}) {
 /** Overlay label CSS (fraction labels). Add it to the scene CSS. */
 export const NUMBER_LINE_CSS = `
 .nl-lab { position: absolute; transform: translateX(-50%); font-weight: 800; line-height: 1; }
+`;
+
+/**
+ * The powers ruler (see powersRuler): track and ticks as numberLineSvg, labels base^k under the ticks (numbers,
+ * stacked fractions, or b^k superscripts), the step row (pr.steps or o.steps: 'below' | 'above' | false), and the
+ * hatched "no place" box left of the track's start (pr.zone). o.lit: step(s) whose label lights (an accent
+ * underlay). o.stepWord: a caption at the row's left end (off by default; it shares room with the box words).
+ * o.zoneText ('no place'), o.zoneSub ('0 and below'): the box words, under the box, left-aligned.
+ * Returns { svg, over, at: { label: { k: { x, y } }, step: { k: { x, y } } } } (centres, for a flight).
+ * @opts tone, lit, steps, stepWord, zoneText, zoneSub, arrows, labelSize
+ */
+/** The powers ruler's step row and step word, design px (14 px rendered at a 0.84 host scale). */
+const STEP_PX = 17;
+
+export function powersRulerSvg(pr, o = {}) {
+  const size = o.labelSize ?? pr.labelSize ?? 20, y = pr.y;
+  const lit = new Set([].concat(o.lit ?? []).map(Number));
+  // Focus ids (data-narr, additive): o.zoneNarr on the box and its words, o.stepNarr { k: id } on step k's label + underlay.
+  const nar = (n) => (n ? ` data-narr="${n}"` : '');
+  const zn = nar(o.zoneNarr);
+  const base = numberLineSvg({ ...pr, ticks: pr.ticks.map((t) => ({ ...t, label: null })) }, { tone: o.tone, arrows: o.arrows });
+  let svg = '', over = '';
+  const at = { label: {}, step: {} };
+  const ly = y + 22 + size * 0.8;
+  for (const tk of pr.ticks) {
+    const x = pr.x(tk.v), on = lit.has(tk.v), lab = tk.label, sn = nar(o.stepNarr?.[tk.v]);
+    if (lab == null) continue;
+    at.label[tk.v] = { x, y: ly - size * 0.35 };
+    if (on) {
+      const w = Array.isArray(lab) ? (lab[0] === 'frac' ? Math.max(String(lab[1]).length, String(lab[2]).length) : String(lab[1]).length + 1) * size * 0.66 + 18 : String(lab).length * size * 0.62 + 18;
+      const top = Array.isArray(lab) && lab[0] === 'frac' ? y + 16 : ly - size - 2, h = Array.isArray(lab) && lab[0] === 'frac' ? size * 2.3 + 8 : size + 12;
+      svg += `<rect${sn} x="${(x - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="10" ${fill('color-mix(in oklab, var(--sim-accent) 24%, transparent)', 'stroke:var(--sim-accent);stroke-width:2.5')}/>`;
+    }
+    const colr = 'var(--sim-label)';
+    if (Array.isArray(lab) && lab[0] === 'frac') over += `<span${sn} class="nl-lab nl-pfrac" style="left:${x}px;top:${y + 20}px;color:${colr};font-size:${size + 2}px">${fracHtml(lab[1], lab[2])}</span>`;
+    else if (Array.isArray(lab)) over += `<span${sn} class="nl-lab nl-pow" style="left:${x}px;top:${(ly - size * 0.95).toFixed(1)}px;color:${colr};font-size:${size + 2}px">${supHtml(lab[1], lab[2] < 0 ? '\u2212' + -lab[2] : String(lab[2]))}</span>`;
+    else svg += `<text${sn} x="${x}" y="${ly}" text-anchor="middle" style="fill:${colr};font-size:${size}px">${esc(lab)}</text>`;
+  }
+  const rows = o.steps !== undefined ? o.steps : pr.steps;
+  if (rows) {
+    // Below: under the tallest label (a stacked fraction reaches about y + 20 + 2.1 size).
+    const tall = pr.ticks.some((t) => Array.isArray(t.label) && t.label[0] === 'frac');
+    const sy = rows === 'above' ? y - 30 : tall ? y + 20 + size * 2.1 + 22 : ly + 30;
+    for (const tk of pr.ticks) {
+      if (!tk.step) continue;
+      const x = pr.x(tk.v);
+      at.step[tk.v] = { x, y: sy - 5 };
+      svg += `<text x="${x}" y="${sy}" text-anchor="middle" style="fill:var(--sim-label-muted);font-size:${STEP_PX}px">${tk.v < 0 ? '\u2212' + -tk.v : tk.v}</text>`;
+    }
+    if (o.stepWord) svg += `<text x="${pr.x0 - 18}" y="${sy}" text-anchor="end" style="fill:var(--sim-label-muted);font-size:${STEP_PX}px">${esc(o.stepWord)}</text>`;
+  }
+  if (pr.zone) {
+    const z = pr.zone, bad = 'var(--sim-bad)';
+    svg += `<rect${zn} x="${z.x0}" y="${z.y0}" width="${z.x1 - z.x0}" height="${z.y1 - z.y0}" rx="14" ${fill(`color-mix(in oklab, ${bad} 9%, transparent)`)}/>`;
+    // Hatch: 45-degree segments computed inside the box (no pattern ids: two rulers can share a stage).
+    const ix0 = z.x0 + 5, ix1 = z.x1 - 5, iy0 = z.y0 + 5, iy1 = z.y1 - 5;
+    let d = '';
+    for (let c = ix0 + iy0 + 14; c < ix1 + iy1; c += 14) {
+      const xa = Math.max(ix0, c - iy1), xb = Math.min(ix1, c - iy0);
+      if (xb - xa < 3) continue;
+      d += `M${xa.toFixed(1)} ${(c - xa).toFixed(1)}L${xb.toFixed(1)} ${(c - xb).toFixed(1)}`;
+    }
+    svg += `<path${zn} d="${d}" ${stroke(`color-mix(in oklab, ${bad} 38%, transparent)`, 2.5)}/>`
+      + `<rect${zn} x="${z.x0}" y="${z.y0}" width="${z.x1 - z.x0}" height="${z.y1 - z.y0}" rx="14" ${stroke(bad, 2.5, 'stroke-dasharray:7 6')}/>`;
+    const text = o.zoneText ?? 'no place', sub = o.zoneSub ?? '0 and below';
+    if (text) over += `<span${zn} class="nl-zone-word" style="left:${z.x0}px;top:${z.y1 + 8}px">${esc(text)}</span>`;
+    if (sub) over += `<span${zn} class="nl-zone-sub" style="left:${z.x0}px;top:${z.y1 + 32}px">${esc(sub)}</span>`;
+  }
+  return { svg: base.svg + svg, over: base.over + over, at };
+}
+
+/**
+ * A value on the powers ruler. value > 0 inside kMin..kMax: markerSvg at step log_b(value) (all markerSvg options;
+ * place 'step' on a tick, 'between' off one). value <= 0: a ball resting in the no-place box at slot i of n (o.slot,
+ * o.of), its chip (o.text, default the value) above it; o.fall: it drops in (CSS, once per paint that passes it).
+ * Off the ends (or no box): place 'off', nothing drawn. Returns { svg, over, hit, place, k, x, y }.
+ * size: the chip's size class (default none on a step, 'sm' in the box); either way the chip text is at least
+ * 17 design px (class nl-pchip), so it reads 14 px at a 0.84 host scale.
+ * @opts text, math, tone, grab, lift, below, pop, fall, slot, of, size
+ */
+export function powerMarkerSvg(pr, value, o = {}) {
+  const k = pr.stepOf(value);
+  if (k != null) {
+    if (k < pr.kMin - 1e-9 || k > pr.kMax + 1e-9) return { svg: '', over: '', hit: null, place: 'off', k, x: null, y: null };
+    const m = markerSvg(pr, k, { ...o, chipCls: 'nl-pchip' });
+    return { ...m, place: Number.isInteger(k) ? 'step' : 'between', k, x: pr.x(k), y: pr.y };
+  }
+  const spot = pr.zoneSlot?.(o.slot ?? 0, o.of ?? 1);
+  if (!spot) return { svg: '', over: '', hit: null, place: 'off', k: null, x: null, y: null };
+  const c = col(o.tone ?? 'bad'), r = 13, drop = Math.round(spot.y - (pr.y - (o.lift ?? 46)));
+  const anim = o.fall ? ` class="nl-fall" style="--fall:${drop}px;--d:${o.pop ?? 0}s"` : '';
+  const svg = `<g${anim}>${cushionCircle(spot.x, spot.y, r, c)}</g>`;
+  const text = o.text ?? fmtNum(value).replace('-', '\u2212');
+  const over = text !== '' ? chip(text, spot.x, spot.y - r - 18, { tone: o.tone ?? 'bad', size: o.size ?? 'sm', math: o.math, cls: o.fall ? 'nl-fall nl-pchip' : 'nl-pchip', delay: o.fall ? (o.pop ?? 0) : undefined })
+    .replace('style="', `style="--fall:${drop}px;`) : '';
+  return { svg, over, hit: { x: spot.x, y: spot.y, r: r + 16 }, place: 'none', k: null, x: spot.x, y: spot.y };
+}
+
+/** NUMBER_LINE_CSS plus the powers ruler's parts (fall, box words, b^k labels, marker chips). Add it to the scene CSS.
+ * Text floor: every powers-ruler text is at least 17 design px (labelSize too: keep it >= 18), so it reads 14 px at a
+ * 0.84 host scale (content-block side panel at 1280x720). */
+export const POWERS_RULER_CSS = NUMBER_LINE_CSS + `
+.nl-pow { white-space: nowrap; }
+.nl-pow .sim-sup { line-height: 1; vertical-align: 0.55em; font-size: max(17px, 0.68em); }
+.nl-pfrac .sim-frac { font-size: max(17px, 0.82em); }
+.nl-zone-word { position: absolute; font-weight: 800; font-size: 17px; color: var(--sim-label); white-space: nowrap; line-height: 1.2; }
+.nl-zone-sub { position: absolute; font-weight: 700; font-size: 17px; color: var(--sim-label-muted); white-space: nowrap; line-height: 1.2; }
+.sv-stage .nl-pchip:not(.sv-chip--big) { font-size: 18px; }
+.sv-stage .nl-pchip.sv-chip--sm { font-size: 17px; }
+.sv-stage .nl-pchip .sim-sup, .sv-stage .nl-pchip .sim-sub { font-size: max(17px, 0.72em); }
+.sv-stage .nl-fall { animation: nl-fall 0.75s cubic-bezier(0.45, 0, 0.75, 0.4) both; animation-delay: var(--d, 0s); }
+@keyframes nl-fall { from { translate: 0 calc(-1 * var(--fall, 80px)); opacity: 0.2; } 12% { opacity: 1; } 72% { translate: 0 0; } 86% { translate: 0 -7px; } to { translate: 0 0; } }
 `;

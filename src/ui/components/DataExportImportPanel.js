@@ -2,8 +2,10 @@ import { LitElement, html, css } from 'lit';
 import { ProgressStore } from '../../core/ProgressStore.js';
 import { showConfirm } from './dialogs.js';
 import { btn3dStyles } from '../sharedStyles.js';
-import { iconDownload, iconUpload } from '../icons/uiIcons.js';
+import { iconDownload, iconUpload, iconShare, iconFork } from '../icons/uiIcons.js';
+import { SyncFileService } from '../../core/sync/SyncFileService.js';
 import './GuideHelp.js';
+import './SyncDevicesPanel.js';
 
 /**
  * <data-export-import-panel> — export/import of a profile's own IndexedDB
@@ -29,6 +31,17 @@ import './GuideHelp.js';
  * this file dropped these stores entirely instead of gating them, which
  * silently broke restoring any course a parent had actually registered —
  * fixed after a real cross-browser restore surfaced it.
+ *
+ * Q-104 adds the manual sync route (fallback 4): "Send to another device"
+ * and "Merge from another device". Restore overwrites; merge combines, by
+ * the per-store rules in core/sync/mergeRules.js, and never deletes. All the
+ * logic is in core/sync/SyncFileService.js (invariant 8); this panel only
+ * picks files, asks the parent which child is which, and shows counts.
+ * The parent area is a menu surface, never mid-lesson; the service also
+ * refuses on a lesson, test or practice route.
+ *
+ * Q-104 step 3 puts <sync-devices-panel> (WebRTC, SyncDevicesPanel.js) above
+ * the two file cards; the file route stays as the always-works fallback.
  */
 const TRUST_GATED_STORES = ['courseSources', 'courseSourceAggregators'];
 export class DataExportImportPanel extends LitElement {
@@ -36,6 +49,22 @@ export class DataExportImportPanel extends LitElement {
     /* Shown inside the parent area's "Backup and restore" dialog. */
     :host { display: block; color: var(--text-main); font-family: var(--font-family); }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+    .sync-head { margin: var(--space-5) 0 var(--space-3); font-family: var(--font-heading); font-weight: var(--heading-weight); font-size: 1rem; }
+    .or-file { margin: var(--space-4) 0 var(--space-2); font-size: 0.86rem; color: var(--text-muted); }
+    .merge {
+      margin-top: var(--space-3); padding: var(--space-4); display: grid; gap: var(--space-3);
+      border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface);
+    }
+    .merge p { margin: 0; font-size: 0.88rem; line-height: 1.45; color: var(--text-muted); }
+    .merge label { display: grid; gap: var(--space-1); font-size: 0.9rem; font-weight: var(--fw-strong); }
+    .merge select {
+      min-height: 44px; padding: 0 var(--space-3); font: inherit; font-weight: normal;
+      color: var(--text-main); background: var(--bg-surface);
+      border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-sm);
+    }
+    .merge .counts { margin: 0; padding-left: var(--space-5); font-size: 0.88rem; color: var(--text-main); }
+    .merge .row-btns { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
+    .merge .row-btns .btn-3d { min-height: 44px; }
     .action {
       display: flex; flex-direction: column; gap: var(--space-3);
       padding: var(--space-4); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md);
@@ -54,20 +83,29 @@ export class DataExportImportPanel extends LitElement {
   static properties = {
     _busy: { type: Boolean, state: true },
     _status: { type: Object, state: true },
+    _merge: { type: Object, state: true },
   };
 
   constructor() {
     super();
     this._busy = false;
     this._status = null;
+    this._merge = null;
   }
 
   // Every store — the trust gate on TRUST_GATED_STORES applies at import
   // time, not export; there's no reason to leave your own data out of your
-  // own backup.
+  // own backup. The one exception is the meta row sync_pairing (the sync
+  // group secret), dropped in _buildExportBlob below.
   async _exportableStoreNames(db) {
     return [...db.objectStoreNames];
   }
+
+  // Q-104 step 3: meta rows that belong to this device only. The sync group
+  // secret never goes into a file; on restore, this device keeps its own id
+  // and group (a copied deviceId would make two devices look like one, and
+  // they would ignore each other's hello).
+  static DEVICE_LOCAL_META = ['deviceId', 'sync_pairing'];
 
   /** @returns {Promise<Blob>} */
   async _buildExportBlob() {
@@ -76,6 +114,9 @@ export class DataExportImportPanel extends LitElement {
     for (const name of await this._exportableStoreNames(db)) {
       stores[name] = await db.getAll(name);
     }
+    if (stores.meta) stores.meta = stores.meta.filter((r) => r?.key !== 'sync_pairing');
+    // Feedback pictures are Blobs, which JSON cannot hold: backups keep the text only.
+    if (stores.feedback) stores.feedback = stores.feedback.map(({ shots, ...r }) => r);
     const payload = {
       app: 'CoAuthor',
       schemaVersion: db.version,
@@ -180,6 +221,7 @@ export class DataExportImportPanel extends LitElement {
         if (!Array.isArray(rows)) continue;
         const tx = db.transaction(storeName, 'readwrite');
         for (const row of rows) {
+          if (storeName === 'meta' && DataExportImportPanel.DEVICE_LOCAL_META.includes(row?.key)) continue;
           // eslint-disable-next-line no-await-in-loop
           await tx.store.put(row);
         }
@@ -238,6 +280,133 @@ export class DataExportImportPanel extends LitElement {
     return written;
   }
 
+  // ---- Q-104: send to / merge from another device -------------------
+
+  async _handleSyncExport() {
+    this._busy = true;
+    this._status = null;
+    try {
+      const { blob, filename } = await SyncFileService.exportFile();
+      this._downloadBlob(blob, filename);
+      this._status = { type: 'ok', text: 'Sync file downloaded. Open it on the other device with "Merge from another device".' };
+    } catch (e) {
+      this._status = { type: 'err', text: `Could not make the sync file: ${e.message}` };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _handlePickMerge() {
+    this.shadowRoot.getElementById('merge-file-input').click();
+  }
+
+  async _handleMergeChosen(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    this._status = null;
+    this._merge = null;
+    if (!SyncFileService.canMergeNow()) {
+      this._status = { type: 'err', text: 'Finish or leave the lesson or test first, then merge.' };
+      return;
+    }
+    this._busy = true;
+    try {
+      const parsed = await SyncFileService.parse(await file.text());
+      if (parsed.sameDevice) throw new Error('That file was made on this device. Open it on the other device instead.');
+      if (!parsed.snap.profiles.length) throw new Error('That file has no child in it.');
+      const { localProfiles, matches } = await SyncFileService.matches(parsed.snap);
+      const decisions = Object.fromEntries(matches.map((m) => [m.remote.profileId, m.suggest]));
+      // D61: the other device's courses this one lacks come with the merge.
+      const newCourses = await SyncFileService.newCourses(parsed.courses).catch(() => []);
+      this._merge = { snap: parsed.snap, courses: parsed.courses, newCourses, localProfiles, matches, decisions, preview: null };
+      await this._refreshPreview();
+    } catch (err) {
+      this._status = { type: 'err', text: `Merge failed: ${err.message}` };
+      this._merge = null;
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  async _refreshPreview() {
+    if (!this._merge) return;
+    const preview = await SyncFileService.preview(this._merge.snap, this._merge.decisions);
+    this._merge = { ...this._merge, preview };
+  }
+
+  async _setDecision(remoteId, value) {
+    this._status = null;
+    this._merge = { ...this._merge, decisions: { ...this._merge.decisions, [remoteId]: value }, preview: null };
+    try { await this._refreshPreview(); } catch (e) { this._status = { type: 'err', text: `Merge failed: ${e.message}` }; }
+  }
+
+  async _confirmMerge() {
+    const m = this._merge;
+    if (!m) return;
+    this._busy = true;
+    try {
+      if (await SyncFileService.firstMerge()) {
+        // First merge on this device: keep a safety copy, as restore does.
+        this._downloadBlob(await this._buildExportBlob(), `coauthor-backup-before-merge-${new Date().toISOString().slice(0, 10)}.json`);
+      }
+      const res = await SyncFileService.apply(m.snap, m.decisions, { via: 'file' });
+      // Courses after the rows (D61), before the reload: a course that cannot
+      // load here waits and is tried again later (see Sync with another device).
+      const cr = await SyncFileService.addCourses(m.courses || [], res.map || {}).catch(() => ({ added: [], pending: [] }));
+      this._merge = null;
+      const parts = [];
+      if (res.total) parts.push(`Merged ${res.total} record${res.total === 1 ? '' : 's'}.`);
+      if (cr.added.length) parts.push(`Added from your other device: ${cr.added.map((a) => a.title).join(', ')}.`);
+      const waiting = (cr.pending || []).filter((p) => (m.newCourses || []).some((c) => c.bundleId === p.bundleId));
+      if (waiting.length) parts.push(`Not reachable from here yet: ${waiting.map((p) => p.title).join(', ')}. It will be tried again later.`);
+      const reload = res.total || cr.added.length;
+      this._status = { type: 'ok', text: parts.length ? `${parts.join(' ')}${reload ? ' Reloading...' : ''}` : 'Nothing new: this device already had everything in that file.' };
+      if (reload) setTimeout(() => window.location.reload(), waiting.length ? 4000 : 1200);
+    } catch (e) {
+      this._status = { type: 'err', text: `Merge failed: ${e.message}` };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _mergeView() {
+    const m = this._merge;
+    if (!m) return '';
+    const label = (p) => `${p.avatar ? `${p.avatar} ` : ''}${p.name || 'Unnamed'}`;
+    const c = m.preview?.counts || {};
+    const names = [
+      ['lessonProgress', 'lesson', 'lessons'], ['questionAttempts', 'answer', 'answers'],
+      ['testAttempts', 'finished test or practice walk', 'finished tests and practice walks'],
+      ['xpEvents', 'XP award', 'XP awards'], ['courseNotes', 'saved note', 'saved notes'],
+      ['enrollments', 'course choice', 'course choices'], ['profiles', 'new child', 'new children'],
+    ];
+    const anyChosen = Object.values(m.decisions).some((d) => d && d !== 'skip');
+    const nc = (m.newCourses || []).length;
+    return html`
+      <div class="merge" role="group" aria-label="Merge from another device">
+        <p>Which child on this device is each child in the file? Progress is combined; nothing on this device is removed.</p>
+        ${m.matches.map((x) => html`
+          <label>
+            <span>${label(x.remote)} (from the other device)</span>
+            <select @change=${(e) => this._setDecision(x.remote.profileId, e.target.value)} ?disabled=${this._busy}>
+              ${m.localProfiles.map((p) => html`<option value=${p.profileId} ?selected=${m.decisions[x.remote.profileId] === p.profileId}>Same child as ${label(p)}</option>`)}
+              <option value="new" ?selected=${m.decisions[x.remote.profileId] === 'new'}>Add as a new child on this device</option>
+              <option value="skip" ?selected=${m.decisions[x.remote.profileId] === 'skip'}>Skip this child</option>
+            </select>
+          </label>
+        `)}
+        ${m.preview ? (m.preview.total || nc ? html`
+          <ul class="counts">${names.filter(([k]) => c[k]).map(([k, one, many]) => html`<li>${c[k]} ${c[k] === 1 ? one : many}</li>`)}${nc ? html`<li>${nc === 1 ? 'A course' : `${nc} courses`} this device does not have yet: ${m.newCourses.map((x) => x.title).join(', ')}</li>` : ''}</ul>
+        ` : html`<p>${anyChosen ? 'Nothing new: this device already has everything in that file.' : 'No child chosen.'}</p>`) : html`<p>Checking...</p>`}
+        <div class="row-btns">
+          <button class="btn-3d btn-secondary btn-sm" ?disabled=${this._busy} @click=${() => { this._merge = null; }}>Cancel</button>
+          <button class="btn-3d btn-primary btn-sm" ?disabled=${this._busy || !m.preview || !(m.preview.total || nc)} @click=${this._confirmMerge}>Merge</button>
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     return html`
       <div class="actions">
@@ -253,6 +422,23 @@ export class DataExportImportPanel extends LitElement {
         </div>
         <input id="import-file-input" type="file" accept="application/json,.json" @change=${this._handleFileChosen}>
       </div>
+      <h3 class="sync-head">Use on two devices</h3>
+      <sync-devices-panel></sync-devices-panel>
+      <p class="or-file">Or move progress with a file (works offline, any size):</p>
+      <div class="actions">
+        <div class="action">
+          <h3>Send to another device</h3>
+          <p>Downloads a small file with lessons, answers, XP, notes and courses. Send it to the other device and merge it there.</p>
+          <button class="btn-3d btn-secondary btn-sm" ?disabled=${this._busy} @click=${this._handleSyncExport}>${iconShare} Make sync file</button>
+        </div>
+        <div class="action">
+          <h3>Merge from another device</h3>
+          <p>Combines that file with this device. Works in any order, and opening the same file twice changes nothing.</p>
+          <button class="btn-3d btn-secondary btn-sm" ?disabled=${this._busy} @click=${this._handlePickMerge}>${iconFork} Merge a file</button>
+        </div>
+        <input id="merge-file-input" type="file" accept="application/json,.json" @change=${this._handleMergeChosen}>
+      </div>
+      ${this._mergeView()}
       ${this._status ? html`<div class="status ${this._status.type}" role="status">${this._status.text}</div>` : ''}
       <guide-help slug="backing-up-progress" label="Backing up and moving progress"></guide-help>
     `;

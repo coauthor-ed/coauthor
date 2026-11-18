@@ -52,6 +52,22 @@ export class QuestionBase extends LookMixin(LitElement) {
     /* The hint button's inline style names no face, so it fell to the UA's
        button font (Arial); plain keeps every small text in the look's sans. */
     :host([data-look="plain"]) .hints-section button { font-family: inherit; }
+    /* "Need a hint?": a flat chip with a lip, a full 44px touch target on a
+       phone (it measured 160x28 before), kept quiet in the hint's ink. */
+    .hints-section { margin: 10px 0 8px; }
+    .hint-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      min-height: 44px; padding: 0 16px; box-sizing: border-box;
+      border-radius: var(--radius-pill); border: var(--rule-w) solid var(--border-color);
+      background: var(--bg-surface); color: var(--hint-ink);
+      box-shadow: var(--lip) var(--lip-color);
+      font: inherit; font-family: var(--font-ui, inherit); font-weight: var(--fw-strong); font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .hint-chip:active { transform: translateY(2px); box-shadow: none; }
+    .hint-chip:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset, 2px); }
+    :host([data-look="plain"]) .hint-chip { border-radius: var(--radius-sm); border-width: 1px; box-shadow: none; }
+    :host([data-look="plain"]) .hint-chip:active { transform: none; }
     .stem {
       font-size: var(--fs-stem);
       font-weight: var(--fw-stem);
@@ -328,6 +344,11 @@ export class QuestionBase extends LookMixin(LitElement) {
    *  every QuestionBase subclass that doesn't track its own separate submit
    *  flag — one that does (e.g. structured-descriptive@1) overrides this. */
   isAnswered() { return this._isRevealed; }
+
+  /** Whether the unit sits in the input row after renderInput(). A subclass
+   *  that places the unit inside its own control (numeric-value@1's keypad,
+   *  Q-123) returns false. */
+  _showsRowUnit() { return true; }
 
   /** Called by TestEngine to score the question */
   evaluate() {
@@ -628,7 +649,7 @@ export class QuestionBase extends LookMixin(LitElement) {
           <p class="qp-panel-head">Your answer</p>
           <div class="input-row">
             ${this.renderInput()}
-            ${d.unit ? html`<span class="unit">${d.unit}</span>` : ''}
+            ${d.unit && this._showsRowUnit() ? html`<span class="unit">${d.unit}</span>` : ''}
           </div>
           ${!this._isRevealed ? renderPanelCheck(d.id, String(this._value ?? '').trim() !== '') : ''}
           ${renderPanelVerdict(result)}
@@ -663,15 +684,15 @@ export class QuestionBase extends LookMixin(LitElement) {
       </div>
       <div class="input-row">
         ${this.renderInput()}
-        ${this._data.unit ? html`<span class="unit">${this._data.unit}</span>` : ''}
+        ${this._data.unit && this._showsRowUnit() ? html`<span class="unit">${this._data.unit}</span>` : ''}
       </div>
 
       ${showHints ? html`
-        <div class="hints-section" style="margin-top: 14px; margin-bottom: 12px;">
+        <div class="hints-section">
           ${this._hintLevel < hints.length ? html`
             <button
               type="button"
-              style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 6px; padding: 5px 12px; font-size: 0.85rem; color: var(--hint-ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-strong); box-shadow: 0 1px 2px var(--hint-shadow);"
+              class="hint-chip"
               @click=${() => { this._hintLevel++; }}
             >
               <span>${hintMark} Need a hint? (${this._hintLevel}/${hints.length})</span>

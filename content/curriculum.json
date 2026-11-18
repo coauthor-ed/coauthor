@@ -39280,6 +39280,62 @@
                 "en": "Circle Construction Techniques"
               },
               "order": 8
+            },
+            {
+              "id": "area-and-unit-squares",
+              "name": {
+                "en": "Area And Unit Squares"
+              },
+              "order": 9
+            },
+            {
+              "id": "area-of-rectangles-and-parallelograms",
+              "name": {
+                "en": "Area Of Rectangles And Parallelograms"
+              },
+              "order": 10
+            },
+            {
+              "id": "area-of-triangles",
+              "name": {
+                "en": "Area Of Triangles"
+              },
+              "order": 11
+            },
+            {
+              "id": "herons-formula",
+              "name": {
+                "en": "Heron's Formula"
+              },
+              "order": 12
+            },
+            {
+              "id": "area-of-quadrilaterals",
+              "name": {
+                "en": "Area Of Quadrilaterals"
+              },
+              "order": 13
+            },
+            {
+              "id": "brahmaguptas-formula",
+              "name": {
+                "en": "Brahmagupta's Formula"
+              },
+              "order": 14
+            },
+            {
+              "id": "squaring-a-rectangle",
+              "name": {
+                "en": "Squaring A Rectangle"
+              },
+              "order": 15
+            },
+            {
+              "id": "area-of-circle",
+              "name": {
+                "en": "Area Of A Circle"
+              },
+              "order": 16
             }
           ]
         },

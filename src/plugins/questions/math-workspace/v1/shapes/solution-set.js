@@ -185,7 +185,8 @@ export class MwSolutionSet extends MwShapeBase {
         this._wrongs++;
         this.bridge?.brokeStep?.();
         const f = M.evalAt(unwrapPlaceholders(v), {});
-        this._msg = `${fmtNum(f)} is not a root: put it into the equation and the two sides do not match.`;
+        const note = this.mistakeNote(unwrapPlaceholders(v), { index: this._set.length - 1, anchor: this.shadowRoot?.querySelector('.roots') });
+        this._msg = note || `${fmtNum(f)} is not a root: put it into the equation and the two sides do not match.`;
       }
       this._evaluateDone(false);
     }

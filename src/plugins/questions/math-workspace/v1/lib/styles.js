@@ -19,7 +19,7 @@ export const mwBaseStyles = css`
   }
   * { box-sizing: border-box; }
   /* Keep scrolled-to things clear of the lesson's sticky action bar. */
-  .mw-card, .row, .bubble, .fork, .keypad, .done { scroll-margin-bottom: calc(128px + var(--mw-dock, 0px)); scroll-margin-top: 84px; }
+  .mw-card, .row, .bubble, .fork, .ghost-branch, .keypad, .done { scroll-margin-bottom: calc(128px + var(--mw-dock, 0px)); scroll-margin-top: 84px; }
 
   /* ---- math-field skin -------------------------------------------- */
   math-field {
@@ -407,6 +407,23 @@ export const mwTrailStyles = css`
   .moved-note { font-size: 0.78rem; color: var(--text-muted); margin: 0 0 4px 8px; display: flex; align-items: center; gap: 6px; }
   .moved-swatch { width: 12px; height: 12px; border-radius: 4px; background: var(--mw-moved-bg); box-shadow: 0 2px 0 var(--mw-moved-lip); }
 
+  /* Worked lines (prefill / given): the question's own working, shown in a
+     calm "worked example" style - dashed, tinted, no node pulse. */
+  .node.given {
+    background: color-mix(in srgb, var(--primary-light) 60%, var(--bg-surface));
+    border-color: color-mix(in srgb, var(--primary-color) 45%, var(--border-color));
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--primary-color) 35%, var(--border-hover));
+    color: var(--primary-color);
+  }
+  .node.given svg { width: 18px; height: 18px; }
+  .mw-card.line.given {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--primary-color) 40%, var(--border-color));
+    background: color-mix(in srgb, var(--primary-light) 35%, var(--bg-surface));
+    box-shadow: none;
+  }
+  .line.given .preview { cursor: default; }
+  .line .tag.worked { color: var(--primary-color); }
   .start-card {
     padding: 8px 12px;
     font-size: 1.3rem;

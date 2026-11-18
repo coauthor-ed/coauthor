@@ -29,6 +29,7 @@ import { needsNudge, markDiscoverSeen } from '../core/discoverNudge.js';
 // (the page's own images and data go first).
 const BROWSE_ROUTES = new Set(['home', 'module-dashboard', 'course-dashboard']);
 const ENGINE_WARM_DELAY_MS = 1500;
+const MANIFEST_REFRESH_DELAY_MS = 3000; // Q-109: course manifest re-read, after the first screen
 
 const FIREFLIES = Array.from({ length: 9 }, () => html`<i style="${[
   `left:${(Math.random() * 100).toFixed(1)}%`,
@@ -461,7 +462,15 @@ export class AppShell extends LitElement {
     // library, respecting anything the user has already added/removed —
     // see CourseSourceManager.js) chains after it so the cache is warm
     // before it runs, same fire-and-forget reasoning.
-    CourseSourceManager.init().then(() => CourseSourceManager.seedDefaults());
+    // Q-109: then re-read each added course's manifest.json (throttled about
+    // once a day per course, online only, failures keep the old copy; all
+    // rules in core/manifestRefresh.js), a little after open so it never
+    // competes with the first screen. The module loads only then.
+    CourseSourceManager.init().then(() => CourseSourceManager.seedDefaults()).then(() => {
+      setTimeout(() => {
+        import('../core/manifestRefresh.js').then((m) => m.refreshInstalledManifests()).catch(() => {});
+      }, MANIFEST_REFRESH_DELAY_MS);
+    });
 
     // Same fire-and-forget reasoning as above — mints this install's
     // deviceId once, ahead of the first enrollment write that would
@@ -616,7 +625,7 @@ export class AppShell extends LitElement {
     // lesson would ever give it (e.g. a companion-graph question's own
     // reasonable 40/60 text/graph split, starved down to a genuinely
     // unreadable sliver on an otherwise-wide desktop window).
-    this._setImmersive(route === 'lesson-session' || route === 'test-session' || route === 'content-preview');
+    this._setImmersive(route === 'lesson-session' || route === 'test-session' || route === 'content-preview' || route === 'practice-view');
     // An embedded preview (the landing page's iframe) shows the slide alone.
     this._embed = route === 'content-preview' && params?.embed === '1';
     this.toggleAttribute('data-embed', this._embed);
@@ -715,6 +724,11 @@ export class AppShell extends LitElement {
     } else if (route === 'home') {
       await import('./views/HomeDashboard.js');
       this.currentView = html`<home-dashboard .userName="${user.name}" .adult="${AuthService.isAdult(user)}" .profileId="${activeProfileId}"></home-dashboard>`;
+    } else if (route === 'practice-view') {
+      // Q-94: the practice run, trail, fire and badges (quill), or the calm
+      // Daily review (plain). The view picks by LookManager itself.
+      await import('./views/practice/PracticeView.js');
+      this.currentView = html`<practice-view .profileId="${activeProfileId}" .screen="${params.screen || ''}" .query="${params.query || {}}"></practice-view>`;
     } else if (route === 'discover-view') {
       await import('./views/DiscoverView.js');
       this.currentView = html`<discover-view .profileId="${activeProfileId}" .sub="${params.id || ''}"></discover-view>`;

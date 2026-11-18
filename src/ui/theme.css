@@ -929,3 +929,341 @@ a:hover { text-decoration: underline; }
 @media (max-height: 460px) and (orientation: landscape) {
   :root { --appbar-offset: 0px; }
 }
+
+/* ==== Q-94 PRACTICE (Lamp Trail) TOKENS: BEGIN ====================================
+   Practice-as-a-game (owner D45). --pr-* is the trail world (day in light, night in
+   dark), --tale-* the story scenes, --chai-* and --jug-* the two companions and --bdg-*
+   badge enamel (brand colours: the same in both themes, like --quill-*). Appended as
+   one block; nothing above it changes. */
+:root {
+  /* The Lamp Trail world: day in light, night in dark (look card rule 5). */
+  --pr-sky-top: #8fcdf0;
+  --pr-sky-mid: #c9e8fa;
+  --pr-sky-low: #ffeccb;
+  --pr-sun: #ffd98a;
+  --pr-sun-halo: rgb(255 217 138 / 0.4);
+  --pr-star: rgb(255 255 255 / 0);
+  --pr-cloud: #ffffff;
+  --pr-cloud-lo: #e3effb;
+  --pr-peak-far: #bccff0;
+  --pr-peak-mid: #94b0e3;
+  --pr-peak-near: #7392d6;
+  --pr-snow: #ffffff;
+  --pr-snow-lo: #dce7fb;
+  --pr-hill: #7dc08f;
+  --pr-hill-lo: #5aa574;
+  --pr-hill-far: #a5d6ab;
+  --pr-pine: #3f8a67;
+  --pr-pine-lo: #2c6b4f;
+  --pr-trail: #f8e6bd;
+  --pr-trail-edge: #d6b571;
+  --pr-trail-ahead: #e9e4d2;
+  --pr-rock: #9aa3c4;
+  --pr-rock-lo: #7882a8;
+  --pr-water: #6fc3e8;
+  --pr-water-hi: #c5ecfb;
+  --pr-fog: rgb(255 255 255 / 0.82);
+  --pr-post: #4a4168;
+  --pr-post-hi: #6a5f8f;
+  --pr-lamp-off: #d9d4c4;
+  --pr-lamp-off-rim: #b7b09b;
+  --pr-lamp-glow: rgb(255 190 50 / 0.5);
+  --pr-lamp-glow-soft: rgb(255 190 50 / 0.24);
+  --pr-tent: #ef7f55;
+  --pr-tent-lo: #c85a36;
+  --pr-tent-2: #4b6ad3;
+  --pr-tent-2-lo: #3a55b0;
+  --pr-flag: #ef5d7a;
+  --pr-wood: #8a5a36;
+  --pr-wood-lo: #5f3b22;
+  --pr-stage-rim: #cfdcf2;
+  --pr-on-sky: #1f2a55;
+  --pr-on-sky-soft: #40507f;
+  --pr-sky-panel: rgb(255 255 255 / 0.78);
+  --pr-sky-panel-rim: rgb(255 255 255 / 0.9);
+  --pr-ember-bg: #fff1dc;
+  --pr-ember-rim: #f3c98f;
+  --pr-ember-ink: #8a4a12;
+  --pr-combo-bg: #fff3cf;
+  --pr-combo-rim: #f0c04a;
+  --pr-combo-ink: #6b4700;
+  --pr-locked: #d9d6ca;
+  --pr-locked-lo: #bdb9a9;
+  --pr-locked-ink: #6b685d;
+  --pr-shelf: #f3e7cf;
+  --pr-shelf-lip: #d9c49a;
+  --pr-shelf-back: #fbf5e6;
+  /* Round 2: story scenes and the fog walk. The telescope view is a night sky in both themes. */
+  --tale-night-top: #0b0e33;
+  --tale-night-low: #262a78;
+  --tale-star: rgb(255 252 236 / 0.8);
+  --tale-star-big: #fff3c4;
+  --tale-line: rgb(255 226 140 / 0.75);
+  --tale-jug-light: rgb(217 242 106 / 0.12);
+  --pr-fog-thick: rgb(246 248 255 / 0.94);
+  --pr-fog-edge: rgb(255 255 255 / 0.5);
+  /* fixes2: fog as flat chips with a solid lip (story fog bands, the map's fog label). */
+  --pr-fog-band: #f3f6ff;
+  --pr-fog-lip: #c9d1ec;
+
+  /* NEW: Chai the red panda, the practice companion. */
+  --chai-fur: #ea7440;
+  --chai-fur-hi: #f79a5e;
+  --chai-fur-lo: #c9552b;
+  --chai-dark: #4b2a22;
+  --chai-dark-hi: #6a3c2f;
+  --chai-cream: #fff5e6;
+  --chai-cream-lo: #f7dfc0;
+  --chai-ring: #fbc28e;
+  --chai-nose: #2e1612;
+  --chai-eye: #2a1512;
+  --chai-glint: #ffffff;
+  --chai-cheek: rgb(255 130 120 / 0.5);
+  --chai-tongue: #ff7b93;
+  --chai-scarf: #22b39a;
+  --chai-scarf-lo: #158573;
+  --chai-scarf-dot: #d6fff5;
+  --chai-lantern: #ffd25e;
+  --chai-lantern-hot: #fff6d0;
+  --chai-lantern-frame: #3d3558;
+  --chai-lantern-frame-hi: #5c5282;
+  --chai-cup: #f4efe4;
+  --chai-cup-lo: #d8cfbd;
+  --chai-tea: #c98a4b;
+  --chai-steam: rgb(255 255 255 / 0.85);
+  --chai-shadow: rgb(20 16 40 / 0.22);
+  --jug-body: #3d3565;
+  --jug-body-hi: #584d8c;
+  --jug-face: #fff1dc;
+  --jug-glow: #d9f26a;
+  --jug-glow-hot: #fbffd6;
+  --jug-glow-halo: rgb(217 242 106 / 0.38);
+  --jug-wing: rgb(190 225 255 / 0.75);
+  --jug-wing-rim: #8fc2ee;
+  --jug-cheek: rgb(255 140 150 / 0.55);
+  /* NEW: lamps, fire and badge enamel. A lit lamp is the same gold by day and by night. */
+  --pr-lamp-lit: #ffcf4d;
+  --pr-lamp-hot: #fff6d0;
+  --pr-lamp-lit-rim: #d9960b;
+  --pr-lamp-half: #f3dfa6;
+  --pr-lamp-half-rim: #c9a654;
+  --pr-ember: #f0914a;
+  --pr-flame-out: #ff7a3c;
+  --pr-flame-mid: #ffb347;
+  --pr-flame-core: #fff0b3;
+  --pr-log: #7a4a2a;
+  --pr-log-lo: #4f2d18;
+  --pr-log-ring: #d9a676;
+  --bdg-gold: #ffc53d;
+  --bdg-gold-hi: #ffe493;
+  --bdg-gold-lo: #d99a0b;
+  --bdg-silver: #cfd6e6;
+  --bdg-silver-hi: #f3f6fc;
+  --bdg-silver-lo: #98a3bd;
+  --bdg-bronze: #e39a62;
+  --bdg-bronze-hi: #f7c79f;
+  --bdg-bronze-lo: #b66a35;
+  --bdg-night: #262b6b;
+  --bdg-night-hi: #3b4196;
+  --bdg-sky: #58a8ea;
+  --bdg-sky-hi: #a8d5fb;
+  --bdg-teal: #2fb39a;
+  --bdg-teal-lo: #1d8572;
+  --bdg-coral: #f0704f;
+  --bdg-coral-lo: #c44d31;
+  --bdg-violet: #8d68d8;
+  --bdg-violet-lo: #6a48b3;
+  --bdg-rose: #f06a93;
+  --bdg-rose-lo: #c4456e;
+  --bdg-green: #58b947;
+  --bdg-green-lo: #3d8f2f;
+  --bdg-cream: #fff5e6;
+  --bdg-ink: #2a2140;
+  --bdg-white: #ffffff;
+  --bdg-ribbon: #4b6ad3;
+  --bdg-ribbon-lo: #3550ad;
+}
+html[data-theme="dark"] {
+  --pr-sky-top: #090c2c;
+  --pr-sky-mid: #171a52;
+  --pr-sky-low: #3a2f7a;
+  --pr-sun: #fff3c4;
+  --pr-sun-halo: rgb(255 243 196 / 0.16);
+  --pr-star: rgb(255 252 236 / 0.85);
+  --pr-cloud: #2b2f73;
+  --pr-cloud-lo: #20245e;
+  --pr-peak-far: #2c3180;
+  --pr-peak-mid: #22276a;
+  --pr-peak-near: #1a1e56;
+  --pr-snow: #cdd8ff;
+  --pr-snow-lo: #8e9fe0;
+  --pr-hill: #17424a;
+  --pr-hill-lo: #10323a;
+  --pr-hill-far: #1d4c58;
+  --pr-pine: #0f3038;
+  --pr-pine-lo: #0a2229;
+  --pr-trail: #5a5aa6;
+  --pr-trail-edge: #33346f;
+  --pr-trail-ahead: #2c2f66;
+  --pr-rock: #3a3f86;
+  --pr-rock-lo: #2a2e68;
+  --pr-water: #2a4f9a;
+  --pr-water-hi: #5d86d6;
+  --pr-fog: rgb(190 200 255 / 0.5);
+  --pr-post: #9aa0e0;
+  --pr-post-hi: #c3c7f5;
+  --pr-lamp-off: #3a3d7c;
+  --pr-lamp-off-rim: #5b5fa6;
+  --pr-lamp-glow: rgb(255 204 92 / 0.42);
+  --pr-lamp-glow-soft: rgb(255 204 92 / 0.2);
+  --pr-tent: #d86a45;
+  --pr-tent-lo: #a34a2c;
+  --pr-tent-2: #5b78dc;
+  --pr-tent-2-lo: #3f58b0;
+  --pr-flag: #ff7d97;
+  --pr-wood: #7a5236;
+  --pr-wood-lo: #4a2f1c;
+  --pr-stage-rim: #2c2f6e;
+  --pr-on-sky: #f4f2ff;
+  --pr-on-sky-soft: #c9c9f0;
+  --pr-sky-panel: rgb(22 24 70 / 0.72);
+  --pr-sky-panel-rim: rgb(170 180 255 / 0.3);
+  --pr-ember-bg: #3a2a1c;
+  --pr-ember-rim: #7a5226;
+  --pr-ember-ink: #ffcf8f;
+  --pr-combo-bg: #3d3220;
+  --pr-combo-rim: #b9850f;
+  --pr-combo-ink: #ffe29a;
+  --pr-locked: #3a382f;
+  --pr-locked-lo: #2c2a23;
+  --pr-locked-ink: #a19d90;
+  --pr-shelf: #34312a;
+  --pr-shelf-lip: #1f1d18;
+  --pr-shelf-back: #2a2822;
+  --tale-night-top: #070920;
+  --tale-night-low: #1f2366;
+  --tale-star: rgb(255 252 236 / 0.85);
+  --tale-star-big: #fff3c4;
+  --tale-line: rgb(255 226 140 / 0.7);
+  --tale-jug-light: rgb(217 242 106 / 0.16);
+  --pr-fog-thick: rgb(200 208 255 / 0.62);
+  --pr-fog-edge: rgb(190 200 255 / 0.3);
+  --pr-fog-band: #6c74b4;
+  --pr-fog-lip: #474e8c;
+}
+/* ==== Q-94 PRACTICE (Lamp Trail) TOKENS: END ====================================== */
+/* ==== Q-106 COMIC STORY LOOK TOKENS: BEGIN =========================================
+   The comic look (registry/looks.json "comic", owner D44 + D46; look pack
+   content-repo-template/packs/look/comic). --comic-* holds every colour value;
+   src/looks/comic/look.css only maps the app's own tokens onto these names
+   under html[data-look="comic"], so no other look reads them. Light is the
+   day edition (newsprint), dark the night edition (lamplit ink on midnight).
+   Bubbles stay paper-coloured at night (D46). Appended as one block; nothing
+   above it changes. Contrast: untracked/november-impl/Q-106/contrast.md. */
+:root {
+  --comic-font-display: 'Dela Gothic One', 'Fredoka', system-ui, sans-serif;
+  --comic-font-letter: 'Fredoka', 'Manrope', system-ui, sans-serif;
+  --comic-font-body: 'Manrope', 'Nunito', system-ui, sans-serif;
+  --comic-ink-w: 3px;
+  --comic-ink-w-thin: 2px;
+  --comic-gutter: 14px;
+  --comic-offset: 5px 6px;
+  --comic-radius-bubble: 22px;
+  --comic-dot: 7px;
+  --comic-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --comic-page: #e9dfc6;
+  --comic-page-dot: rgb(42 37 32 / 0.10);
+  --comic-paper: #fbf6e7;
+  --comic-ink: #211c18;
+  --comic-shadow: rgb(33 28 24 / 0.92);
+  --comic-text: #211c18;
+  --comic-text-soft: #4a433d;
+  --comic-accent: #a3324a;
+  --comic-caption-fill: #f6d66b;
+  --comic-caption-ink: #211c18;
+  --comic-caption-next: #5c4d2a;
+  --comic-bubble-fill: #fffdf6;
+  --comic-bubble-text: #211c18;
+  --comic-bubble-next: #5f5850;
+  --comic-bubble-line: #211c18;
+  --comic-word-sweep: rgb(244 178 35 / 0.55);
+  --comic-tag-fill: #211c18;
+  --comic-tag-ink: #fbf6e7;
+  --comic-sfx-fill: #f4b223;
+  --comic-sfx-alt: #e8566f;
+  --comic-sfx-stroke: #211c18;
+  --comic-tone-gold: #f2b632;
+  --comic-tone-sage: #a9cba0;
+  --comic-tone-sky: #9cc3e6;
+  --comic-tone-rose: #f2b0a4;
+  --comic-tone-night: #2b2c6b;
+  --comic-tone-dot: rgb(33 28 24 / 0.16);
+  --comic-tone-dot-night: rgb(255 240 200 / 0.10);
+  --comic-glow: rgb(255 176 64 / 0.42);
+  --comic-title-ink: #211c18;
+  --comic-title-em: #8a1f3a;
+  --comic-btn-fill: #e8566f;
+  --comic-btn-ink: #211c18;
+  --comic-lens-rim: #2e6e63;
+  --comic-lens-rim-ink: #fbf6e7;
+  --comic-lens-fill: #f3f0e2;
+  --comic-ok: #2f6b3a;
+  --comic-ok-fill: #d9ebcf;
+  --comic-no: #a3324a;
+  --comic-no-fill: #f6d9d6;
+  --comic-chrome: #fbf6e7;
+  --comic-chrome-ink: #211c18;
+  --comic-focus-ring: #1f5fb8;
+  --comic-grain-opacity: 0.35;
+  /* A panel the story has not reached yet: its art shows through this veil. */
+  --comic-ahead-veil: rgb(233 223 198 / 0.62);
+}
+html[data-theme="dark"] {
+  --comic-page: #11131c;
+  --comic-page-dot: rgb(243 234 214 / 0.06);
+  --comic-paper: #1d2130;
+  --comic-ink: #ece2c9;
+  --comic-shadow: rgb(0 0 0 / 0.75);
+  --comic-text: #f3ead6;
+  --comic-text-soft: #d3c9b3;
+  --comic-accent: #f28aa0;
+  --comic-caption-fill: #e3b64a;
+  --comic-caption-ink: #1a160f;
+  --comic-caption-next: #4d3c14;
+  --comic-bubble-fill: #f1e7cf;
+  --comic-bubble-text: #1a160f;
+  --comic-bubble-next: #575041;
+  --comic-bubble-line: #0b0c12;
+  --comic-word-sweep: rgb(240 185 60 / 0.6);
+  --comic-tag-fill: #ece2c9;
+  --comic-tag-ink: #11131c;
+  --comic-sfx-fill: #f0b93c;
+  --comic-sfx-alt: #f07a90;
+  --comic-sfx-stroke: #0b0c12;
+  --comic-tone-gold: #7d5a17;
+  --comic-tone-sage: #45684b;
+  --comic-tone-sky: #35557f;
+  --comic-tone-rose: #8f4f58;
+  --comic-tone-night: #181a45;
+  --comic-tone-dot: rgb(0 0 0 / 0.28);
+  --comic-tone-dot-night: rgb(255 240 200 / 0.08);
+  --comic-glow: rgb(255 176 64 / 0.30);
+  --comic-title-ink: #fbf3df;
+  --comic-title-em: #ffd87a;
+  --comic-btn-fill: #f07a90;
+  --comic-btn-ink: #11131c;
+  --comic-lens-rim: #3f8f80;
+  --comic-lens-rim-ink: #0b0c12;
+  --comic-lens-fill: #262b3d;
+  --comic-ok: #8fd18a;
+  --comic-ok-fill: #1f3523;
+  --comic-no: #f28aa0;
+  --comic-no-fill: #3a2129;
+  --comic-chrome: #181b27;
+  --comic-chrome-ink: #f3ead6;
+  --comic-focus-ring: #8fb8f0;
+  --comic-grain-opacity: 0.18;
+  --comic-ahead-veil: rgb(17 19 28 / 0.6);
+}
+/* ==== Q-106 COMIC STORY LOOK TOKENS: END =========================================== */

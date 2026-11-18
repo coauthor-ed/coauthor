@@ -626,10 +626,19 @@ export class ArcadeScene extends SimScene {
   _drawHud(ctx, c) {
     const r = this.run;
     if (!r) return;
-    ctx.fillStyle = alpha(mix(c.bgDeep, c.bgSurface, 0.45), 0.92);
+    // the cabinet's top panel: a solid bar with a solid lip under it (flat, no gloss)
+    const panel = mix(c.bgDeep, c.bgSurface, 0.6);
+    ctx.fillStyle = panel;
     ctx.fillRect(0, 0, W, HUD_H);
-    ctx.fillStyle = alpha(c.stroke, 0.5);
-    ctx.fillRect(0, HUD_H - 2, W, 2);
+    if (lookOf().lip > 0) {
+      ctx.fillStyle = darken(panel, 0.32);
+      ctx.fillRect(0, HUD_H - 5, W, 5);
+      ctx.fillStyle = alpha(c.accent, 0.55);
+      ctx.fillRect(0, HUD_H - 6.5, W, 1.5);
+    } else {
+      ctx.fillStyle = alpha(c.stroke, 0.5);
+      ctx.fillRect(0, HUD_H - 2, W, 2);
+    }
     const phone = this.phoneUi(), hudPx = this.uiPx(16, 11);
     const still = this._reduced();
     const pop = still ? 0 : Math.max(0, 1 - (this.clock - r.scoreT) * 3.5);
@@ -938,16 +947,24 @@ export class ArcadeScene extends SimScene {
     const n = Math.max(6, Math.min(26, Math.floor(w / sp)));
     const step = w / n, lit = Math.round(u * n);
     const col = o.col ?? c.gold;
+    // a marquee strip: bulbs sit in a recessed track; a lit bulb has its own rim and lip, an unlit one is a socket
+    const tr = r * 2.1, well = darken(mix(c.bgDeep, c.bgSurface, 0.6), 0.2);   // a recess in the HUD panel, in both themes
+    ctx.fillStyle = darken(well, 0.25);
+    rr(ctx, x - 2, y - tr, w + 4, tr * 2, tr); ctx.fill();
+    ctx.fillStyle = well;
+    rr(ctx, x - 2, y - tr + 1.5, w + 4, tr * 2 - 1.5, tr); ctx.fill();
     for (let i = 0; i < n; i++) {
       const bx = x + step * (i + 0.5);
       if (i < lit) {
-        ctx.fillStyle = alpha(col, 0.3);
-        ctx.beginPath(); ctx.arc(bx, y, r * 1.85, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = darken(col, 0.45);
+        ctx.beginPath(); ctx.arc(bx, y + 1.2, r * 1.12, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(bx, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(bx, y, r * 1.12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = lighten(col, 0.5);
+        ctx.beginPath(); ctx.arc(bx, y, r * 0.5, 0, Math.PI * 2); ctx.fill();
       } else {
-        ctx.fillStyle = mix(c.bgSurface, c.stroke, 0.55);
-        ctx.beginPath(); ctx.arc(bx, y, r * 0.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = mix(well, c.stroke, 0.7);
+        ctx.beginPath(); ctx.arc(bx, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
       }
     }
   }
@@ -1190,13 +1207,14 @@ export class ArcadeScene extends SimScene {
       ctx.lineWidth = 3;
       rr(ctx, x - 6, y - 6, w + 12, h + 16, r + 6); ctx.stroke();
     }
-    ctx.fillStyle = col;
-    rr(ctx, x, y + 4 * L.lip, w, h, r); ctx.fill();
-    ctx.fillStyle = c.bgDeep;
+    // a card you could pick up: a raised face, a rim in its tone, a darker solid lip
+    ctx.fillStyle = darken(col, 0.42);
+    rr(ctx, x, y + 5 * L.lip, w, h, r); ctx.fill();
+    ctx.fillStyle = c.raised ?? c.bgSurface;
     rr(ctx, x, y, w, h, r); ctx.fill();
     ctx.strokeStyle = col;
-    ctx.lineWidth = 2.5 * L.rim;
-    rr(ctx, x + 1.25, y + 1.25, w - 2.5, h - 2.5, Math.max(0, r - 1)); ctx.stroke();
+    ctx.lineWidth = 3.5 * L.rim;
+    rr(ctx, x + 1.75 * L.rim, y + 1.75 * L.rim, w - 3.5 * L.rim, h - 3.5 * L.rim, Math.max(0, r - 1.75)); ctx.stroke();
     if (item && typeof item === 'object' && this.isBoss(item)) crown(ctx, c, 0, y - 4, 14);
     const art0 = item && typeof item === 'object' ? item.art : undefined;
     const art = art0 === undefined && o.face !== false ? { mood: o.mood || 'smile' } : art0;
@@ -1218,10 +1236,12 @@ export class ArcadeScene extends SimScene {
   }
 
   _drawArt(ctx, c, art, x, y, r, col, t) {
-    ctx.fillStyle = darken(col, 0.3);
-    ctx.beginPath(); ctx.arc(x, y + 2, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = darken(col, 0.45);
+    ctx.beginPath(); ctx.arc(x, y + 2.5, r, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = darken(col, 0.3); ctx.lineWidth = 2;   // the medallion's rim, inside its disc
+    ctx.beginPath(); ctx.arc(x, y, r - 1, 0, Math.PI * 2); ctx.stroke();
     const ref = typeof art === 'string' ? art : art?.img;
     const svgImg = typeof art?.svg === 'string' ? this._svgImage(art.svg, c) : null;
     if (svgImg) {
@@ -1441,33 +1461,56 @@ export function drawIgloo(ctx, c, o) {
   const { x, base, w, h, col } = o;
   const dark = isDarkTheme(c);
   const rx = w / 2, ry = h;
-  const body = mix(mix(c.ice, col, 0.3), c.bgDeep, dark ? 0.18 : 0);
-  const seam = alpha(mix(body, c.seaDeep, 0.55), dark ? 0.55 : 0.4);
+  const body = mix(mix(c.ice, col, 0.38), c.bgDeep, dark ? 0.18 : 0);
+  const rim = mix(body, c.seaDeep, dark ? 0.7 : 0.55);
+  const seam = alpha(rim, dark ? 0.6 : 0.5);
+  const snow = lighten(c.ice, dark ? 0.55 : 0.8);
+  const dome = () => { ctx.beginPath(); ctx.ellipse(x, base, rx, ry, 0, Math.PI, 0); ctx.closePath(); };
   ctx.save();
-  ctx.beginPath(); ctx.ellipse(x, base, rx, ry, 0, Math.PI, 0); ctx.closePath();
+  // it stands on the shelf: a contact shadow inside its own footprint
+  ctx.fillStyle = alpha(c.seaDeep, dark ? 0.4 : 0.22);
+  ctx.beginPath(); ctx.ellipse(x, base, rx, 5, 0, 0, Math.PI * 2); ctx.fill();
+  dome();
   ctx.fillStyle = body; ctx.fill();
   ctx.clip();
-  const g = ctx.createLinearGradient(x - rx * 0.2, 0, x + rx, 0);   // light from the left, as on the bergs
-  g.addColorStop(0, alpha(c.seaDeep, 0)); g.addColorStop(1, alpha(c.seaDeep, dark ? 0.5 : 0.28));
+  // chunky and lit from the upper left: a lighter face, the shade left on the far side
+  ctx.fillStyle = lighten(body, dark ? 0.16 : 0.3);
+  ctx.beginPath(); ctx.ellipse(x - rx * 0.1, base, rx * 0.86, ry * 0.9, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
+  const g = ctx.createLinearGradient(x + rx * 0.2, 0, x + rx, 0);
+  g.addColorStop(0, alpha(c.seaDeep, 0)); g.addColorStop(1, alpha(c.seaDeep, dark ? 0.45 : 0.24));
   ctx.fillStyle = g; ctx.fillRect(x - rx, base - ry, w, ry);
-  ctx.strokeStyle = seam; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-  const rows = [0.3, 0.56, 0.78, 0.94];
+  ctx.strokeStyle = seam; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  const rows = [0.3, 0.56, 0.78];
   rows.forEach((k, i) => {
     const hw = rx * Math.sqrt(1 - k * k), y = base - ry * k;
     ctx.beginPath(); ctx.moveTo(x - hw, y); ctx.lineTo(x + hw, y); ctx.stroke();
     const y0 = i === 0 ? base : base - ry * rows[i - 1], n = Math.max(2, Math.round(w / 34)) - i;   // staggered blocks
     for (let j = 0; j <= n; j++) { const bx = x - hw + ((j + i * 0.5) % (n + 1)) * (2 * hw / n); ctx.beginPath(); ctx.moveTo(bx, y0 - 1); ctx.lineTo(bx, y + 1); ctx.stroke(); }
   });
+  // snow lying on the crown: a cap with a soft scalloped edge
+  ctx.fillStyle = snow;
+  ctx.beginPath();
+  const cy = base - ry * 0.8, cw = rx * 0.62;
+  ctx.moveTo(x - cw, cy - ry * 0.3);
+  ctx.lineTo(x - cw, cy);
+  for (let k = 0; k < 4; k++) { const x0 = x - cw + (k * cw) / 2; ctx.quadraticCurveTo(x0 + cw / 4, cy + ry * (k % 2 ? 0.09 : 0.14), x0 + cw / 2, cy); }
+  ctx.lineTo(x + cw, cy - ry * 0.3);
+  ctx.closePath(); ctx.fill();
+  // one darker rim, half of it inside the dome
+  dome();
+  ctx.strokeStyle = rim; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.stroke();
   ctx.restore();
-  ctx.strokeStyle = alpha(lighten(c.ice, 0.7), dark ? 0.7 : 0.95);   // snow on the crown
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.ellipse(x, base, rx - 3, ry - 3, 0, Math.PI * 1.12, Math.PI * 1.55); ctx.stroke();
+  // the tunnel: an arch of pale blocks with its own rim, the dark way in
   const tr = Math.min(rx * 0.42, 30), th = Math.min(ry * 0.42, 34);
-  ctx.fillStyle = mix(body, lighten(c.ice, 0.5), 0.5);
-  ctx.beginPath(); ctx.ellipse(x, base, tr + 7, th + 7, 0, Math.PI, 0); ctx.fill();
+  const arch = (a, b2) => { ctx.beginPath(); ctx.ellipse(x, base, a, b2, 0, Math.PI, 0); ctx.closePath(); };
+  arch(tr + 7, th + 7);
+  ctx.fillStyle = mix(body, snow, 0.6); ctx.fill();
+  ctx.save(); ctx.clip();
+  arch(tr + 7, th + 7); ctx.strokeStyle = rim; ctx.lineWidth = 4; ctx.stroke();
+  ctx.restore();
   const glow = o.glow || 0;
-  ctx.fillStyle = mix(mix(c.bgDeep, c.seaDeep, 0.3), c.warning, 0.55 * glow);
-  ctx.beginPath(); ctx.ellipse(x, base, tr, th, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = mix(dark ? mix(c.bgDeep, c.seaDeep, 0.3) : mix(c.seaDeep, c.label, 0.3), c.warning, 0.55 * glow);   // dark inside by day too
+  arch(tr, th); ctx.fill();
   if (glow > 0) { ctx.fillStyle = alpha(c.warning, 0.35 * glow); ctx.beginPath(); ctx.ellipse(x, base + 2, tr + 14, 7, 0, 0, Math.PI * 2); ctx.fill(); }
   if (o.mood) {
     const fr = Math.min(tr * 0.7, 13), fc = lighten(c.ice, 0.4);
@@ -1584,11 +1627,24 @@ export function crown(ctx, c, x, y, r) {
 export function heart(ctx, x, y, r, col) {
   ctx.fillStyle = col;
   if (lookOf().flattenScenes) { ctx.fillRect(x - r * 0.6, y - r * 0.6, r * 1.2, r * 1.2); return; }   // a plain count, not a heart
-  ctx.beginPath();
-  ctx.moveTo(x, y + r * 0.9);
-  ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.7, y - r * 1.4, x, y - r * 0.45);
-  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
-  ctx.fill();
+  const shape = (dy) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 0.9 + dy);
+    ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2 + dy, x - r * 0.7, y - r * 1.4 + dy, x, y - r * 0.45 + dy);
+    ctx.bezierCurveTo(x + r * 0.7, y - r * 1.4 + dy, x + r * 1.6, y - r * 0.2 + dy, x, y + r * 0.9 + dy);
+  };
+  // a chunky token: a solid lip under it and a rim of its own darker tone (flat, no glint)
+  const lip = Math.max(1.5, r * 0.2) * Math.min(1, lookOf().lip);
+  if (lip > 0) { ctx.fillStyle = darken(col, 0.5); shape(lip); ctx.fill(); }
+  ctx.fillStyle = col;
+  shape(0); ctx.fill();
+  if (r >= 8) {
+    ctx.save();
+    shape(0); ctx.clip();
+    ctx.strokeStyle = darken(col, 0.32); ctx.lineWidth = Math.max(2, r * 0.3); ctx.lineJoin = 'round';
+    shape(0); ctx.stroke();
+    ctx.restore();
+  }
 }
 
 export { HUD_H };

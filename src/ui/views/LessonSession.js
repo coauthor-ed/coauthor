@@ -24,14 +24,27 @@ import { splitSteps } from '../../core/markdown/splitSteps.js';
 import { tr } from '../../core/i18nProvider.js';
 import { iconBack as ICON_BACK, iconHome as ICON_HOME, iconPrev as ICON_PREV, iconNext as ICON_NEXT, iconAutoplay } from '../icons/navIcons.js';
 import { NarrationPacer } from '../../engines/lesson/NarrationPacer.js';
-import { checkSidecarShape } from '../../core/narration/narrationModel.js';
-import { getVoicePref, setVoicePref, narrateKey, courseNarrateKey, getCourseNarrateChoice, presenterKey, captionsOffKey, MUTED_KEY, getFlag, setFlag } from '../../core/narration/voicePref.js';
+import { checkSidecarShape, FOCUS_RATES, captionPhrases, phraseAt, wordSpans } from '../../core/narration/narrationModel.js';
+import { getVoicePref, setVoicePref, narrateKey, courseNarrateKey, getCourseNarrateChoice, presenterKey, captionsOffKey, MUTED_KEY, getFlag, setFlag,
+  getFocusPref, setFocusPref, getFocusRate, setFocusRate, shouldOfferFocus, markFocusOffered } from '../../core/narration/voicePref.js';
 import { readCourseMeta } from '../../core/courseMeta.js';
 import { A11yAnnouncer } from '../../core/A11yAnnouncer.js';
 import '../components/NarrationUi.js';
 
 // "Narrate": a headphones mark, for the toggle shown only when a lesson has narrationRef.
 const ICON_NARRATE = html`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.6"/></svg>`;
+
+// "Focus" (Q-105): a viewfinder around one line, for the Focus reading toggle.
+const ICON_FOCUS = html`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8V5.5a2 2 0 0 1 2-2H8M16 3.5h2.5a2 2 0 0 1 2 2V8M20.5 16v2.5a2 2 0 0 1-2 2H16M8 20.5H5.5a2 2 0 0 1-2-2V16"/><path d="M8 12h8"/></svg>`;
+/** A phone (Focus replaces the story layout there, Q-105), and one held upright (the one-time offer). */
+const PHONE_MQ = '(max-width: 600px)';
+/** D58: how long a page turn waits for the next slide before turning to the placeholder page. */
+const SWAP_TURN_CAP_MS = 280;
+/** D58: a slide that took at least this long to arrive fades in; a quick one just appears. */
+const SWAP_FADE_AFTER_MS = 150;
+const PHONE_PORTRAIT_MQ = '(max-width: 600px) and (orientation: portrait)';
+/** A phone in either orientation (short side 500 px or less). Since D54 (Q-106 r4) the comic look reads in Focus at every size; this only re-syncs it when a window crosses the line. */
+const PHONE_ANY_MQ = '(max-width: 500px), (max-height: 500px)';
 
 // The look's pieces this view places (coach, math coach, the complete
 // screen's companion) are defined before it first renders.
@@ -310,6 +323,24 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       gap: var(--space-3);
     }
     .lesson-head-meta:empty { display: none; }
+    /* The comic look's Focus (D54): the page-turn keys where the Focus toggle was; keyboards only. */
+    .focus-keys { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+    .focus-keys kbd {
+      font-family: var(--font-family);
+      background: var(--bg-surface);
+      border: 1.5px solid var(--border-hover);
+      border-bottom-width: var(--kbd-lip-w);
+      border-radius: var(--radius-kbd);
+      padding: 0 7px;
+      font-size: 0.95rem;
+      line-height: 1.35;
+      color: var(--text-main);
+    }
+    .focus-keys kbd.word { font-size: 0.78rem; }
+    @media (pointer: coarse), (max-width: 700px), (max-height: 500px) {
+      .focus-keys { display: none; }
+      .lesson-head-meta:has(> .focus-keys:only-child) { display: none; }
+    }
     /* Offline chip (Q-100a): teal when every slide is on this device; muted
        while some are not (those slides are dashed in the progress bar). */
     .off-chip {
@@ -611,6 +642,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     }
     :host([data-lesson-mode="story"]) .lesson-head h1 { font-size: clamp(1.5rem, 2.6vw, 2.15rem); }
     :host([data-lesson-mode="story"]) .sticky-header { padding: 14px 0 10px; }
+    /* Comic look (Q-106): a story slide is a page of panels sized to the
+       view, so the head above it stays one short line. */
+    :host([data-look="comic"][data-lesson-mode="story"]) .lesson-head { padding-top: 6px; }
+    :host([data-look="comic"][data-lesson-mode="story"]) .lesson-head h1 { font-size: clamp(1.1rem, 1.7vw, 1.4rem); }
+    :host([data-look="comic"][data-lesson-mode="story"]) .sticky-header { padding: 4px 0 4px; }
 
     /* Floating turn-nav: a viewport overlay, bottom right. Overrides the
        Classic full-width strip it shares .action-bar (and its measurement)
@@ -729,10 +765,36 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     @keyframes page-in { from { transform: perspective(2000px) rotateY(28deg) translateX(5%) scale(0.97); opacity: 0; filter: brightness(1.05); } }
     @keyframes page-out-back { to { transform: perspective(2000px) rotateY(36deg) translateX(6%) scale(0.965); opacity: 0; filter: brightness(0.82); } }
     @keyframes page-in-back { from { transform: perspective(2000px) rotateY(-28deg) translateX(-5%) scale(0.97); opacity: 0; filter: brightness(1.05); } }
+    /* Between slides (D58): the slide being left is hidden at once, so it
+       never shows on the new page (in a page turn the old page is only the
+       turning sheet), and a calm loader stands in until the new slide has
+       mounted; then the new slide fades in. See _swapSlide(). */
+    .page-wait { display: none; }
+    :host([page-swap]) #block-container { visibility: hidden; opacity: 0; }
+    /* Opacity, not visibility: the captions' placed parts set their own
+       visibility and would show through. */
+    :host([page-swap]) narration-captions { opacity: 0; }
+    :host([page-swap]) .page-wait {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--lesson-sticky-header-h, 0px);
+      bottom: var(--lesson-chrome-bottom, 0px);
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .page-wait app-loader { color: var(--text-muted); opacity: 0; animation: page-wait-in 240ms ease-out 220ms forwards; }
+    @keyframes page-wait-in { to { opacity: 1; } }
+    #block-container.swap-in { animation: swap-in 200ms ease-out both; }
+    @keyframes swap-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       .roundbtn, .inkbtn { transition: none; }
       #block-container.flip-out, #block-container.flip-in,
       #block-container.flip-out-back, #block-container.flip-in-back { animation: none; }
+      #block-container.swap-in { animation: none; }
+      .page-wait app-loader { animation-duration: 1ms; }
     }
     @media (prefers-reduced-motion: reduce) {
       .nav-next .arrow { transition: none; }
@@ -836,6 +898,74 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       .narr-toggle { width: 44px; padding: 0; justify-content: center; }
       .narr-toggle .nav-label { display: none; }
     }
+    /* Focus mode (Q-105): the head's toggle, and the one-time phone offer. */
+    .focus-toggle {
+      flex: none; display: inline-flex; align-items: center; gap: 6px;
+      min-height: 40px; padding: 0 12px; box-sizing: border-box;
+      border-radius: var(--radius-pill); border: var(--rule-w) solid var(--border-color);
+      background: var(--bg-surface); color: var(--text-main);
+      box-shadow: var(--lip) var(--border-color);
+      font: inherit; font-family: var(--font-ui); font-weight: var(--fw-strong); font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .focus-toggle svg { width: 18px; height: 18px; }
+    .focus-toggle[aria-pressed="true"] { background: var(--primary-light, var(--bg-surface)); border-color: var(--primary-color); color: var(--primary-color); }
+    .focus-toggle:active { transform: translateY(2px); box-shadow: none; }
+    .focus-toggle:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+    :host([data-look="plain"]) .focus-toggle { border-radius: var(--radius-sm); border-width: 1px; box-shadow: none; }
+    :host([data-look="plain"]) .focus-toggle:active { transform: none; }
+    @media (min-width: 601px) {
+      :host([data-look="plain"]) .ph-count { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+      :host([data-look="plain"]) .plain-head.narr .ph-count { flex-direction: row; align-items: center; gap: 10px; }
+    }
+    .focus-toggle.ph-focus { min-height: 32px; padding: 0 10px; font-size: 0.8rem; }
+    /* A phone's head sits under the app bar once the slide scrolls in: the
+       bottom bar carries the toggle there, as an icon like Narrate. */
+    .focus-toggle.bar-focus { display: none; }
+    @media (max-width: 600px) {
+      .focus-toggle { min-height: 40px; padding: 0 10px; }
+      .focus-toggle.bar-focus { display: inline-flex; width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+      .focus-toggle.bar-focus .nav-label { display: none; }
+      .focus-toggle.bar-focus.round { border-radius: 50%; }
+      /* The head keeps its phone height (the bar has the toggle); when on, Read
+         instead is on the strip. */
+      .focus-toggle:not(.bar-focus) { display: none; }
+      .lesson-head-meta:has(> .focus-toggle:only-child) { display: none; }
+    }
+    /* Focus on a phone (Q-105 r3): the lesson title gives its height to the
+       slide (kept for screen readers), and the gaps around the dots tighten,
+       so the dots, the caption and the whole scene fit above the strip. */
+    @media (max-width: 600px), (max-height: 500px) and (orientation: landscape) {
+      :host([focus-on]) .lesson-head {
+        position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+        overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+      }
+      :host([focus-on]) .sticky-header { margin-bottom: 0; padding-bottom: 6px; }
+      :host([focus-on]) .content-area { padding-top: 4px; }
+    }
+    /* The phone's Focus offer (Q-105; Q-114): a strip on top of the bottom
+       action bar, never an overlay. The bar is measured chrome
+       (--lesson-chrome-bottom), so while the strip shows, the slide and its
+       scene budget shrink by its height and grow back when it goes. Only a
+       phone held upright shows it (it is armed only there too). */
+    .focus-offer { display: none; }
+    @media (max-width: 600px) and (orientation: portrait) {
+      .focus-offer {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+        gap: 6px var(--space-2); box-sizing: border-box;
+        padding: var(--space-2) max(16px, env(safe-area-inset-right)) var(--space-2) max(16px, env(safe-area-inset-left));
+        background: var(--primary-light); color: var(--text-main);
+        border-bottom: var(--rule-w) solid var(--border-color);
+        font-family: var(--font-ui); font-size: 0.84rem; line-height: 1.35;
+      }
+      .focus-offer p { flex: 1 1 100%; margin: 0; }
+      .focus-offer .fo-acts { display: flex; gap: var(--space-2); }
+      .focus-offer .fo-acts button { min-height: 44px; padding: 6px 16px; font-size: 0.9rem; }
+      :host([data-look="plain"]) .focus-offer { background: var(--bg-surface); border-top: 1px solid var(--border-color); border-bottom-width: 1px; }
+      /* Story's phone turn-nav is one row: the strip takes the full width above it. */
+      :host([data-lesson-mode="story"]) .turn-nav.has-offer { flex-wrap: wrap; }
+      .turn-nav .focus-offer { flex: 1 0 100%; margin: -10px -14px 0; width: calc(100% + 28px); }
+    }
     .narr-bar .narr-inner {
       padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
       padding-left: env(safe-area-inset-left);
@@ -894,6 +1024,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // Narrated lessons (NarrationPacer.js): a sidecar is loaded / narrated mode is on.
     _narrAvail: { type: Boolean, state: true },
     _narrOn: { type: Boolean, state: true },
+    // Focus mode (Q-105): the narration pacer with no audio; _narr.focus.
+    _focusOn: { type: Boolean, state: true },
+    _focusOffer: { type: Boolean, state: true },
     // "Full text" on the caption (spec W1 D29n): the whole beat, not one phrase.
     _narrFull: { type: Boolean, state: true },
     // Presenter mode (Q-90): caption off, the blanked screen, the key help.
@@ -956,6 +1089,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._narrowMq = typeof window !== 'undefined' ? window.matchMedia('(max-width: 600px)') : null;
     this._narrow = !!this._narrowMq?.matches;
     this._onNarrow = (e) => { this._narrow = e.matches; };
+    this._phoneMq = typeof window !== 'undefined' ? window.matchMedia?.(PHONE_ANY_MQ) : null;
+    this._onPhone = () => this._comicPhoneSync();
     this.moduleId = null;
 
     this._engine = null;
@@ -1047,6 +1182,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     EventBus.on('offline:network', this._onNet);
     this._online = OfflineAvailability.online();
     this._narrowMq?.addEventListener('change', this._onNarrow);
+    this._phoneMq?.addEventListener?.('change', this._onPhone);
 
     // A plugin that knows its question is solved (math-workspace@1 when every
     // part reaches its goal) asks for the Check itself, so a "Solved!" board
@@ -1079,6 +1215,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   disconnectedCallback() {
+    if (this._fsStop) {
+      window.removeEventListener('wheel', this._fsStop);
+      window.removeEventListener('touchmove', this._fsStop);
+      this._fsStop();
+      this._fsStop = null;
+    }
     if (this._publishChromeHeight) {
       window.removeEventListener('resize', this._publishChromeHeight);
       window.removeEventListener('appbar-offset-changed', this._publishChromeHeight);
@@ -1095,6 +1237,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._unwatchOffline = null;
     this._offLessonId = null;
     this._narrowMq?.removeEventListener('change', this._onNarrow);
+    this._phoneMq?.removeEventListener?.('change', this._onPhone);
     EventBus.off('question:request-check', this._requestCheckListener);
     // Tells AppShell's merged bar to stop showing this lesson's controls
     // immediately — its own route-changed safety net covers the same case,
@@ -1222,6 +1365,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // Space on a focused button is that button's own activation.
     if (e.key === ' ' && tag === 'button') return;
 
+    // The comic look's Focus (its only view, D54) turns the page with Space, as the page view did.
+    if (e.key === ' ' && this._narr?.focus && this._focusLocked()) {
+      e.preventDefault();
+      this._narrNext(true);
+      return;
+    }
     // Narrated: Space plays and pauses; the arrows still step beat by beat.
     if (e.key === ' ' && this._narrOn && this._narr) {
       e.preventDefault();
@@ -1303,12 +1452,17 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       // fragment navigations in a row: `lessonId` itself never changes, so
       // the `if` branch above never fires). Seeks in-memory rather than
       // re-fetching the already-loaded lesson.
-      await this._engine.seekTo({
+      const seek = () => this._engine?.seekTo({
         blockIndex: this.blockIndex,
         nodeId: this.nodeId,
         beatIndex: this.beatIndex,
         blockRef: this.blockRef,
       });
+      // A seek to another slide leaves this one the same calm way Next does (D58).
+      const toOther = changedProperties.has('nodeId') || changedProperties.has('blockRef') ||
+        (changedProperties.has('blockIndex') && this.blockIndex != null && this.blockIndex !== this._currentBlockIndex);
+      if (toOther) await this._swapSlide(seek);
+      else await seek();
     }
     // A new block mounted (an intra-block beat change leaves
     // `_currentBlockIndex` untouched, per its own property doc comment
@@ -1319,11 +1473,23 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // whenever `_initEngine()` resets `_currentBlockIndex` for a fresh
     // lesson, so that first block doesn't scroll either.
     if (changedProperties.has('_currentBlockIndex')) {
-      if (this._prevBlockIndex !== null && this._prevBlockIndex !== this._currentBlockIndex) {
+      // Focus (Q-105 r3) settles the slide itself: dots, caption, then the
+      // whole scene, on every entry (after a question card too).
+      if (this._narr?.focus) this._focusSettle();
+      else if (this._prevBlockIndex !== null && this._prevBlockIndex !== this._currentBlockIndex) {
         this._scrollContentIntoView();
       }
       this._prevBlockIndex = this._currentBlockIndex;
+    } else if (changedProperties.has('_stepState') && this._narr?.focus) {
+      this._focusSettle();
     }
+    if (changedProperties.has('_focusOn')) this.toggleAttribute('focus-on', !!this._focusOn);
+    // The comic look (or story mode) can arrive after the first block: a phone then goes into Focus.
+    if ((changedProperties.has('look') || changedProperties.has('lessonMode')) && this._engine && !(this._narr && !this._narr.focus)) {
+      if (this._comicPhone() || (this._narr?.focus && !getFocusPref(this.profileId))) this._comicPhoneSync();
+    }
+    // A narrated (audio) pacer too: the comic look reads it in the guided view (Q-106 r5).
+    if ((changedProperties.has('look') || changedProperties.has('lessonMode')) && this._engine && this._narr && !this._narr.focus) this._comicNarrSync();
     this._publishHeaderNav();
     this._observeActionBar();
     this._publishChromeHeight?.();
@@ -1528,6 +1694,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this._engine.onAutoplayChange = (on) => {
         this._autoplay = on;
         // The timer and the narration are two ways of pacing one cursor: one at a time.
+        // Focus is the comic look's only view on a phone: the timer gives way there instead.
+        if (on && (this._focusLocked() || this._comicAudio)) { this._engine?.setAutoplay(false); return; }
+        if (on && this._narr?.focus) { this._stopFocus({ remember: true }); return; }
         if (on && this._narr?.narrated) this._narr.setNarrated(false);
       };
 
@@ -1536,6 +1705,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         this._syncUrl(pos);
         this._narr?.onPosition(this._engine?.narrationPosition());
       };
+
+      // Focus on a phone (Q-105) replaces the story layout: set before the
+      // first block mounts, so it never renders once in the story shape.
+      if (getFocusPref(this.profileId)) this._focusClassic(true);
 
       const startAtEnd = this._pendingStartAtEnd;
       this._pendingStartAtEnd = false;
@@ -1554,18 +1727,33 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       // narrates; otherwise the button shows at once and the first tap
       // loads it, so it never competes with the first slide on a slow line.
       // Q-90: a course may prefer narrated mode (manifest narration.preferredMode).
+      let narrating = false;
       if (this._engine.lessonData?.narrationRef) {
         const want = await this._narrationWanted();
         if (seq !== this._initSeq) return;
+        narrating = want;
         if (want) this._loadNarration(this._engine, seq);
         else this._narrAvail = true;
       }
 
+      // Focus mode (Q-105): opt-in per profile; a narrated lesson the learner
+      // narrates stays narrated. A phone held upright is offered it once.
+      // The comic look on a phone reads in Focus only (Q-106 r3): never saved as the learner's choice.
+      const focusing = !narrating && (getFocusPref(this.profileId) || this._comicPhone());
+      if (focusing) this._startFocus(this._engine, seq);
+      else {
+        this._focusClassic(false);
+        if (!narrating && shouldOfferFocus(this.profileId, { phonePortrait: !!window.matchMedia?.(PHONE_PORTRAIT_MQ).matches })) {
+          markFocusOffered(this.profileId);
+          this._focusOffer = true;
+        }
+      }
+
       // Restore the preference only after the first block is mounted; before
       // that the engine has nothing to check eligibility against and would
-      // refuse.
+      // refuse. Focus paces the cursor itself: no timer then.
       try {
-        if (localStorage.getItem(this._autoplayKey) === '1') this._engine.setAutoplay(true);
+        if (!focusing && localStorage.getItem(this._autoplayKey) === '1') this._engine.setAutoplay(true);
       } catch { /* storage disabled — autoplay simply stays off */ }
     } catch (err) {
       this._error = err.message;
@@ -1676,6 +1864,34 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   /**
+   * Leaves the slide (D58): the old slide is hidden at once and a calm
+   * loader (the look's app-loader, shown only past a short delay) stands in
+   * until navigate() has mounted the new one, which then fades in. Without
+   * this the old slide, or its scene, stayed in view until the next slide's
+   * files had loaded. Resolves when navigate() does. fade: false where the
+   * caller animates the new slide itself (the older page flip).
+   */
+  async _swapSlide(navigate, { fade = true } = {}) {
+    const seq = (this._swapSeq = (this._swapSeq || 0) + 1);
+    const t0 = performance.now();
+    const el = this.shadowRoot?.getElementById('block-container');
+    el?.classList.remove('swap-in');
+    this.setAttribute('page-swap', '');
+    try {
+      await navigate();
+    } finally {
+      if (seq === this._swapSeq) {
+        this.removeAttribute('page-swap');
+        if (fade && el && this.isConnected && performance.now() - t0 >= SWAP_FADE_AFTER_MS) {
+          void el.offsetWidth;
+          el.classList.add('swap-in');
+          setTimeout(() => el.classList.remove('swap-in'), 260);
+        }
+      }
+    }
+  }
+
+  /**
    * Story's page turn, as the look shows it (src/ui/pageChange.js; Quill pulls
    * the page over, src/ui/pageTurn.js). Slides count half towards its novelty
    * score, since a story is many turns. Where that cannot run (no View
@@ -1693,13 +1909,23 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const el = this.shadowRoot?.getElementById('block-container');
     const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!this.isStoryMode || reduce || !el || this._turning) {
-      if (!this._turning) await navigate();
+      if (!this._turning) await this._swapSlide(navigate);
       return;
     }
     if (canChangePage()) {
       this._turning = true;
       try {
-        await changePage(async () => { await navigate(); await this.updateComplete; }, { dir, weight: 0.5 });
+        // The turn's update waits for the new slide only briefly (D58): on a
+        // slow line or phone the old page used to stay frozen on screen,
+        // old scene and all, until the next slide had loaded. Past the cap
+        // the turn shows the calm placeholder page and the slide arrives live.
+        let nav;
+        await changePage(async () => {
+          nav = this._swapSlide(navigate);
+          await Promise.race([nav, new Promise((r) => setTimeout(r, SWAP_TURN_CAP_MS))]);
+          await this.updateComplete;
+        }, { dir, weight: 0.5 });
+        await nav;
       } finally {
         this._turning = false;
       }
@@ -1710,7 +1936,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       el.classList.remove('flip-in', 'flip-in-back');
       el.classList.add(dir > 0 ? 'flip-out' : 'flip-out-back');
       await new Promise((r) => setTimeout(r, 360));
-      await navigate();
+      await this._swapSlide(navigate, { fade: false });
       el.classList.remove('flip-out', 'flip-out-back');
       el.classList.add(dir > 0 ? 'flip-in' : 'flip-in-back');
       setTimeout(() => el.classList.remove('flip-in', 'flip-in-back'), 560);
@@ -1760,7 +1986,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   async _handleFlag() {
     if (!this._engine || this._flagOpen) return;
     this._flagOpen = true;
+    // Narrated or Focus (Q-131): hold the pacer while the sheet is open, then
+    // go on from the same word. The excerpt is the phrase on screen.
+    const pacer = this._narr;
+    const wasPlaying = !!(pacer && this._narrOn && pacer.playing && !pacer.waiting);
+    const phrase = this._narrOn ? this._spokenPhrase() : '';
     try {
+      if (wasPlaying) pacer.pause();
       if (this._engine.isAutoplaying?.()) this._handleAutoplayToggle();
       const pos = this._flagPos || {};
       const d = this._engine.lessonData || {};
@@ -1793,16 +2025,35 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         blockId,
         blockRef,
         beatIndex,
-        beatExcerpt: this._beatExcerpt(this._flagBlock, beatIndex),
+        beatExcerpt: phrase || this._beatExcerpt(this._flagBlock, beatIndex),
         contentVersion: (typeof manifest?.version === 'string' && manifest.version) || null,
+        // Q-131 F3: the sheet adds look, theme, viewport and browser itself.
+        mode: this._focusOn ? 'focus' : this._narrOn ? 'narrated' : 'text',
+        lessonMode: LessonModeManager.getMode?.() || null,
       });
       if (row) EventBus.emit('ui:toast', { icon: '\u{1F6A9}', text: tr('feedback.saved_toast', 'Thanks. Saved for a grown-up to send.') });
     } catch (e) {
       console.error('Slide feedback failed:', e);
     } finally {
       this._flagOpen = false;
-      this.shadowRoot?.querySelector('.flag-btn:not([hidden])')?.focus?.();
+      if (wasPlaying && this._narr === pacer && pacer.narrated && !pacer.playing) pacer.play();
+      else this.shadowRoot?.querySelector('.flag-btn:not([hidden])')?.focus?.();
     }
+  }
+
+  /** The phrase the caption shows now (narrated or Focus), as plain text; '' when none. */
+  _spokenPhrase() {
+    try {
+      const st = this._narr?.state?.();
+      const seg = st?.segment;
+      if (!seg?.text) return '';
+      const words = seg.words || [];
+      if (!words.length) return String(seg.text);
+      const phrases = captionPhrases(seg);
+      const [a, b] = phrases[phraseAt(phrases, Math.max(0, st.wordIndex))] || [0, words.length - 1];
+      const spans = wordSpans(seg.text, words);
+      return String(seg.text).slice(spans[a][0], spans[b][1]).trim();
+    } catch { return ''; }
   }
 
   /** Plain text of the beat on screen (or the block's prompt), for the
@@ -1850,7 +2101,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   async _loadNarration(engine, seq, turnOn = false) {
     const ref = engine.lessonData?.narrationRef;
     if (this._narrLoading) return this._narrLoading;
-    this._narrLoading = this._loadNarrationNow(engine, seq, ref, turnOn).finally(() => { this._narrLoading = null; });
+    this._narrLoading = this._loadNarrationNow(engine, seq, ref, turnOn).finally(() => { this._narrLoading = null; this._comicNarrSync(); });
     return this._narrLoading;
   }
 
@@ -1860,7 +2111,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       const sidecar = await ContentLoader.loadJSON(url);
       if (seq !== this._initSeq || engine !== this._engine) return;
       const { errors } = checkSidecarShape(sidecar);
-      if (errors.length) { console.warn('narration sidecar not used:', errors.slice(0, 3).join('; ')); this._narrAvail = false; return; }
+      if (errors.length) { console.warn('narration sidecar not used:', errors.slice(0, 3).join('; ')); this._narrationFailed(engine, seq); return; }
       const base = new URL(url, window.location.href);
       this._narr = new NarrationPacer(engine, sidecar, {
         audioBase: (rel) => new URL(rel, base).href,
@@ -1871,12 +2122,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         muted: getFlag(MUTED_KEY, 'session'),
       });
       this._narrCapOff = getFlag(captionsOffKey(this.profileId));
-      this._narrUnsub = this._narr.subscribe((st) => {
-        this._narrOn = st.narrated && !st.ended;
-        if (!this._narrOn || !st.playing || (st.waiting && st.waiting !== 'beat')) this._setNarrCalm(false);
-        this._applyNarrReading(st);
-        this._applyNarrHold(st);
-      });
+      this._subscribeNarr();
       this._narr.onPosition(engine.narrationPosition());
       this._narrAvail = true;
       const want = turnOn || await this._narrationWanted();
@@ -1889,8 +2135,256 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     } catch (e) {
       console.warn('narration could not be loaded', e);
       // Shown before loading (Q-56): a sidecar that cannot be used hides it again.
-      if (seq === this._initSeq && engine === this._engine && !this._narr) this._narrAvail = false;
+      this._narrationFailed(engine, seq);
     }
+  }
+
+  /**
+   * The sidecar could not be used (404 or bad shape). Init skipped Focus
+   * because the learner narrates, so without this a Focus learner got
+   * plain text: hide Narrate, clear the narrate state and start Focus (the
+   * pacer with no audio) when the profile has it on.
+   */
+  _narrationFailed(engine, seq) {
+    if (seq !== this._initSeq || engine !== this._engine || this._narr) return;
+    this._narrAvail = false;
+    this._narrOn = false;
+    if (getFocusPref(this.profileId) || this._comicPhone()) this._startFocus(engine, seq);
+  }
+
+  _subscribeNarr() {
+    this._narrUnsub = this._narr.subscribe((st) => {
+      this._narrOn = st.narrated && !st.ended;
+      if (st.narrated !== this._narrWas) { this._narrWas = st.narrated; this._comicNarrSync(); }
+      if (!this._narrOn || !st.playing || (st.waiting && st.waiting !== 'beat')) this._setNarrCalm(false);
+      this._applyNarrReading(st);
+      this._applyNarrHold(st);
+    });
+  }
+
+  // ── Focus mode (Q-105, owner D39) ─────────────────────────────────────
+  //
+  // The narration pacer with no audio (NarrationPacer `focus`): one phrase at
+  // a time at reading pace, a hold at each beat's end, Next per beat. No
+  // narrated badge, no clip prefetch (never emits narration:wanted), no
+  // headphones, voice, mute or presenter controls. Opt-in per profile.
+
+  /**
+   * Starts Focus on this engine. A lesson with a sidecar lends it its
+   * segments' words and focus cues (its audio is never used); a sidecar
+   * that cannot be read just means every beat reads its own text.
+   */
+  async _startFocus(engine, seq) {
+    if (this._narr || this._focusStarting) return;
+    this._focusStarting = true;
+    try {
+      let sidecar = null;
+      const ref = engine.lessonData?.narrationRef;
+      if (ref) {
+        try {
+          const raw = await ContentLoader.loadJSON(CourseSourceManager.resolveRef(ref, engine._bundleId));
+          if (!checkSidecarShape(raw).errors.length) sidecar = raw;
+        } catch { sidecar = null; }
+      }
+      if (seq !== this._initSeq || engine !== this._engine || this._narr) return;
+      this._focusClassic(true);
+      engine.setFocusMode(true);
+      this._narr = new NarrationPacer(engine, sidecar, {
+        focus: true,
+        bus: EventBus,
+        rate: getFocusRate(this.profileId, FOCUS_RATES),
+      });
+      this._focusOn = true;
+      this._focusOffer = false;
+      this._subscribeNarr();
+      this._narr.onPosition(engine.narrationPosition());
+      this._narr.setNarrated(true);
+      this._focusSettle();
+    } finally {
+      this._focusStarting = false;
+      this._comicNarrSync(); // a narration that landed meanwhile (Q-106 r5)
+    }
+  }
+
+  /**
+   * Focus slide entry (Q-105 r3): the page scrolls so the slide starts just
+   * under the sticky progress dots, so the caption and the whole scene with
+   * its controls sit between the dots and the Focus strip. A scene sizes
+   * itself on its own clock (module load, first frame, the strip's height
+   * after a question card), so this re-aligns for about 1.6 s, instantly,
+   * and stops as soon as the learner scrolls by hand.
+   */
+  _focusSettle() {
+    const tok = (this._fsTok = (this._fsTok || 0) + 1);
+    const until = performance.now() + 1600;
+    clearTimeout(this._fsTimer);
+    if (!this._fsStop) {
+      this._fsStop = () => { this._fsTok = (this._fsTok || 0) + 1; clearTimeout(this._fsTimer); };
+      window.addEventListener('wheel', this._fsStop, { passive: true });
+      window.addEventListener('touchmove', this._fsStop, { passive: true });
+    }
+    const run = () => {
+      if (tok !== this._fsTok || !this._narr?.focus || !this.isConnected) return;
+      this._focusAlign();
+      if (performance.now() < until) this._fsTimer = setTimeout(run, 140);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(run));
+  }
+
+  _focusAlign() {
+    const main = this.shadowRoot?.getElementById('block-container');
+    if (!main) return;
+    const sticky = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-sticky-header-h')) || 0;
+    const top = main.getBoundingClientRect().top + (parseFloat(getComputedStyle(main).paddingTop) || 0);
+    const dy = Math.round(top - sticky - 6);
+    if (Math.abs(dy) > 2) window.scrollBy({ top: dy, behavior: 'instant' });
+  }
+
+  /** Ends Focus (Read instead, the head toggle, Narrate): the lesson reads as before. */
+  _stopFocus({ remember = false } = {}) {
+    if (!this._narr?.focus) return;
+    this._narr.setNarrated(false);
+    this._destroyNarration();
+    if (remember) setFocusPref(this.profileId, false);
+    // A narrated lesson's Narrate button comes back (its sidecar loads on the first tap, Q-56).
+    if (this._engine?.lessonData?.narrationRef) this._narrAvail = true;
+  }
+
+  /** The head's Focus toggle (and the phone offer's "Try Focus"). */
+  async _toggleFocus() {
+    this._focusOffer = false;
+    if (this._narr?.focus && this._focusLocked()) return;
+    if (this._narr?.focus) {
+      this._stopFocus({ remember: true });
+      A11yAnnouncer.announce('Focus off: the whole slide shows again');
+      return;
+    }
+    if (this._narr?.narrated || !this._engine) return; // narrated already reads phrase by phrase
+    if (this._narr) this._destroyNarration();
+    setFocusPref(this.profileId, true);
+    if (this._autoplay) this._engine.setAutoplay(false);
+    await this._startFocus(this._engine, this._initSeq);
+    if (this._narr?.focus) A11yAnnouncer.announce('Focus on: one phrase at a time. Next goes on after each part.');
+  }
+
+  /**
+   * Focus on a phone replaces the story layout (owner D39): classic is forced
+   * while Focus is on, and the module's own forced mode (or none) comes back
+   * after. Never touches the learner's saved mode.
+   */
+  _focusClassic(on) {
+    // Q-105 r3 (owner): a story lesson keeps its story look in Focus; the
+    // caption is told as a speech bubble (NarrationCaptions story variant).
+    // Kept as a no-op hook so a forced mode set by an older session is undone.
+    if (on) return;
+    if (on) {
+      if (this._focusForced || !window.matchMedia?.(PHONE_MQ).matches) return;
+      if (LessonModeManager.getMode() !== 'story') return;
+      this._focusForced = { was: LessonModeManager.getForced() };
+      LessonModeManager.setForced('classic');
+    } else if (this._focusForced) {
+      const { was } = this._focusForced;
+      this._focusForced = null;
+      LessonModeManager.setForced(was);
+    }
+  }
+
+  /**
+   * The comic look in story mode: Focus is its only view, at every size
+   * (owner D54, Q-106 r4; r3 had it on phones only). The page view stays in
+   * the code for other looks; the comic look never reaches it.
+   */
+  _comicPhone() {
+    const look = this.look || LookManager.getLook?.();
+    return look === 'comic' && !!this.isStoryMode;
+  }
+
+  /** Focus is on and may not be turned off (the comic look, D54). */
+  _focusLocked() {
+    return !!this._narr?.focus && this._comicPhone();
+  }
+
+  /**
+   * A window that becomes phone-sized (or a look/mode that turns comic on a
+   * phone) goes into Focus; one that grows past a phone leaves a Focus the
+   * learner never chose, back to the comic page.
+   */
+  _comicPhoneSync() {
+    if (!this._engine || this._focusStarting) return;
+    if (this._comicPhone()) {
+      if (!this._narr && !this._narrLoading) { // narration loading: _comicNarrSync decides once it lands
+        if (this._autoplay) this._engine.setAutoplay(false);
+        this._startFocus(this._engine, this._initSeq);
+      }
+    } else if (this._narr?.focus && !getFocusPref(this.profileId)) {
+      this._stopFocus();
+    }
+    this._comicNarrSync();
+    this.requestUpdate();
+  }
+
+  /**
+   * The comic look reads in Focus narrated too (Q-106 r5, D54): a narrated
+   * pacer (audio) keeps the engine in focus mode, so the page shows the one
+   * guided panel the voice is reading; narration turned off (Read instead,
+   * the timer, a failed clip) hands over to Focus's silent reading, never
+   * to the page view. Leaving the comic look gives the panel view back.
+   * Runs after every change of the pacer's narrated state (a microtask
+   * later, so a swap in progress settles first).
+   */
+  _comicNarrSync() {
+    if (this._comicSyncQ) return;
+    this._comicSyncQ = true;
+    queueMicrotask(() => { this._comicSyncQ = false; this._comicNarrSyncNow(); });
+  }
+
+  _comicNarrSyncNow() {
+    const e = this._engine;
+    const p = this._narr;
+    if (!e || !this.isConnected || this._focusStarting || this._narrLoading || p?.focus) return;
+    const comic = this._comicPhone();
+    if (p && comic && p.narrated) {
+      if (!this._comicAudio) { this._comicAudio = true; e.setFocusMode(true); this.requestUpdate(); }
+      return;
+    }
+    if (this._comicAudio) { this._comicAudio = false; if (!comic) e.setFocusMode(false); }
+    if (!comic) return;
+    // Comic with no narrated pacer: Focus's silent reading (the lesson keeps its Listen button).
+    if (p) this._destroyNarration({ keepGuided: true });
+    if (this._autoplay) e.setAutoplay(false);
+    this._startFocus(e, this._initSeq).then(() => {
+      if (this._engine === e && e.lessonData?.narrationRef) this._narrAvail = true;
+      this.requestUpdate();
+    });
+  }
+
+  /** In place of the Focus toggle when Focus is the only view (comic, D54): the keys that turn the page. */
+  _renderFocusKeys() {
+    return html`<p class="focus-keys" aria-hidden="true"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd class="word">Space</kbd> turn the page</p>`;
+  }
+
+  _dismissFocusOffer() {
+    this._focusOffer = false;
+  }
+
+  _renderFocusBtn(cls = '') {
+    if (this._narrOn && !this._focusOn) return '';
+    if (this._focusLocked()) return '';
+    const on = !!this._focusOn;
+    const label = on ? 'Focus is on: turn it off and read the whole slide' : 'Focus: read one phrase at a time';
+    return html`<button class="focus-toggle ${cls}" @click=${() => this._toggleFocus()} aria-pressed=${on ? 'true' : 'false'}
+      aria-label=${label} title=${label}>${ICON_FOCUS}<span class="nav-label">Focus</span></button>`;
+  }
+
+  _renderFocusOffer() {
+    if (!this._focusOffer || this._narrOn) return '';
+    return html`<div class="focus-offer" role="region" aria-label="Try Focus mode">
+      <p><b>Small screen?</b> Focus shows one short phrase at a time, with the picture bigger. You can turn it off any time.</p>
+      <div class="fo-acts">
+        <button class="btn-3d btn-secondary" @click=${() => this._dismissFocusOffer()}>Not now</button>
+        <button class="btn-3d btn-primary" @click=${() => this._toggleFocus()}>Try Focus</button>
+      </div>
+    </div>`;
   }
 
   /**
@@ -1921,10 +2415,15 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     }
   }
 
-  _destroyNarration() {
+  _destroyNarration({ keepGuided = false } = {}) {
     this._narrLoading = null;
     this._narrUnsub?.();
     this._narrUnsub = null;
+    this._narrWas = undefined;
+    if ((this._narr?.focus || this._comicAudio) && !keepGuided) this._engine?.setFocusMode?.(false);
+    this._comicAudio = false;
+    this._focusOn = false;
+    this._focusClassic(false);
     this._narr?.destroy();
     this._narr = null;
     this._narrAvail = false;
@@ -1934,6 +2433,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   async _toggleNarration() {
+    // Narrate chosen while Focus runs: Focus steps aside for this lesson.
+    if (this._narr?.focus) this._stopFocus();
     if (!this._narr) {
       // Q-56: not loaded yet (narration was off at open): load, then narrate.
       if (!this._narrAvail || !this._engine) return;
@@ -1955,14 +2456,17 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (!p) return;
     if (action === 'toggle') p.toggle();
     else if (action === 'continue') p.continueFromWait();
-    else if (action === 'prev') { if (p.presenter) this._narrPrev(); else this._handlePrev(); }
-    else if (action === 'next') { if (p.presenter) this._narrNext(false); else this._handleNext(); }
+    else if (action === 'prev') { if (p.presenter || p.focus) this._narrPrev(); else this._handlePrev(); }
+    else if (action === 'next') { if (p.presenter || p.focus) this._narrNext(false); else this._handleNext(); }
+    else if (action === 'pace') { p.setRate(e.detail.rate); setFocusRate(this.profileId, p.rate); }
     else if (action === 'mute') this._narrMute();
     else if (action === 'presenter') this._narrPresenter();
     else if (action === 'captions') this._narrCaptions();
     else if (action === 'help') this._narrHelp = !this._narrHelp;
-    else if (action === 'read') this._toggleNarration();
+    else if (action === 'read') { if (p.focus) this._toggleFocus(); else this._toggleNarration(); }
+    else if (action === 'narrate') this._toggleNarration(); // comic Focus's Listen (Q-106 r5)
     else if (action === 'voice') this._setNarrationVoice(e.detail.voice);
+    else if (action === 'flag') this._handleFlag();
     else if (action === 'fulltext') { this._narrFull = !this._narrFull; this._applyNarrReading(p.state()); }
   }
 
@@ -2032,7 +2536,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   _narrKey(e) {
     const p = this._narr;
     const k = e.key;
-    const pres = !!p.presenter;
+    // Focus (Q-105) steps beat by beat like presenter mode; it has no sound,
+    // captions switch, blank screen or key list.
+    const pres = !!p.presenter || !!p.focus;
     if (k === 'F5') {
       e.preventDefault();
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch?.(() => {});
@@ -2049,6 +2555,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       else this._handleRetreatOrPrevLesson();
       return true;
     }
+    if (p.focus) return false;
     if (k === 'm' || k === 'M') { e.preventDefault(); this._narrMute(); return true; }
     if (k === 'b' || k === 'B' || k === '.') { e.preventDefault(); this._setNarrBlank(true); return true; }
     if (pres && (k === 'c' || k === 'C')) { e.preventDefault(); this._narrCaptions(); return true; }
@@ -2082,7 +2589,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    */
   _applyNarrReading(st) {
     // A presenter hold (Q-90) reads like playing: the prose stays back.
-    const on = !!(st?.narrated && !st.ended && st.playing && (!st.waiting || st.waiting === 'beat') && !this._narrFull);
+    // Focus (Q-105): a card shows as is (quiet), never held back.
+    const on = !!(st?.narrated && !st.ended && st.playing && (!st.waiting || st.waiting === 'beat') && !this._narrFull && !st.quiet);
     if (on === !!this._narrReading) return;
     this._narrReading = on;
     this._engine?.setNarrationReading?.(on);
@@ -2138,7 +2646,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     return html`
       <div class="action-bar narr-bar" role="region" aria-label="Narration">
         <div class="action-bar-inner narr-inner">
-          <narration-strip .pacer=${this._narr} .canBack=${!!this._stepState?.canGoBack} data-look=${this.look || 'quill'}
+          <narration-strip .pacer=${this._narr} .canBack=${!!this._stepState?.canGoBack} data-look=${this.look || 'quill'} .focusLocked=${this._focusLocked()} .canNarrate=${this._focusLocked() && !!this._engine?.lessonData?.narrationRef}
             .capOff=${!!this._narrCapOff} .helpOpen=${!!this._narrHelp}
             @narration-action=${(e) => this._onNarrationAction(e)}
             @narration-calm=${(e) => this._setNarrCalm(e.detail?.calm)}></narration-strip>
@@ -2187,6 +2695,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   /** Per-slide offline flags for the progress bar, only while some slide still needs the network. */
   _offSlides() {
     const st = this._offStatus;
+    // 'none' (D58): this device keeps lessons (a service worker, not preview)
+    // but nothing of this one is saved yet. Every slide is dashed, so the
+    // marks fill in as it saves, instead of showing all solid until the
+    // first check finds the lesson file (they used to go solid, dashed, solid).
+    if (st?.state === 'none' && this._engine?._mode === 'linear' && this._totalBlocks > 1) return new Array(this._totalBlocks).fill(false);
     if (!st || st.state === 'unknown' || st.state === 'ready' || !Array.isArray(st.slides)) return null;
     return st.slides.length === this._totalBlocks ? st.slides : null;
   }
@@ -2233,8 +2746,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         ${linear ? html`
           <div class="ph-count" aria-label="Slide ${this._currentBlockIndex} of ${this._totalBlocks}">
             <span aria-hidden="true">${this._narrow ? `${this._currentBlockIndex} / ${this._totalBlocks}` : `Step ${this._currentBlockIndex} of ${this._totalBlocks}`}</span>
+            ${this._renderFocusBtn('ph-focus')}
           </div>
-        ` : ''}
+        ` : this._renderFocusBtn('ph-focus')}
       </div>
     `;
   }
@@ -2379,6 +2893,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (this.isStoryMode) return this._renderTurnNav(canCheck, last);
     return html`
       <div class="action-bar" role="toolbar" aria-label="Lesson navigation">
+        ${this._renderFocusOffer()}
         ${this.look === 'plain' ? this._renderFooterProgress() : ''}
         <div class="action-bar-inner">
           <button
@@ -2389,6 +2904,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           >${iconArrowLeft}<span class="nav-label">Previous</span></button>
           ${this._renderFlagBtn()}
           ${this._renderNarrateBtn()}
+          ${this._renderFocusBtn('bar-focus')}
           <p class="kbd-hint"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> arrow keys step through the beats</p>
           ${canCheck && !panelCheck ? html`
             <button class="btn-3d btn-success btn-lg nav-check" @click="${this._handleCheck}">Check answer</button>
@@ -2449,10 +2965,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const { step = 0, steps = 1 } = this._stepState || {};
     return html`
       <p class="turn-hint" aria-hidden="true"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> turn the page</p>
-      <div class="action-bar turn-nav" role="toolbar" aria-label="Lesson navigation">
+      <div class="action-bar turn-nav ${this._focusOffer && !this._narrOn ? 'has-offer' : ''}" role="toolbar" aria-label="Lesson navigation">
+        ${this._renderFocusOffer()}
         ${steps > 1 ? html`<span class="beat-count">beat ${step + 1} / ${steps}</span>` : ''}
         ${this._renderFlagBtn('flag-round')}
         ${this._renderNarrateBtn('round')}
+        ${this._renderFocusBtn('bar-focus round')}
         ${canCheck ? html`
           <button class="inkbtn check" @click="${this._handleCheck}">Check answer</button>
         ` : ''}
@@ -2585,8 +3103,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           ${linear && !this.isStoryMode ? html`
             <div class="lesson-head-meta">${this._renderOfflineChip()}${this.look === 'plain'
               ? html`<span class="folio"><b>${this._currentBlockIndex}</b>of ${this._totalBlocks}</span>`
-              : html`Slide ${this._currentBlockIndex} of ${this._totalBlocks}`}</div>
-          ` : html`<div class="lesson-head-meta">${this._renderOfflineChip()}</div>`}
+              : html`Slide ${this._currentBlockIndex} of ${this._totalBlocks}`}${this._focusLocked() ? this._renderFocusKeys() : this._renderFocusBtn()}</div>
+          ` : html`<div class="lesson-head-meta">${this._renderOfflineChip()}${this._focusLocked() ? this._renderFocusKeys() : this._renderFocusBtn()}</div>`}
         </div>
       ` : ''}
       <header class="sticky-header full-header ${plainHead ? 'plain-sticky' : ''}">
@@ -2652,6 +3170,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         <button class="icon-btn" @click="${this._handleFlag}" aria-label="${tr('feedback.flag_label', 'Flag this slide')}" title="${tr('feedback.flag_label', 'Flag this slide')}">${iconFlag}</button>
         ${this._narrAvail && !this._narrOn ? html`<button class="icon-btn" @click="${this._toggleNarration}" aria-pressed="${this._narrOn ? 'true' : 'false'}"
           aria-label="${this._narrOn ? 'Read instead' : 'Narrate this lesson'}" title="${this._narrOn ? 'Read instead' : 'Narrate this lesson'}">${ICON_NARRATE}</button>` : ''}
+        ${(!this._narrOn || this._focusOn) && !this._focusLocked() ? html`<button class="icon-btn" @click=${() => this._toggleFocus()} aria-pressed=${this._focusOn ? 'true' : 'false'}
+          aria-label=${this._focusOn ? 'Focus is on: turn it off' : 'Focus: read one phrase at a time'} title="Focus">${ICON_FOCUS}</button>` : ''}
       </div>
 
       <!-- No aria-live here. The engine announces block changes and revealed
@@ -2662,11 +3182,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         @scene-interact-done=${() => this._narr?.interactDone()}>
         <!-- Engine mounts plugins here -->
       </main>
+      <div class="page-wait" aria-hidden="true"><app-loader size="56"></app-loader></div>
 
       <companion-slot kind="coach"></companion-slot>
       <companion-slot kind="math-coach"></companion-slot>
       ${this._narrOn && this._narr ? html`<narration-captions .pacer=${this._narr} data-look=${this.look || 'quill'}
-        .stageInfo=${(seg) => this._narrStageInfo(seg)} .slideTitle=${this._narrTitle || ''} .titleKey=${this._narrTitleKey || 0} .fullText=${!!this._narrFull}
+        .stageInfo=${(seg) => this._narrStageInfo(seg)} .story=${!!this.isStoryMode} .slideTitle=${this._narrTitle || ''} .titleKey=${this._narrTitleKey || 0} .fullText=${!!this._narrFull}
         .capOff=${!!(this._narrCapOff && this._narr.presenter)}
         @narration-action=${(e) => this._onNarrationAction(e)}></narration-captions>` : ''}
       ${this._narrBlank && this._narrOn ? html`<div class="narr-blank" role="button" tabindex="0" aria-label="Screen blanked, narration paused. Press any key or tap to return."

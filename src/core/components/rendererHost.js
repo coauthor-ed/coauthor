@@ -125,6 +125,7 @@ export function mountRenderer(hostEl, figure, opts = {}) {
   let mod = null;
   let handle = null;
   let lastEnvKey = '';
+  let narrSt = null; // last narrationFocus state, replayed after an async mount
 
   const env = () => ({
     beat: step + 1,
@@ -180,6 +181,11 @@ export function mountRenderer(hostEl, figure, opts = {}) {
     try { handle.setOptions?.(e); } catch (err) { fail(err, 'rendererHost.setOptions'); }
   };
 
+  const sendNarr = () => {
+    if (dead || failed || !handle || !narrSt || typeof handle.narrationFocus !== 'function') return;
+    try { handle.narrationFocus({ narrated: narrSt.narrated, on: [...narrSt.on], held: [...narrSt.held] }); } catch (err) { fail(err, 'rendererHost.narrationFocus'); }
+  };
+
   const measure = () => { lastW = slot.clientWidth || hostEl.clientWidth || 0; };
 
   setLabel();
@@ -201,6 +207,8 @@ export function mountRenderer(hostEl, figure, opts = {}) {
     if (step + 1 !== e0.beat) { try { handle.setStep?.(step + 1, false); } catch (err) { fail(err, 'rendererHost.setStep'); return; } }
     measure();
     pushOptions();
+    // A narration cue sent while the mount ran was dropped: replay the last one.
+    if (narrSt) sendNarr();
   })();
 
   const ro = typeof ResizeObserver === 'function'
@@ -242,8 +250,8 @@ export function mountRenderer(hostEl, figure, opts = {}) {
     /** Narration focus (spec W1 D29n): forwarded to the renderer's optional
      *  narrationFocus({ narrated, on, held }) (contract figure-host@0, optional). */
     narrationFocus(st = {}) {
-      if (dead || failed || !handle || typeof handle.narrationFocus !== 'function') return;
-      try { handle.narrationFocus({ narrated: !!st.narrated, on: [...(st.on || [])], held: [...(st.held || [])] }); } catch (err) { fail(err, 'rendererHost.narrationFocus'); }
+      narrSt = { narrated: !!st.narrated, on: [...(st.on || [])], held: [...(st.held || [])] };
+      sendNarr();
     },
     setOptions(o = {}) {
       if (o.look !== undefined) look = o.look === 'plain' ? 'plain' : 'quill';

@@ -42,9 +42,43 @@ function attemptDate(row) {
  * @returns {{box:number, seen:boolean, lastCorrect:boolean|null,
  *   lastDate:string|null, dueDate:string|null}}
  */
+/** Only a first try moves the box (Q-94): a practice second chance carries
+ *  try 2; a legacy row with no `try` counts unless firstTry === false. */
+export function isFirstTryRow(r) {
+  if (!r) return false;
+  if (r.try != null) return Number(r.try) === 1;
+  return r.firstTry !== false;
+}
+
+/**
+ * The first tries that count. A practice row carries its planId; walking the
+ * same plan again (a replayed daily walk) writes new try-1 rows that must not
+ * count again, so per [planId, questionKey] only the earliest first try
+ * counts (earliest `at`, then the smaller attemptKey: order-free, so a sync
+ * merge in any order gives the same answer). Rows with no planId (lessons,
+ * tests) all count.
+ */
+export function countedFirstTries(rows) {
+  const out = [];
+  const best = new Map();
+  const earlier = (a, b) => {
+    const ta = String(a.at ?? ''), tb = String(b.at ?? '');
+    if (ta !== tb) return ta < tb;
+    return String(a.attemptKey ?? '') < String(b.attemptKey ?? '');
+  };
+  for (const r of rows || []) {
+    if (!isFirstTryRow(r)) continue;
+    if (!r.planId) { out.push(r); continue; }
+    const k = `${r.profileId ?? ''}|${r.planId}|${r.questionKey ?? `${r.bundleId}::${r.questionRef}`}`;
+    const cur = best.get(k);
+    if (!cur || earlier(r, cur)) best.set(k, r);
+  }
+  return out.concat([...best.values()]);
+}
+
 export function leitnerState(rows) {
-  const sorted = (rows || [])
-    .filter((r) => r && attemptDate(r))
+  const sorted = countedFirstTries(rows)
+    .filter((r) => attemptDate(r))
     .sort((a, b) => new Date(a.at) - new Date(b.at));
   if (!sorted.length) return { box: 1, seen: false, lastCorrect: null, lastDate: null, dueDate: null };
   let box = 1;

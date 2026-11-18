@@ -52,7 +52,11 @@ async function doLoad(bundleId, ref) {
   const tags = {};
   for (const id of cast.order) {
     const c = cast.characters[id];
-    const ch = { ...c, poses: Object.fromEntries(Object.entries(c.poses).map(([m, p]) => [m, resolve(p)])) };
+    const ch = {
+      ...c,
+      poses: Object.fromEntries(Object.entries(c.poses).map(([m, p]) => [m, resolve(p)])),
+      cutouts: Object.fromEntries(Object.entries(c.cutouts || {}).map(([n, p]) => [n, resolve(p)])),
+    };
     chars[id] = ch;
     let tag = defineFigure(castTag(bundleId, id), ch);
     if (c.element) {

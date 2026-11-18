@@ -37,6 +37,7 @@ import { parseSay } from '../../../core/cast/castData.js';
 import { LookMixin } from '../../../core/mixins/LookMixin.js';
 import { leadingHeading, stripLeadingHeading } from '../../../core/markdown/slideTitle.js';
 import { plainLookStyles } from './plainLook.js';
+import { comicLookStyles, comicOn, renderComicPage, renderComicStrip, comicInPlace, comicUpdated, comicDisconnected, comicLensOn, comicLensCaption, comicLiveAspect, comicCapBesideW, comicLensWinMax } from './comicLook.js';
 
 /**
  * A basic content block that renders markdown payload data.
@@ -147,6 +148,11 @@ const SIM_CONTROLS_RESERVE_PX = 45;
 // Re-measures of the CONTROLS bar allowed per beat before the reserve settles
 // (see _measureSimControls()'s cycle guard). A real change needs one or two.
 const SIM_CONTROLS_MAX_PASSES = 6;
+// Focus mode on a portrait phone: the narrowest a stacked scene may be fitted
+// to (share of its full width) before the page scrolls instead. Q-57 found
+// 238-268 px at 390 too narrow to read or tap; 0.72 keeps 280 px or more.
+const FOCUS_FIT_MIN = 0.72;
+const FOCUS_FIT_MQ = '(max-width: 600px) and (orientation: portrait)';
 
 export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosureMixin(LitElement))) {
   /** Lesson prose gets Classic's word-by-word beat entrance (the mixin's
@@ -217,6 +223,10 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     /* figure field: the figure draws its own card (figureHost.js shadow root); the wrap only sizes it */
     .cb-sim-wrap.cb-figure-wrap { align-items: stretch; }
     .cb-figure-field { width: 100%; min-width: 0; }
+    /* The figure's stage: a narrationCover (Q-130) sits over it, not over the caption. */
+    .cb-figure-stage { position: relative; width: 100%; min-width: 0; }
+    /* While the cover shows, the stage gets a min-height (_narrCoverStage):
+       a short table would letterbox the picture. A taller figure grows it. */
     .cb-stage-caption.cb-figure-caption { font-size: max(13px, 0.86rem); line-height: 1.45; margin: 4px 2px 0; }
     /* The stage frame (prototype v2 a/ .stage): a 2px rule, the large radius
        and a soft lift. Drawn on the host itself, with no padding, so the
@@ -939,7 +949,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       .rv-more button { min-height: 44px; margin: -9px 0 -8px; border-bottom: 0; text-decoration: underline dashed var(--border-color); text-underline-offset: 3px; }
     }
 
-  `, theatreStyles, plainLookStyles, css`
+  `, theatreStyles, plainLookStyles, comicLookStyles, css`
     /* Narrated mode (NarrationPacer.js): a slide with a picture keeps the
        picture exactly where it is and hides its prose; the lesson's caption
        overlay speaks it instead. Display only, so the scene is never
@@ -969,6 +979,11 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
        repeats the narration) step aside while narrated. Text mode: none of it. */
     :where(#sim-canvas-host[data-narr-mode] [data-narr]) { transition: filter 280ms ease-out, outline-color 200ms ease-out; }
     #sim-canvas-host[data-narr-mode] [data-narr-hide] { visibility: hidden; }
+    /* D58: the scene stays out of sight behind the loader, then fades in
+       once it is set up (see the same rule in theatreStyles). */
+    #sim-canvas-host { transition: opacity 220ms ease-out; }
+    .sim-host-container:has(> .cb-sim-wait) > #sim-canvas-host { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { #sim-canvas-host { transition: none; } }
     /* A text slide read phrase by phrase: its beats keep their room, unseen. */
     :host([narr-reading]) :is(.rv-step, .story-bubble) markdown-renderer { visibility: hidden; }
     /* A figure's caption line (Fig. 1.2 ...) is never spoken: out of sight while playing. */
@@ -979,6 +994,66 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     :host([narr-calm]) :is(.cb-stage-caption, .th-cap, .th-hb, .th-sep) { opacity: 0; }
     @media (prefers-reduced-motion: reduce) { :host([narrated]) :is(.cb-stage-caption, .th-cap, .th-hb, .th-sep) { transition: none; } }
     @media (prefers-reduced-motion: reduce) { :where(#sim-canvas-host[data-narr-mode] [data-narr]) { transition: none; } }
+    /* Focus mode (Q-105; narrated with no audio, any lesson). Screen readers keep
+       the prose: hidden by sight only, never by display:none or visibility. */
+    :host([focus-mode][narrated]) :is(.cb-layout-right, .cb-layout-left, .cb-layout-above, .cb-layout-below, .cb-layout-flow, .cb-layout-background) > .cb-text {
+      display: block; position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+    :host([focus-mode][narrated]) .th > .th-narr {
+      display: block; position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+    :host([focus-mode][narrated][focus-card]) .th > .th-narr {
+      display: flex; position: relative; width: auto; height: auto; margin: 0; padding: 2px 16px 6px;
+      overflow-y: auto; clip-path: none; white-space: normal; flex: 0 1 auto; max-height: 40%;
+    }
+    /* Q-105 r3: a game card on a wide (landscape) theatre keeps its prose in
+       a column beside the cabinet, not across the whole slot. */
+    :host([focus-mode][narrated][focus-card]) .th.orient-wide > .th-narr {
+      flex: 0 0 min(36%, 340px); max-height: none;
+    }
+    :host([focus-mode][narrated][focus-card]) :is(.cb-layout-right, .cb-layout-left, .cb-layout-above, .cb-layout-below, .cb-layout-flow, .cb-layout-background) > .cb-text {
+      display: block; position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal;
+    }
+    /* The scene's tool strip is furniture while reading: it calms with the
+       rest (opacity only, so the scene box never moves) and any touch,
+       hover or key brings it back. */
+    /* Q-105 r3: only its buttons rest; the strip itself stays, so a calm
+       toolbar never reads as an empty band between caption and scene. */
+    :host([focus-mode][narrated]) .cb-stage-head > * { transition: opacity 420ms ease-out; }
+    :host([focus-mode][narr-calm]) .cb-stage-head > * { opacity: 0.35; }
+    @media (prefers-reduced-motion: reduce) { :host([focus-mode][narrated]) .cb-stage-head > * { transition: none; } }
+    :host([focus-mode][narr-reading]) :is(.rv-step, .story-bubble) markdown-renderer { visibility: visible; opacity: 0; pointer-events: none; }
+    /* A portrait phone: the picture runs edge to edge, its frame drops, and it
+       sits just under the caption band, using the height the prose gave up. */
+    @media (max-width: 600px) and (orientation: portrait) {
+      :host([focus-mode][narrated]) [class*="cb-layout-"] > :is(.cb-sim-wrap, .cb-image-wrap) {
+        width: 100vw; max-width: 100vw !important; margin-inline: calc(50% - 50vw); box-sizing: border-box;
+      }
+      :host([focus-mode][narrated]) [class*="cb-layout-"] > .cb-sim-wrap .sim-host-container:not(.sim-host-container--cabinet) {
+        border-inline: 0; border-radius: 0; box-shadow: none;
+      }
+      :host([focus-mode][narrated]) [class*="cb-layout-"] > .cb-image-wrap img { border-radius: 0; }
+      :host([focus-mode][narrated]) .th { width: 100vw; margin-inline: calc(50% - 50vw); }
+      :host([focus-mode][narrated]) .th-win { --th-r: 0px; border-inline-width: 0; border-radius: 0; }
+      /* The caption reads under the scene here, so the theatre's caption band
+         above it (StoryTheatre, an inline padding) is not kept: the scene and
+         caption sit at the top and any spare height falls below them. */
+      :host([focus-mode][narrated]) .th > .th-slot { padding-top: 0 !important; }
+      :host([focus-mode][narrated]) .ncv { align-items: flex-start; }
+      /* A tall scene fitted to the screen (_focusFit) is narrower than the
+         column: it gets its side rules and corners back and sits centred. */
+      :host([focus-mode][narrated]:not([data-look="plain"])) .cb-sim-wrap > .sim-host-container[data-focus-fit]:not(.sim-host-container--frameless):not(.sim-host-container--cabinet) {
+        border-inline-width: var(--rule-w); border-inline-style: solid; border-inline-color: var(--border-color);
+      }
+      :host([focus-mode][narrated]:not([data-look="comic"])) .cb-sim-wrap > .sim-host-container[data-focus-fit]:not(.sim-host-container--frameless) {
+        border-radius: var(--radius-lg);
+      }
+      :host([data-look="comic"][focus-mode][narrated]) .cb-sim-wrap > .sim-host-container[data-focus-fit] {
+        border-inline-color: var(--comic-ink, var(--border-color));
+      }
+    }
     /* A portrait phone outside the theatre: a caption band above the picture. */
     @media (max-width: 600px) and (orientation: portrait) {
       :host([narrated]) [class*="cb-layout-"] > .cb-sim-wrap,
@@ -1009,6 +1084,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // setNarrationReading): a text slide holds its prose back; the caption
     // reads the phrase where the beat is.
     narrReading: { type: Boolean, reflect: true, attribute: 'narr-reading' },
+    // Focus mode (Q-105, LessonEngine setFocusMode): narrated with no audio.
+    focusMode: { type: Boolean, reflect: true, attribute: 'focus-mode' },
   };
 
   constructor() {
@@ -1147,12 +1224,15 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    comicDisconnected(this);
     if (this._onPrint) {
       window.removeEventListener('beforeprint', this._onPrint);
       window.removeEventListener('afterprint', this._onPrinted);
     }
     this._aspectRO?.disconnect();
     this._aspectWrap = null;
+    this._focusFitRO?.disconnect();
+    this._focusFitRO = null;
     this._stopStageAnswers?.();
     if (this._mq) {
       this._mq.removeEventListener('change', this._mqListener);
@@ -1219,6 +1299,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._markRenderers();
     super.updated(changedProperties); // ProgressiveDisclosureMixin's scroll-to-current-beat
     this._cueReveal();
+    comicUpdated(this); // comic look: page height, panel crops
     // Story's bubble is one reused element; replay its entrance on each new
     // beat (Lit keeps the node, so a CSS animation would otherwise run once).
     this.toggleAttribute('fit-scene', this._fitPortrait);
@@ -1253,6 +1334,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // without its own width changing. Idempotent, and it only sets the scene's
     // own frame height, never this block's layout inputs.
     if (this._scene?.constructor?.FILL_HEIGHT) this._scene.fillFrame?.();
+    this._queueFocusFit();
     // Lazily mount the simulation once its host div actually exists in the
     // DOM — not just on the first render. When `mediaStep` gates the
     // simulation off, `#sim-canvas-host` doesn't exist yet at `firstUpdated`
@@ -1412,6 +1494,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   /** In the theatre the narration scrolls inside its own pane; only the theatre itself is scrolled to. */
   _scrollCurrentBeatIntoView() {
+    // Focus (Q-105 r3): the beat's prose is out of sight and LessonSession
+    // keeps the slide aligned (_focusSettle); scrolling to it moved the page.
+    if (this.focusMode && this.narrated) return;
     if (this._theatreOn) { this._theatre.scrollIntoView(); return; }
     super._scrollCurrentBeatIntoView();
   }
@@ -1686,6 +1771,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       if (SceneClass && this._data?.simulation?.src === src) {
         this._simSceneClass = SceneClass;
         this.requestUpdate();
+        if (this.focusMode) this._syncFocusCard();
+        if (this.focusMode && this.focusCard()) this.onFocusCardChange?.();
         // A mount that restored a non-zero ctx.initialStep (resuming a
         // slide left partway through — see ProgressiveDisclosureMixin's own
         // doc comment on its mount-time scroll) may have already run that
@@ -1768,6 +1855,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     const design = dims ? dims.w / dims.h : 0;
     const live = this._liveSimAspect();
     if (!design) return live;
+    // The comic Lens on a desk (Q-106 r5): the panel hugs what the scene shows now, not its fullest beat.
+    if (live && comicLiveAspect(this)) return live;
     return live && live < design ? live : design;
   }
 
@@ -1817,7 +1906,83 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // Story's diorama head strip sits above the scene (_renderSimulation).
     const sim = this._data?.simulation;
     const stageHeadH = sim?.src && (this.isStoryMode || !sim.fullWidth || sim.title) ? 44 : 0;
+    // Focus mode on a portrait phone (Q-105): no prose shares the column, only
+    // the caption band above the picture (84px, see the narrated styles).
+    if (this.focusMode && this.narrated && this._isNarrowViewport && this._isPortrait) {
+      return Math.max(0, window.innerHeight - headerH - footerH - stageHeadH - 84 - 12);
+    }
     return Math.max(0, window.innerHeight - headerH - footerH - stageHeadH - 40);
+  }
+
+  /** Focus mode on a portrait phone (Q-106 fixes): a stacked scene runs edge
+   *  to edge, so a tall design plus the caption band could push the page
+   *  51-174 px past the screen, its foot (and inline controls) under the
+   *  bottom bar. Narrows the scene box until the page fits: the scene keeps
+   *  its shape, the head, Lens caption and controls strip keep the column.
+   *  Measured, not predicted (caption and controls heights vary per beat and
+   *  per look); a few synchronous passes because a scene's height is not
+   *  always proportional to its width. Never below FOCUS_FIT_MIN of the
+   *  column or the scene's MIN_SCALE; past that floor the page scrolls.
+   *  The width lives on the host's inline style, which no template binds. */
+  get _focusFitOn() {
+    return !!(this.focusMode && this.narrated && this._data?.simulation?.src
+      && !this._theatreOn && !this._theatre?.isMax && !this.hasAttribute('focus-card')
+      && typeof window !== 'undefined' && window.matchMedia?.(FOCUS_FIT_MQ).matches);
+  }
+
+  _queueFocusFit() {
+    if (this._focusFitRAF || (!this._focusFitOn && !this._focusFitApplied)) return;
+    this._focusFitRAF = requestAnimationFrame(() => { this._focusFitRAF = null; this._focusFit(); });
+    if (!this._focusFitRO && typeof ResizeObserver !== 'undefined') {
+      // The scene mounts (and settles its height) after render: refit then.
+      this._focusFitRO = new ResizeObserver(() => this._queueFocusFit());
+      this._focusFitRO.observe(this);
+    }
+  }
+
+  _focusFit() {
+    const host = this.shadowRoot?.querySelector('.cb-sim-wrap > .sim-host-container');
+    if (this._focusFitHost && this._focusFitHost !== host) {
+      this._focusFitHost.style.removeProperty('max-width');
+      this._focusFitHost.removeAttribute('data-focus-fit');
+    }
+    this._focusFitHost = host || null;
+    if (!host) { this._focusFitApplied = false; return; }
+    host.style.removeProperty('max-width');
+    host.removeAttribute('data-focus-fit');
+    this._focusFitApplied = false;
+    if (!this._focusFitOn) { this._focusFitHold = null; return; }
+    const full = host.getBoundingClientRect().width;
+    if (!full) return;
+    // Within one slide the scene only ever narrows: a scene whose height
+    // changes per beat would otherwise jump in width from beat to beat.
+    const key = `${this._data?.id}|${window.innerWidth}x${window.innerHeight}`;
+    const held = this._focusFitHold?.key === key ? this._focusFitHold.w : null;
+    if (held && held < full - 1) {
+      host.style.maxWidth = `${held}px`;
+      host.setAttribute('data-focus-fit', '');
+      this._focusFitApplied = true;
+    }
+    const dims = this._activeSimDesignDims();
+    // MIN_SCALE is a desktop side-panel floor; a phone column is often below
+    // it already, so it only counts where it is still reachable.
+    const minW = (this._simSceneClass?.MIN_SCALE || 0) * (dims?.w || 0);
+    const floor = Math.max(full * FOCUS_FIT_MIN, minW < full ? minW : 0);
+    const de = document.documentElement;
+    let w = this._focusFitApplied ? held : full;
+    for (let i = 0; i < 3; i++) {
+      const over = de.scrollHeight - window.innerHeight;
+      if (over <= 1) break;
+      const b = host.getBoundingClientRect();
+      if (!b.height) break;
+      const next = Math.max(floor, Math.floor(b.width - (over * b.width) / b.height));
+      if (next >= w - 1) break;
+      w = next;
+      host.style.maxWidth = `${w}px`;
+      host.setAttribute('data-focus-fit', '');
+      this._focusFitApplied = true;
+    }
+    this._focusFitHold = this._focusFitApplied ? { key, w } : null;
   }
 
   /** Computed once per render() and cached on `this._activeImageLayout` so
@@ -2259,6 +2424,42 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     if (dy < 0) window.scrollBy({ top: dy, behavior: 'instant' });
   }
 
+  /** Focus mode on or off (Q-105): prose stays for screen readers; on a
+   *  portrait phone the picture takes the room the prose leaves. */
+  setFocusMode(on) {
+    on = !!on;
+    if (on === !!this.focusMode) return;
+    this.focusMode = on;
+    this._syncFocusCard();
+    this.requestUpdate();
+  }
+
+  /** A game card keeps its own prose in sight (no caption reads it). */
+  _syncFocusCard() {
+    this.toggleAttribute('focus-card', !!this.focusMode && this.focusCard());
+  }
+
+  /** The beat's line reads inside the scene's window (comic look, Focus, upright phone): StoryTheatre keeps no caption band. */
+  captionInWindow() {
+    return comicLensOn(this);
+  }
+
+  /** The in-window line as a column beside the scene, this wide (px), or 0 for a row above it (StoryTheatre._fit). */
+  captionBesideW(slotW) {
+    return comicCapBesideW(this, slotW);
+  }
+
+  /** The widest the theatre window may grow (px), or 0 for no cap (StoryTheatre._fit). */
+  windowMaxW(slotW, slotH) {
+    return comicLensWinMax(this, slotW, slotH);
+  }
+
+  /** Focus mode (Q-105): an arcade game slide is a card the learner plays,
+   *  shown with no caption (LessonEngine narrationPosition().card). */
+  focusCard() {
+    return this._simSceneClass?.FRAME_STYLE === 'cabinet' || !!this._data?.simulation?.fullWidth;
+  }
+
   /** Calm on or off (opacity only, nothing moves). */
   setNarrationCalm(on) { this.narrCalm = !!on && !!this.narrated; }
 
@@ -2305,6 +2506,11 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   /** The current beat's prose renderer (text slide), or null. */
   _narrProse() {
+    // Comic look: the current line's caption box or bubble, where it shows.
+    if (comicInPlace(this)) {
+      const vis = [...this.shadowRoot.querySelectorAll('.cx-line.rv-current markdown-renderer')].find((m) => m.getBoundingClientRect().width > 0);
+      if (vis) return vis;
+    }
     return this.shadowRoot?.querySelector('.rv-step.rv-current markdown-renderer, .story-bubble.rv-current markdown-renderer') || null;
   }
 
@@ -2400,9 +2606,10 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   _narrCoverAt(ms) {
     const seg = this.narrated ? this._narrFocusSeg : null;
     const spec = seg?.step ? this._data?.narrationCover?.[seg.step] : null;
-    const host = spec ? this.shadowRoot?.getElementById('sim-canvas-host') : null;
+    const host = spec ? this._narrCoverHost() : null;
     if (!spec || !host) {
       if (this._cover) { this._cover.remove(); this._cover = null; }
+      this._narrCoverStage(null);
       return;
     }
     const c = this._cover;
@@ -2411,6 +2618,41 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       this._cover = new NarrationCover(host, spec, this._ctx?.bundleId);
     }
     this._cover.update(ms, seg.cues);
+    this._narrCoverStage(host.id === 'figure-cover-stage' && this._cover.visible ? host : null);
+  }
+
+  /** The figure stage's floor while its cover shows (Q-130): 16:9 of its
+   *  width, but leaving the caption band its room (the same 340 px reserve
+   *  as a predict's cover). Let go only after the fade, so the picture never
+   *  shrinks while it fades. */
+  _narrCoverStage(on) {
+    const st = this.shadowRoot?.getElementById('figure-cover-stage');
+    if (!st) return;
+    const off = () => { st.removeAttribute('data-cover-on'); st.style.minHeight = ''; };
+    if (on || !this._cover) {
+      clearTimeout(this._coverStageTimer);
+      this._coverStageTimer = null;
+      if (!on) { off(); return; }
+      const h = Math.round(Math.max(160, Math.min(st.clientWidth * 9 / 16, window.innerHeight - 340)));
+      st.setAttribute('data-cover-on', '');
+      if (st.style.minHeight !== `${h}px`) st.style.minHeight = `${h}px`;
+      return;
+    }
+    // Called every tick: a pending release is not restarted.
+    if (!st.hasAttribute('data-cover-on') || this._coverStageTimer) return;
+    this._coverStageTimer = setTimeout(() => {
+      this._coverStageTimer = null;
+      if (!this._cover?.visible) off();
+    }, 580);
+  }
+
+  /** The stage a cover sits on: the scene's host, a graph/diagram's host, or
+   *  the figure field's stage (Q-130). Not figure-field-host itself: the
+   *  figure owns its shadow root, so a child put there would never render. */
+  _narrCoverHost() {
+    const root = this.shadowRoot;
+    return root?.getElementById('sim-canvas-host') || root?.getElementById('step-figure-host')
+      || root?.getElementById('figure-cover-stage') || null;
   }
 
   _narrScrollToLit(on) {
@@ -2499,6 +2741,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null;
     };
     const root = this.shadowRoot;
+    // Comic look: the line is in its panel (caption box or bubble) and lights
+    // the spoken word itself, so the caption overlay stays silent.
+    if (comicInPlace(this)) return { kind: 'text', stage: rect(this), area: rect(this), free: null, proseHidden: false, inPlace: true };
     const host = root?.getElementById('sim-canvas-host');
     // The theatre's window (scene plus its head strip and controls): captions keep off all of it.
     const stage = this._theatreOn ? rect(root?.querySelector('.th-win')) || rect(root?.querySelector('.th-stage')) : rect(host?.closest('.cb-sim-wrap') || host?.closest('.sim-host-container') || host);
@@ -2515,15 +2760,21 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         free.right = free.left + free.width;
         free.bottom = free.top + free.height;
       }
-      return { kind: 'scene', stage, area, free, proseHidden: true };
+      return { kind: 'scene', stage, area, free, proseHidden: true, speaker: this._narrSpeaker() };
     }
     const media = rect(root?.querySelector('.cb-image-wrap, .cb-sim-wrap'));
-    if (media) return { kind: 'media', stage: media, area: rect(this), free: null, proseHidden: true };
+    if (media) return { kind: 'media', stage: media, area: rect(this), free: null, proseHidden: true, speaker: this._narrSpeaker() };
     const prose = this._narrProse();
     // Phrase by phrase (spec W1 D29n): the prose is held back (CSS on
     // :host([narr-reading])) and the caption reads in the current beat's place.
     if (this.narrReading && prose) {
       const beat = prose.closest('.rv-step, .story-bubble') || prose;
+      // Focus, story: the phrase reads inside the bubble's own text box (Q-106,
+      // the Q-105 r3 leftover: a framed caption over the framed bubble).
+      if (this.focusMode && beat.classList.contains('story-bubble')) {
+        const st = rect(prose);
+        if (st) return { kind: 'text', stage: st, area: rect(this), free: null, proseHidden: true, inPlace: false, reading: true, inBubble: true };
+      }
       return { kind: 'text', stage: rect(beat) || rect(this), area: rect(this), free: null, proseHidden: true, inPlace: false, reading: true };
     }
     // A scripted beat says something other than the prose: caption, off the current beat.
@@ -2676,6 +2927,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
    */
   _renderSteps() {
     if (!this.isStoryMode) return super._renderSteps();
+    if (comicOn(this)) return renderComicStrip(this);
     const mathColors = this._data?.mathColors || null;
     const bundle = this._ctx?.bundleId;
     const cur = this._steps[this._step];
@@ -2717,6 +2969,30 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         </details>
       ` : ''}
     `;
+  }
+
+  /**
+   * Who tells the current beat in Story mode, for a caption shown as a speech
+   * bubble (Focus, Q-105 r3; NarrationCaptions). null outside Story.
+   *   - the slide's optional `speaker: { src, name }` (a portrait image,
+   *     bundle-relative like image.src; name a string or { en }),
+   *   - else a story cast character the beat opens with (SAY marker):
+   *     { tag, mood, name }, the same element the story view stands,
+   *   - else, in a course with a cast, { none: true } (third-person
+   *     narration: nobody speaks it),
+   *   - else {}: the look's own companion (Quill), if the look has one.
+   */
+  _narrSpeaker() {
+    if (!this.isStoryMode) return null;
+    const sp = this._data?.speaker;
+    if (sp && typeof sp === 'object' && typeof sp.src === 'string' && sp.src) {
+      const name = typeof sp.name === 'string' ? sp.name : (sp.name?.en || '');
+      return { src: CourseSourceManager.resolveRef(sp.src, this._ctx?.bundleId), name };
+    }
+    const said = this._storySpeaker(this._steps?.[this._step]?.md);
+    if (said) return { tag: said.el.localName, mood: said.el.getAttribute('mood') || '', name: said.label || '' };
+    if (LookManager.cast()) return { none: true };
+    return {};
   }
 
   /**
@@ -2948,6 +3224,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
           </div>
         ` : ''}
         ${thHead && this._theatre.optsOpen ? this._theatre.renderOptions() : ''}
+        ${comicLensCaption(this)}
         <div class="sim-host-container ${frame === 'none' ? 'sim-host-container--frameless' : this._simSceneClass?.FRAME_STYLE === 'cabinet' ? 'sim-host-container--cabinet' : ''}">
           <div id="sim-canvas-host"></div>
           ${this._simLoad === 'ready' ? '' : html`<media-wait class="cb-sim-wait" kind="simulation" retryable
@@ -3047,6 +3324,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   _renderBody() {
     this._theatreOn = false;
     if (!this._data) return html``;
+    // Comic look (Q-106): a story beat with no live scene is a comic page.
+    const comicPage = comicOn(this) ? renderComicPage(this) : null;
+    if (comicPage) return html`${this._renderPoeRecap()}${comicPage}`;
 
     const image = this._activeImage();
     const simulation = this._data.simulation;
@@ -3111,7 +3391,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       const cap = this._captionHtml(figField.caption);
       const figHtml = html`
         <div class="cb-sim-wrap cb-figure-wrap ${this._data.mediaStep > 0 ? 'cb-media-pop' : ''}" style="${widthPx ? `max-width:${Math.round(widthPx)}px` : ''}">
-          <div id="figure-field-host" class="cb-figure-field"></div>
+          <div id="figure-cover-stage" class="cb-figure-stage"><div id="figure-field-host" class="cb-figure-field"></div></div>
           ${cap ? html`<p class="cb-stage-caption cb-figure-caption">${cap}</p>` : ''}
         </div>`;
       return html`
@@ -3189,7 +3469,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
           step: this._step,
           steps: this._steps.length,
           frameStyle: this._simSceneClass?.FRAME_STYLE,
-          caption: this._plainPage() ? this._captionHtml(simulation.caption) : '',
+          caption: this._plainPage() ? this._captionHtml(simulation.caption) : comicLensCaption(this),
           // The plain page lets a scene grow a little past its design size
           // where the height allows, never to poster size.
           maxSceneW: this._theatre.editorial && dims ? dims.w * 1.1 : 0,

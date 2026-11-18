@@ -203,19 +203,27 @@ export class EquationInputPlugin extends LitElement {
     return this._result;
   }
 
+  /** The stem as text: authored as { en } like every learner-facing string
+   *  (a bare string still works). Passing the object itself rendered
+   *  "[object Object]" (Q-119). */
+  _stemText() {
+    const st = this._data?.stem ?? this._data?.prompt;
+    return typeof st === 'string' ? st : (st?.en || '');
+  }
+
   render() {
     if (!this._data) return html``;
     if (this._ctx?.previewOnly) {
       return html`
         <div class="container">
-          <div class="prompt"><markdown-renderer .content=${this._data.stem}></markdown-renderer></div>
+          <div class="prompt"><markdown-renderer .content=${this._stemText()}></markdown-renderer></div>
         </div>
       `;
     }
     return html`
       <div class="container">
         <div class="prompt">
-          <markdown-renderer .content=${this._data.stem}></markdown-renderer>
+          <markdown-renderer .content=${this._stemText()}></markdown-renderer>
         </div>
         <div class="input-section">
           <!-- Deliberately uncontrolled: no .value= binding here. this._value

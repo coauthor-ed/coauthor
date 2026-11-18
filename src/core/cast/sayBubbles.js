@@ -55,7 +55,7 @@ const CSS = `
   .say-name {
     ${BUBBLE_NAME}
   }
-  .say[data-side="right"] .say-name { color: var(--accent-teal); }
+  .say[data-side="right"] .say-name { color: var(--bubble-who, var(--accent-teal)); }
   .say-bubble > p { margin: 0; }
   @media (max-width: 480px) {
     .say { gap: 8px; }
@@ -129,6 +129,7 @@ export function applySay(container, says, cast) {
     wrap.className = 'say';
     wrap.dataset.say = say.id;
     wrap.dataset.side = say.id === cast.narrator ? 'left' : 'right';
+    if (say.shape) wrap.dataset.shape = say.shape;
     const face = document.createElement('span');
     face.className = 'say-face';
     face.setAttribute('aria-hidden', 'true');

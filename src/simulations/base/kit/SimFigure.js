@@ -576,7 +576,7 @@ function edgeUnder(ctx, L, pathFn, col) {
 // (dx, dy) = the shift toward the light in the current units. edge = the
 // chunky rim under the part (off for a part that is tucked under another).
 function shade(ctx, L, pathFn, col, dx, dy, k = 0.2, rim = true, edge = true) {
-  const sh = mMix(mDarken(col, k), L.c.s5, 0.1);
+  const sh = mMix(mDarken(col, Math.min(0.5, k * 1.5)), L.c.s5, 0.14);   // a clear second tone, leaning to the shadow violet
   ctx.save();
   if (edge) edgeUnder(ctx, L, pathFn, col);
   if (lookProfile().figShade === false) {   // a flat look: the part in its own colour, no core shadow or rim light
@@ -711,23 +711,35 @@ function paintHand(ctx, L0, from, at, r, col, side, kind = 'open') {
     // fingers together with three soft tip bumps, the thumb a bump on the palm's lower edge. Two short
     // finger ticks and a thumb crease, faint, only when the hand is big enough.
     const palm = () => {
+      // One smooth arc over the finger tips (three bumps read as a paw), a rounded thumb of its own.
       ctx.moveTo(-0.5, -0.3);
-      ctx.bezierCurveTo(-0.1, -0.44, 0.6, -0.6, 1.1, -0.42);
-      ctx.quadraticCurveTo(1.4, -0.34, 1.36, -0.14);
-      ctx.quadraticCurveTo(1.56, -0.08, 1.5, 0.12);
-      ctx.quadraticCurveTo(1.58, 0.28, 1.36, 0.4);
-      ctx.bezierCurveTo(1.2, 0.48, 1.0, 0.5, 0.86, 0.48);
-      ctx.quadraticCurveTo(0.9, 0.72, 0.7, 0.76);
-      ctx.quadraticCurveTo(0.44, 0.78, 0.26, 0.5);
-      ctx.bezierCurveTo(0.1, 0.36, -0.2, 0.3, -0.5, 0.28);
+      ctx.bezierCurveTo(-0.1, -0.42, 0.5, -0.56, 1.0, -0.5);
+      ctx.bezierCurveTo(1.34, -0.46, 1.56, -0.26, 1.54, 0.0);
+      ctx.bezierCurveTo(1.52, 0.26, 1.3, 0.44, 0.98, 0.45);
+      ctx.bezierCurveTo(1.0, 0.62, 0.9, 0.78, 0.7, 0.78);
+      ctx.bezierCurveTo(0.48, 0.78, 0.34, 0.62, 0.24, 0.47);
+      ctx.bezierCurveTo(0.08, 0.36, -0.2, 0.3, -0.5, 0.28);
       ctx.closePath();
     };
-    shade(ctx, L, palm, col, lx, ly, 0.18, false);
-    if (r >= 6) lines(() => {
-      ctx.moveTo(1.36, -0.12); ctx.lineTo(1.2, -0.12);
-      ctx.moveTo(1.44, 0.16); ctx.lineTo(1.26, 0.14);
-      ctx.moveTo(0.34, 0.5); ctx.quadraticCurveTo(0.56, 0.42, 0.8, 0.5);
-    }, 0.5);
+    // Big enough to read: four fingers together, each with its own round tip, and the thumb apart.
+    const fingers = r >= 5;
+    const FG = [[-0.36, 1.3], [-0.13, 1.43], [0.1, 1.4], [0.31, 1.22]];
+    const handPath = () => {
+      ctx.moveTo(-0.5, -0.3);
+      ctx.bezierCurveTo(-0.2, -0.4, 0.3, -0.52, 0.7, -0.5);
+      ctx.lineTo(0.8, 0.45);
+      ctx.bezierCurveTo(0.5, 0.5, 0.1, 0.38, -0.5, 0.28);
+      ctx.closePath();
+      for (const [y, x1] of FG) cap(0.62, y, x1, y * 1.06, 0.135, 0.125);
+      cap(0.16, 0.34, 0.66, 0.68, 0.17, 0.14);
+    };
+    if (fingers) {
+      shade(ctx, L, handPath, col, lx, ly, 0.18, false);
+      lines(() => { for (const y of [-0.245, -0.015, 0.205]) { ctx.moveTo(0.82, y); ctx.lineTo(1.2, y * 1.06); } ctx.moveTo(0.3, 0.42); ctx.quadraticCurveTo(0.5, 0.36, 0.72, 0.42); }, 0.55);
+    } else shade(ctx, L, palm, col, lx, ly, 0.18, false);
+    if (!fingers && r >= 6) lines(() => {
+      ctx.moveTo(0.36, 0.5); ctx.quadraticCurveTo(0.6, 0.4, 0.92, 0.46);
+    }, 0.42);
   }
   ctx.restore();
 }
@@ -741,8 +753,9 @@ function paintShoe(ctx, sk, i, L, dk) {
   const soleCol = D(sandal ? mDarken(L.shoe, 0.12) : sneaker ? mLighten(mMix(L.sole, L.shoe, 0.1), 0.5) : mDarken(L.shoe, 0.45));
   ctx.save();
   if (sk.view === 'front') {
-    const w = B.foot * Hh * 0.8, x = ankle.x + (i ? -1 : 1) * w * 0.12, y = contact.y;
-    const hh = sandal ? h * 0.62 : h * 0.95;
+    // Wider than the trouser hem above it, so a head-on figure stands on shoes, not on stubs.
+    const w = B.foot * Hh * 1.04, x = ankle.x + (i ? -1 : 1) * w * 0.13, y = contact.y;
+    const hh = sandal ? h * 0.66 : h * 1.08;
     const cap = () => {
       ctx.moveTo(x - w / 2, y - sole * 0.6);
       ctx.bezierCurveTo(x - w / 2, y - hh * 1.05, x + w / 2, y - hh * 1.05, x + w / 2, y - sole * 0.6);
@@ -836,7 +849,7 @@ function paintLeg(ctx, sk, i, L, dk) {
   // Trousers fall over the shoe; a bare foot goes into it.
   if (bs === 'trousers') paintShoe(ctx, sk, i, L, dk);
   if (bs === 'trousers') {
-    const rT = B.rThigh * Hh * (front ? 1.02 : 0.96), rK = B.rKnee * Hh * (front ? 1.0 : 0.96), rH = B.rAnkle * Hh * 1.08;
+    const rT = B.rThigh * Hh * (front ? 1.02 : 0.96), rK = B.rKnee * Hh * (front ? 0.92 : 0.9), rH = B.rAnkle * Hh * 1.08;
     const hem = pt(leg.knee, leg.ankle, 0.97);
     const path = () => {
       capsule(ctx, leg.hip, leg.knee, rT, rK);
@@ -844,6 +857,16 @@ function paintLeg(ctx, sk, i, L, dk) {
     };
     const r0 = Math.max(1.6, rT);
     shade(ctx, L, path, cloth, -r0 * 0.3, -r0 * 0.33, 0.2);
+    if (Hh >= 90) {
+      // The turned-up cuff: one thin line above the hem.
+      const cu = pt(leg.knee, leg.ankle, 0.9), dxh = hem.x - leg.knee.x, dyh = hem.y - leg.knee.y, dh = Math.hypot(dxh, dyh) || 1;
+      ctx.save();
+      ctx.beginPath(); path(); ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(cu.x + (dyh / dh) * rH * 1.3, cu.y - (dxh / dh) * rH * 1.3); ctx.lineTo(cu.x - (dyh / dh) * rH * 1.3, cu.y + (dxh / dh) * rH * 1.3);
+      ctx.strokeStyle = mAlpha(mDarken(cloth, 0.45), 0.5); ctx.lineWidth = Math.max(0.8, 0.006 * Hh); ctx.stroke();
+      ctx.restore();
+    }
     // A crease behind the knee and one down the front of the shin: folds that follow the leg.
     if (Hh >= 70) {
       const kn = leg.knee, d1 = Math.hypot(kn.x - leg.hip.x, kn.y - leg.hip.y) || 1;
@@ -963,7 +986,7 @@ function paintArm(ctx, sk, i, L, dk) {
   const [ru, rf, rw] = [B.rUpper * Hh, B.rFore * Hh, B.rWrist * Hh];
   const sleeve = L.sleeves;
   const s0 = pt(s, e, 0.08);   // the sleeve's round top sits inside the shoulder line
-  const chain = sleeve === 'long' ? [[s0, ru * 1.14], [e, rf * 1.14], [pt(e, h, 0.86), rw * 1.24]]
+  const chain = sleeve === 'long' ? [[s0, ru * 1.16], [e, rf * 1.04], [pt(e, h, 0.86), rw * 1.24]]
     : sleeve === 'rolled' ? [[s0, ru * 1.14], [e, rf * 1.14], [pt(e, h, 0.3), rf * 1.12]]
       : [[s0, ru * 1.06], [pt(s, e, 0.62), ru * 1.16]];
   // Contact shadow on the body (front arms only).
@@ -979,7 +1002,7 @@ function paintArm(ctx, sk, i, L, dk) {
     ctx.fill();
     ctx.restore();
   }
-  if (sleeve !== 'long') limb(ctx, L, [[pt(s, e, 0.4), ru * 0.88], [e, rf * 0.9], [pt(e, h, 0.55), rf * 0.92], [h, rw * 0.92]], skin);
+  if (sleeve !== 'long') limb(ctx, L, [[pt(s, e, 0.4), ru * 0.92], [e, rf * 0.84], [pt(e, h, 0.3), rf * 1.02], [h, rw * 0.8]], skin);   // a slim elbow, the forearm's belly, a slim wrist
   // The sleeve: round at the shoulder, a slightly flared open end, a hem line, one fold at the elbow.
   const end = chain[chain.length - 1], prev = chain[chain.length - 2];
   const r0 = Math.max(1.6, chain[0][1]);
@@ -987,7 +1010,23 @@ function paintArm(ctx, sk, i, L, dk) {
     for (let k = 0; k + 2 < chain.length; k++) capsule(ctx, chain[k][0], chain[k + 1][0], chain[k][1], chain[k + 1][1]);
     openEnd(ctx, prev[0], end[0], prev[1], end[1]);
   };
-  shade(ctx, L, sleevePath, top, -r0 * 0.34, -r0 * 0.37, 0.2);
+  // The sleeve is one cloth with the body: near the shoulder its rim shows only where it leaves the torso
+  // (a full ring there reads as a ball joint); further down the arm the rim is whole.
+  if (L.rimW) {
+    const R = ru * 2.1, big = 4 * Hh;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(s.x - big, s.y - big, 2 * big, 2 * big); ctx.moveTo(s.x + R, s.y); ctx.arc(s.x, s.y, R, 0, TAU);
+    ctx.clip('evenodd');
+    edgeUnder(ctx, L, sleevePath, top);
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, TAU); ctx.clip();
+    ctx.beginPath(); ctx.rect(s.x - big, s.y - big, 2 * big, 2 * big); torsoPath(ctx, sk);
+    ctx.clip('evenodd');
+    edgeUnder(ctx, L, sleevePath, top);
+    ctx.restore();
+  }
+  shade(ctx, L, sleevePath, top, -r0 * 0.34, -r0 * 0.37, 0.2, true, false);
   const ux = end[0].x - prev[0].x, uy = end[0].y - prev[0].y, d = Math.hypot(ux, uy) || 1, nx = -uy / d, ny = ux / d;
   ctx.beginPath();
   ctx.moveTo(end[0].x + nx * end[1] * 0.9 - ux / d * 1.2, end[0].y + ny * end[1] * 0.9 - uy / d * 1.2);
@@ -1089,7 +1128,20 @@ function paintLower(ctx, sk, L, lap = false) {
       ctx.quadraticCurveTo(c0.x, c0.y, W0.x, W0.y);
       ctx.closePath();
     };
-    shade(ctx, L, hipBlock, col, -ws * 0.14, -ws * 0.12, 0.2);
+    // One piece with the legs: the rim only where the block leaves the thighs (a full rim reads as a pouch).
+    if (L.rimW) {
+      const rT = B.rThigh * Hh * (front ? 1.02 : 0.96), rK = B.rKnee * Hh * (front ? 1.0 : 0.96);
+      ctx.save();
+      for (const leg of sk.joints.legs) {
+        ctx.beginPath();
+        ctx.rect(leg.hip.x - 4 * Hh, leg.hip.y - 4 * Hh, 8 * Hh, 8 * Hh);
+        capsule(ctx, leg.hip, leg.knee, rT, rK);
+        ctx.clip('evenodd');
+      }
+      edgeUnder(ctx, L, hipBlock, col);
+      ctx.restore();
+    }
+    shade(ctx, L, hipBlock, col, -ws * 0.07, -ws * 0.06, 0.2, true, false);
   }
   if (lap && LONG_TOPS.includes(o)) paintLongTop(ctx, sk, L, false);
 }
@@ -1297,12 +1349,12 @@ function hairCap(ctx, style, front) {
         ctx.bezierCurveTo(-0.2, -0.56, -0.6, -0.5, -0.86, -0.42);
       } else if (style === 'bob') {
         // A blunt fringe with a slight curve.
-        ctx.quadraticCurveTo(1.0, -0.16, 0.86, -0.28);
-        ctx.bezierCurveTo(0.5, -0.2, -0.5, -0.2, -0.86, -0.28);
+        ctx.quadraticCurveTo(1.0, -0.26, 0.86, -0.4);
+        ctx.bezierCurveTo(0.5, -0.36, -0.5, -0.36, -0.86, -0.4);
       } else if (style === 'sidepart') {
         // Parting on the left, one big lock swept across to the right.
         ctx.quadraticCurveTo(1.0, -0.26, 0.86, -0.38);
-        ctx.bezierCurveTo(0.66, -0.3, 0.38, -0.36, 0.16, -0.46);
+        ctx.bezierCurveTo(0.66, -0.4, 0.38, -0.42, 0.16, -0.5);
         ctx.bezierCurveTo(-0.04, -0.56, -0.24, -0.7, -0.34, -0.84);
         ctx.quadraticCurveTo(-0.62, -0.62, -0.86, -0.44);
       } else if (style === 'curly') {
@@ -1311,17 +1363,18 @@ function hairCap(ctx, style, front) {
         const xs = [0.86, 0.46, 0.04, -0.4, -0.86];
         for (let k = 0; k + 1 < xs.length; k++) {
           const a = xs[k], b = xs[k + 1];
-          ctx.bezierCurveTo(a - 0.02, -0.18, b + 0.04, -0.18, b, -0.42 - (k % 2) * 0.04);
+          ctx.bezierCurveTo(a - 0.02, -0.3, b + 0.04, -0.3, b, -0.46 - (k % 2) * 0.04);
         }
       } else {
         // short: a fringe of three locks swept to the right.
         ctx.quadraticCurveTo(1.0, -0.26, 0.86, -0.4);
-        ctx.quadraticCurveTo(0.8, -0.3, 0.66, -0.26);
-        ctx.quadraticCurveTo(0.6, -0.42, 0.4, -0.5);
-        ctx.quadraticCurveTo(0.34, -0.34, 0.14, -0.3);
-        ctx.quadraticCurveTo(0.06, -0.48, -0.18, -0.54);
-        ctx.quadraticCurveTo(-0.26, -0.4, -0.46, -0.38);
-        ctx.quadraticCurveTo(-0.56, -0.52, -0.86, -0.44);
+        // (tips kept above the brows: a lock over a brow reads as a scowl)
+        ctx.quadraticCurveTo(0.8, -0.38, 0.66, -0.38);
+        ctx.quadraticCurveTo(0.6, -0.5, 0.4, -0.56);
+        ctx.quadraticCurveTo(0.34, -0.44, 0.14, -0.42);
+        ctx.quadraticCurveTo(0.06, -0.56, -0.18, -0.6);
+        ctx.quadraticCurveTo(-0.26, -0.48, -0.46, -0.46);
+        ctx.quadraticCurveTo(-0.56, -0.56, -0.86, -0.48);
       }
       ctx.quadraticCurveTo(-1.0, -0.28, -1.07, 0.1);
     }
@@ -1354,18 +1407,18 @@ function hairCap(ctx, style, front) {
       ctx.quadraticCurveTo(-0.08, -0.22, -0.02, -0.3);
     }
     if (pulled) ctx.bezierCurveTo(0.2, -0.5, 0.6, -0.56, 0.92, -0.46);
-    else if (style === 'bob') { ctx.quadraticCurveTo(0.1, -0.24, 0.5, -0.24); ctx.quadraticCurveTo(0.8, -0.24, 0.92, -0.3); ctx.lineTo(0.92, -0.46); }
-    else if (style === 'sidepart') { ctx.quadraticCurveTo(0.22, -0.38, 0.5, -0.32); ctx.quadraticCurveTo(0.76, -0.3, 0.98, -0.44); ctx.lineTo(0.92, -0.46); }
+    else if (style === 'bob') { ctx.quadraticCurveTo(0.1, -0.38, 0.5, -0.38); ctx.quadraticCurveTo(0.8, -0.38, 0.92, -0.42); ctx.lineTo(0.92, -0.46); }
+    else if (style === 'sidepart') { ctx.quadraticCurveTo(0.22, -0.42, 0.5, -0.4); ctx.quadraticCurveTo(0.76, -0.38, 0.98, -0.46); ctx.lineTo(0.92, -0.46); }
     else if (style === 'curly') {
-      ctx.bezierCurveTo(0.04, -0.12, 0.3, -0.14, 0.32, -0.36);
-      ctx.bezierCurveTo(0.4, -0.14, 0.7, -0.18, 0.7, -0.4);
-      ctx.quadraticCurveTo(0.84, -0.3, 0.92, -0.46);
+      ctx.bezierCurveTo(0.04, -0.26, 0.3, -0.28, 0.32, -0.44);
+      ctx.bezierCurveTo(0.4, -0.28, 0.7, -0.3, 0.7, -0.46);
+      ctx.quadraticCurveTo(0.84, -0.38, 0.92, -0.46);
     } else {
       // short: locks swept forward over the brow.
-      ctx.quadraticCurveTo(0.1, -0.34, 0.3, -0.28);
-      ctx.quadraticCurveTo(0.36, -0.44, 0.52, -0.48);
-      ctx.quadraticCurveTo(0.6, -0.32, 0.8, -0.3);
-      ctx.quadraticCurveTo(0.84, -0.4, 0.98, -0.42);
+      ctx.quadraticCurveTo(0.1, -0.42, 0.3, -0.4);
+      ctx.quadraticCurveTo(0.36, -0.52, 0.52, -0.54);
+      ctx.quadraticCurveTo(0.6, -0.42, 0.8, -0.42);
+      ctx.quadraticCurveTo(0.84, -0.48, 0.98, -0.46);
       ctx.lineTo(0.92, -0.46);
     }
   }
@@ -1562,22 +1615,26 @@ function paintFace(ctx, sk, L, h) {
         // A big white, a big iris (two thirds of the white) with its pupil, one bright
         // glint top-left and a pinpoint bottom-right; a thin lid line on top only.
         const wide = mood === 'oops' ? 1.12 : 1;
-        const rx = 0.21 * k * wide, ry = 0.27 * wide;
+        const es = clamp(1.12 - r / 130, 0.8, 1);   // a big head: smaller eyes, more face
+        const rx = 0.21 * k * wide * es, ry = 0.27 * wide * es;
         const eye = () => { ctx.beginPath(); ctx.ellipse(ex, ey, rx, ry, 0, 0, TAU); };
         ctx.save();
         eye(); ctx.fillStyle = mLighten(L.skin, 0.95); ctx.fill();
         eye(); ctx.clip();
+        // The lid's soft shadow across the top of the white.
+        ctx.beginPath(); ctx.ellipse(ex, ey - ry * 1.02, rx * 1.3, ry * 0.5, 0, 0, TAU);
+        ctx.fillStyle = mAlpha(L.iris, 0.16); ctx.fill();
         const px = ex + lk.x * 0.05 * k, py = ey + 0.03 + (lk.y ?? 0) * 0.06;
         ctx.beginPath();
-        ctx.ellipse(px, py, 0.15 * k, 0.185, 0, 0, TAU);
+        ctx.ellipse(px, py, 0.15 * k * es, 0.185 * es, 0, 0, TAU);
         ctx.fillStyle = L.iris;
         ctx.fill();
         ctx.beginPath();
-        ctx.ellipse(px, py + 0.015, 0.09 * k, 0.115, 0, 0, TAU);
+        ctx.ellipse(px, py + 0.015, 0.09 * k * es, 0.115 * es, 0, 0, TAU);
         ctx.fillStyle = ink;
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(px - 0.055 * k, py - 0.07, big ? 0.068 : 0.072, 0, TAU);
+        ctx.arc(px - 0.055 * k * es, py - 0.07 * es, (big ? 0.068 : 0.072) * es, 0, TAU);
         ctx.fillStyle = mLighten(L.skin, 0.98);
         ctx.fill();
         if (big) { ctx.beginPath(); ctx.arc(px + 0.055 * k, py + 0.07, 0.026, 0, TAU); ctx.fill(); }
@@ -1606,7 +1663,7 @@ function paintFace(ctx, sk, L, h) {
       ctx.moveTo(ex - out * 0.12 * k, by + 0.03 + tiltIn + lift);
       ctx.quadraticCurveTo(ex, by - 0.05 + lift, ex + out * 0.15 * k, by + 0.03 + lift);
       ctx.strokeStyle = L.hairStyle === 'none' ? mDarken(L.skin, 0.45) : mDarken(L.hair, L.dark ? 0 : 0.05);
-      ctx.lineWidth = big ? 0.095 : 0.1;
+      ctx.lineWidth = big ? 0.08 : 0.09;
       ctx.stroke();
     }
     // Nose.
@@ -1669,10 +1726,16 @@ function paintFace(ctx, sk, L, h) {
       ctx.quadraticCurveTo(mx, my - 0.01, mx + 0.12 * mw, my - 0.03);
       ctx.stroke();
     } else {
-      // A small round smile with soft corners.
-      ctx.moveTo(mx - 0.16 * mw, my - 0.03);
-      ctx.quadraticCurveTo(mx, my + 0.15, mx + 0.16 * mw, my - 0.03);
+      // A small round smile with soft corners; people in a group differ a little (seed): a wider grin, a small closed smile.
+      // Only the plain 'smile' varies; any other mood a scene names (neutral, calm, worried) keeps the one small smile it had.
+      const v = mood === 'smile' ? ((Math.round(L.seed) % 3) + 3) % 3 : 0, sw = [0.16, 0.21, 0.12][v], sd = [0.15, 0.2, 0.1][v];
+      ctx.moveTo(mx - sw * mw, my - 0.03);
+      ctx.quadraticCurveTo(mx, my + sd, mx + sw * mw, my - 0.03);
       ctx.stroke();
+      if (v === 1 && big && front) {   // the grin shows a line of teeth
+        ctx.beginPath(); ctx.moveTo(mx - sw * mw * 0.7, my + 0.035); ctx.quadraticCurveTo(mx, my + sd * 0.62, mx + sw * mw * 0.7, my + 0.035);
+        ctx.strokeStyle = mLighten(L.skin, 0.94); ctx.lineWidth = 0.04; ctx.stroke();
+      }
     }
     // Glasses: round frames just outside the eyes.
     if (L.glasses && mid) {
@@ -1743,12 +1806,12 @@ function paintHead(ctx, sk, L) {
       ctx.save();
       ctx.beginPath(); hairCap(ctx, style, front); ctx.clip();
       const hc = front ? { x: 0, y: -0.06 } : { x: -0.14, y: -0.08 };
-      ctx.strokeStyle = mAlpha(mLighten(L.hair, L.dark ? 0.5 : 0.42), 0.5);
+      ctx.strokeStyle = mAlpha(mLighten(L.hair, L.dark ? 0.5 : 0.42), 0.34);
       ctx.lineCap = 'round';
       if (lookProfile().figShade !== false) {
-        ctx.lineWidth = 0.14;
+        ctx.lineWidth = 0.11;
         ctx.beginPath(); ctx.arc(hc.x, hc.y, 0.92, Math.PI * 1.08, Math.PI * 1.34); ctx.stroke();
-        ctx.lineWidth = 0.1;
+        ctx.lineWidth = 0.08;
         ctx.beginPath(); ctx.arc(hc.x, hc.y, 0.92, Math.PI * 1.4, Math.PI * 1.48); ctx.stroke();
       }
       // Strands from the crown or the parting, following the flow.
@@ -1777,8 +1840,8 @@ function paintHead(ctx, sk, L) {
 
 /** Paint a solved figure; layer 'back' | 'mid' | 'front' | 'all' (see the header for the order). */
 export function paintFigure(ctx, c, sk0, look = {}, o = {}) {
-  // The chunky rim scales with the person: about 1.2 px at 100 px, 2 px at 170 px.
-  const L = { ...figureLook(c, look), rimW: clamp(0.012 * sk0.height, 1, 2.4) * (lookProfile().figRim ?? 1) };
+  // The outer contour scales with the person: about 1.6 px at 100 px, 2.7 px at 170 px (inner lines stay thin).
+  const L = { ...figureLook(c, look), rimW: clamp(0.016 * sk0.height, 1, 3) * (lookProfile().figRim ?? 1) };
   const sk = bodyOf(sk0, L);
   const layer = o.layer ?? 'all';
   const front = sk.view === 'front';
@@ -1861,10 +1924,16 @@ export function drawPersonGlyph(ctx, c, x, y, h, o = {}) {
   }, col, -bw * 0.05, -bh * 0.08, 0.24, rimW);
   const head = mLighten(col, 0.1);
   cushion(ctx, () => { ctx.ellipse(x, hy, hr, hr, 0, 0, TAU); }, head, -hr * 0.1, -hr * 0.12, 0.18, rimW);
-  if (lookProfile().gloss) {   // the glint on the head: gloss, off under a flat look
-    ellipse(ctx, x - hr * 0.38, hy - hr * 0.48, hr * 0.26, hr * 0.13, -0.5);
-    ctx.fillStyle = mAlpha(mLighten(col, 0.6), 0.6);
-    ctx.fill();
+  if (lookProfile().lip > 0 && h >= 24) {   // flat with a lip (no glint): a solid darker band along the base, inside the body
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x - bw / 2, y);
+    ctx.bezierCurveTo(x - bw / 2, y - bh * 0.95, x - bw * 0.3, y - bh, x, y - bh);
+    ctx.bezierCurveTo(x + bw * 0.3, y - bh, x + bw / 2, y - bh * 0.95, x + bw / 2, y);
+    ctx.closePath(); ctx.clip();
+    ctx.fillStyle = mDarken(col, 0.42);
+    ctx.fillRect(x - bw / 2, y - Math.max(2, h * 0.07), bw, Math.max(2, h * 0.07));
+    ctx.restore();
   }
   if (h >= 30 && lookProfile().faces) {
     const ink = mDarken(col, 0.78);

@@ -278,6 +278,10 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
   }
 
   get mode() {
+    // A test (TestEngine) or the practice game stamps hideHints: true on the
+    // item. Both grade once at Check, so the item runs as assess whatever its
+    // own mode says: no live ticks, notes or math:* events (Q-122 E14).
+    if (this._data?.hideHints) return 'assess';
     const m = this._data?.mode;
     return m === 'assess' || m === 'coach' ? m : 'practice';
   }
@@ -318,6 +322,8 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
     super.connectedCallback();
     this._onCardsKey = (e) => { if (e.key === CARD_KEY) { this._cards = readCards(); this.requestUpdate(); } };
     window.addEventListener('storage', this._onCardsKey);
+    this._onScrollClear = () => { clearTimeout(this._scrollTimer); this._scrollTimer = setTimeout(() => this._keepClear(), 220); };
+    window.addEventListener('scroll', this._onScrollClear, { passive: true, capture: true });
     // Quill's hint chip (CONTRACTS change log, D): open the next hint level
     // on the matching part exactly as the plugin's own Hint button does.
     this._onHintRequest = (p) => {
@@ -349,6 +355,8 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
     window.removeEventListener('storage', this._onCardsKey);
     EventBus.off('math:hint-request', this._onHintRequest);
     EventBus.off('math:coach-here', this._onCoachHere);
+    window.removeEventListener('scroll', this._onScrollClear, { capture: true });
+    clearTimeout(this._scrollTimer); clearTimeout(this._clearTimer);
     this.removeEventListener('keydown', this._onKey);
     clearTimeout(this._autoCheckTimer);
     for (const v of Object.values(this._visuals)) { try { v.handle?.destroy?.(); } catch { /* ignore */ } }
@@ -433,10 +441,53 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
     if (this._ctx?.lessonId) base.lessonId = this._ctx.lessonId;
     try { EventBus.emit(name, { ...base, ...payload }); } catch (err) { ErrorReporter.reportError(err, { component: 'math-workspace@1', event: name }); }
     // A wrong step's note must not hide under the docked keypad.
-    if (name === 'math:step-checked' && payload.valid === false && partId) {
+    if (((name === 'math:step-checked' && payload.valid === false) || name === 'math:mistake') && partId) {
       const el = this._shapeEls[partId];
-      el?.updateComplete?.then(() => requestAnimationFrame(() => el.revealFeedback?.()));
+      el?.updateComplete?.then(() => requestAnimationFrame(() => {
+        el.revealFeedback?.();
+        // After the smooth scroll: lift the note clear of the docked keypad
+        // (measured, not guessed: banners can sit above the action bar), then
+        // tell a coach which areas to keep clear.
+        clearTimeout(this._clearTimer);
+        this._clearTimer = setTimeout(() => { this._liftNote(el); setTimeout(() => this._keepClear(), 260); }, 420);
+      }));
     }
+  }
+
+  /** Scroll so the newest note (with "Check it yourself") ends above the
+   *  docked keypad, or above the lesson chrome when there is no keypad;
+   *  never past its own top under the app bar. */
+  _liftNote(el) {
+    const r = el?.feedbackRect?.();
+    if (!r) return;
+    try {
+      const kp = this.shadowRoot?.querySelector('.keypad');
+      const chrome = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-chrome-bottom')) || 0;
+      const kr = kp?.getBoundingClientRect();
+      const limit = (kr && kr.height ? kr.top : window.innerHeight - chrome) - 12;
+      const over = r.y + r.h - limit;
+      if (over > 0) window.scrollBy({ top: Math.min(over, r.y - 96), behavior: 'auto' });
+    } catch { /* ignore */ }
+  }
+
+  /**
+   * math:keep-clear { rects } (E7): viewport rects a floating coach must not
+   * cover - the newest step note of each part and every visual on screen.
+   * Sent after a note appears and, throttled, while the page scrolls.
+   */
+  _keepClear() {
+    if (!this.isConnected || this.mode === 'assess' || !this._data) return;
+    const rects = [];
+    for (const el of Object.values(this._shapeEls)) { const r = el?.feedbackRect?.(); if (r) rects.push(r); }
+    for (const v of this.shadowRoot?.querySelectorAll('[id^="vis-"]') || []) {
+      const r = v.getBoundingClientRect();
+      if (r.width && r.height && r.bottom > 0 && r.top < window.innerHeight) rects.push({ x: r.x, y: r.y, w: r.width, h: r.height });
+    }
+    // On a phone the docked keypad fills the width: Quill must not sit on its keys.
+    const kp = this.shadowRoot?.querySelector('.keypad');
+    const kr = kp?.getBoundingClientRect();
+    if (window.innerWidth < 700 && kr && kr.height) rects.push({ x: kr.x, y: kr.y, w: kr.width, h: kr.height });
+    this._emit('math:keep-clear', this._focusPart || null, { rects });
   }
 
   _bridgeFor(part) {
@@ -450,6 +501,7 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
         EventBus.emit('interaction:question', { questionId: this._data?.id, state: this.getState() });
       },
       event: (name, payload) => this._emit(name, pid, payload),
+      keepClear: () => this._keepClear(),
       validStep: (anchor, info, shapeEl) => {
         if (!this.live) return;
         this._xp += 2;
@@ -463,7 +515,13 @@ export class MathWorkspacePlugin extends LookMixin(GamificationMixin(LitElement)
       brokeStep: () => { this._combo = 0; this.requestUpdate(); },
       hint: (level, text, { last = false } = {}) => {
         this._combo = 0;
-        this._emit('math:hint', pid, { level, text: text || null, last });
+        // Sent once the shape has drawn the hint (a level 2/3 clue writes or
+        // adds a line), so rect is the line the clue is about: the coach
+        // keeps it clear of his clue card (Q-130, F-14).
+        const el = this._shapeEls[pid];
+        const send = () => this._emit('math:hint', pid, { level, text: text || null, last, rect: el?.activeLineRect?.() || null });
+        if (el?.updateComplete) el.updateComplete.then(() => requestAnimationFrame(send), send);
+        else send();
         this.requestUpdate();
       },
       goal: ({ stars, hintsUsed, steps }) => {

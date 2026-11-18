@@ -9,7 +9,7 @@
  * (focusRect.js cameraScale + focusTranslate), same 0-1 rects, same ease.
  *
  * Spec (per narration step id, e.g. "b1", or "prompt" on a predict):
- *   { "src": "media/01-desk.jpg", "alt": "...",
+ *   { "src": "media/01-desk.jpg", "alt": { "en": "..." } (a plain string works too),
  *     "frames": [ { "x", "y", "w", "h", "cue"?: "<cue id>", "t"?: ms, "ms"?: move ms } ],
  *     "until": "<cue id>" }
  * - frames: the camera. A frame starts at its cue's word (`cue`, any cue id of
@@ -23,6 +23,7 @@
  */
 import { cameraScale, focusTranslate, normalizeFocusRect } from '../focusRect.js';
 import { CourseSourceManager } from '../CourseSourceManager.js';
+import { i18n } from '../i18nProvider.js';
 
 const DEFAULT_MOVE_MS = 1100;
 const FADE_MS = 520;
@@ -42,6 +43,15 @@ export const NARRATION_COVER_CSS = `
 .ncv--cut .ncv-group { transition: none; }
 @media (prefers-reduced-motion: reduce) { .ncv-group { transition: none !important; } .ncv { transition: none; } }
 `;
+
+/** A cover's alt text: a learner string { "en": ... } in the current
+ *  locale, else English, else the first string; a plain string as is (Q-130). */
+export function coverAlt(alt, locale = i18n.currentLocale) {
+  if (typeof alt === 'string') return alt;
+  if (!alt || typeof alt !== 'object') return '';
+  const pick = alt[locale] ?? alt.en ?? Object.values(alt).find((v) => typeof v === 'string');
+  return typeof pick === 'string' ? pick : '';
+}
 
 /** The cue time (ms) of `id` in the segment's cues, or null. */
 function cueTime(cues, id) {
@@ -99,7 +109,7 @@ export class NarrationCover {
     const el = document.createElement('div');
     el.className = 'ncv ncv--cut';
     el.setAttribute('role', 'img');
-    el.setAttribute('aria-label', spec.alt || '');
+    el.setAttribute('aria-label', coverAlt(spec.alt));
     el.innerHTML = '<div class="ncv-frame"><div class="ncv-group"><img alt="" decoding="async"></div></div>';
     const img = el.querySelector('img');
     img.addEventListener('load', () => {

@@ -158,7 +158,10 @@ export const plainAnswerPanelStyles = css`
     display: inline-flex;
     align-items: baseline;
     gap: 8px;
-    padding: 2px 0;
+    /* A text button, but a full 44px touch target on a phone. */
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 11px 0;
     background: none;
     border: 0;
     font-family: var(--font-ui);

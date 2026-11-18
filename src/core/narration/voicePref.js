@@ -74,3 +74,41 @@ export function getFlag(key, store = 'local') {
 export function setFlag(key, on, store = 'local') {
   try { (store === 'session' ? sessionStorage : localStorage).setItem(key, on ? '1' : '0'); } catch { /* non-fatal */ }
 }
+
+/**
+ * Focus mode (Q-105, owner D39): read any lesson one phrase at a time, no
+ * audio. Opt-in, on or off per profile; its pace (FOCUS_RATES) per profile;
+ * and a one-time offer on a phone held upright, shown once per profile.
+ * localStorage only (no IndexedDB change).
+ */
+export function focusKey(profileId) {
+  return `coauthor:focus:${profileId || 'default'}`;
+}
+export function focusRateKey(profileId) {
+  return `coauthor:focus-rate:${profileId || 'default'}`;
+}
+export function focusOfferKey(profileId) {
+  return `coauthor:focus-offered:${profileId || 'default'}`;
+}
+export function getFocusPref(profileId) { return getFlag(focusKey(profileId)); }
+export function setFocusPref(profileId, on) { setFlag(focusKey(profileId), on); }
+/** The stored pace (one of `rates`), else 1. */
+export function getFocusRate(profileId, rates = [1]) {
+  let v = NaN;
+  try { v = parseFloat(localStorage.getItem(focusRateKey(profileId))); } catch { /* storage blocked */ }
+  return rates.includes(v) ? v : 1;
+}
+export function setFocusRate(profileId, r) {
+  try { localStorage.setItem(focusRateKey(profileId), String(r)); } catch { /* non-fatal */ }
+}
+/**
+ * Offer Focus now? Only on a phone held upright (`phonePortrait`), only to
+ * a learner who has not got it on, and only once per profile.
+ */
+export function shouldOfferFocus(profileId, { phonePortrait = false } = {}) {
+  if (!phonePortrait || getFocusPref(profileId)) return false;
+  try { return localStorage.getItem(focusOfferKey(profileId)) == null; } catch { return false; }
+}
+export function markFocusOffered(profileId) {
+  try { localStorage.setItem(focusOfferKey(profileId), '1'); } catch { /* non-fatal */ }
+}

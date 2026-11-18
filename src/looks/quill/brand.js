@@ -24,6 +24,8 @@ export const slots = {
   coach: { tag: 'quill-coach', load: () => import('../../ui/components/QuillCoach.js') },
   'math-coach': { tag: 'quill-math-coach', load: () => import('../../ui/components/QuillMathCoach.js') },
   stagehand: { tag: 'quill-stagehand', load: () => import('../../core/components/diorama/QuillStagehand.js') },
+  // Q-94 Lamp Trail: the practice companion (plain fills nothing here, so it shows the calm Daily review).
+  'practice-companion': { tag: 'chai-companion', load: () => import('../../core/chai/ChaiCompanion.js') },
 };
 
 /** Moving between pages and story slides: Quill turns the page. */

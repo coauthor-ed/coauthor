@@ -12,7 +12,7 @@
  *   progress and the weighted share of milestones hit.
  */
 import { M, checkBy } from './mathApi.js';
-import { evaluateChain, goalReached, milestoneHits, mathOpts, sidesMeet, intervalSegments } from './chain.js';
+import { evaluateChain, goalReached, milestoneHits, mathOpts, sidesMeet, intervalSegments, givenLines } from './chain.js';
 import { unwrapPlaceholders } from './latexUtil.js';
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -57,11 +57,25 @@ function chainProgress(prefix, part, hits) {
 function scoreChain(item, part, pr) {
   const lines = (pr.lines || []).filter((l) => l && l.trim());
   if (!lines.length) return { score: 0, note: 'empty' };
-  const ev = evaluateChain(part.start, lines, item);
+  // Worked lines (prefill / given) are the question's, not the student's:
+  // the chain is checked from the last one, progress is measured against the
+  // model lines left to write, and milestones a given line already shows drop out.
+  const given = givenLines(part);
+  const ev = evaluateChain(part.start, lines, item, given);
   const done = ev.intact && goalReached(part, lines[lines.length - 1], item);
   if (done) return { score: 1, note: 'goal', prefix: ev.prefix };
-  const hits = milestoneHits(part, lines.slice(0, ev.prefix), item);
-  return { score: chainProgress(ev.prefix, part, hits), note: ev.intact ? 'unfinished' : 'broken', prefix: ev.prefix };
+  let rest = part;
+  if (given.length) {
+    const ms = Array.isArray(part.milestones) ? part.milestones : [];
+    const shown = milestoneHits(part, given, item);
+    rest = {
+      ...part,
+      modelSolution: (part.modelSolution || []).slice(given.length),
+      milestones: ms.filter((_m, i) => !shown[i]),
+    };
+  }
+  const hits = milestoneHits(rest, lines.slice(0, ev.prefix), item);
+  return { score: chainProgress(ev.prefix, rest, hits), note: ev.intact ? 'unfinished' : 'broken', prefix: ev.prefix };
 }
 
 function scoreTwoSided(item, part, pr) {

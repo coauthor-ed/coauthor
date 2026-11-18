@@ -304,6 +304,12 @@ export const theatreStyles = css`
   .th.cabinet .th-cam { border-radius: 0 0 14px 14px; background: var(--landing-sky-top); }
 
   .th-cam { position: relative; overflow: hidden; line-height: 0; }
+  /* D58: while the loader stands in, the scene stays out of sight; once it
+     is set up it fades in over the stage's own surface, so nothing old or
+     half-drawn ever shows and the swap does not flash. */
+  .th-cam { transition: opacity 220ms ease-out; }
+  .th-stage:has(> .th-wait) > .th-cam { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .th-cam { transition: none; } }
   /* Q-100b: the loader / not-saved card over the stage until the scene is set up. */
   .th-wait { position: absolute; inset: 0; z-index: 2; display: grid; }
   .th-wait > media-wait { height: 100%; min-height: 0; border-radius: 0; }

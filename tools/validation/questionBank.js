@@ -29,6 +29,13 @@ export function validateQuestionBank(bankData, curriculum = null) {
       !((typeof bankData.grade === 'number' && Number.isFinite(bankData.grade)) || (typeof bankData.grade === 'string' && bankData.grade.trim()))) {
     errors.push('Invalid grade: must be a number or a non-empty string');
   }
+  // Q-109: optional bank `purpose` (absent = 'exam-prep', the only kind
+  // daily/weekly practice and the practice-test builder use; any other value
+  // is accepted and left for future features) and per-entry `afterLesson`
+  // (bundle-relative lesson path as in manifest.json `lessons`).
+  if (bankData.purpose !== undefined && (typeof bankData.purpose !== 'string' || !bankData.purpose.trim())) {
+    errors.push('purpose must be a non-empty string (absent means "exam-prep")');
+  }
   if (bankData.chapterId !== undefined && bankData.chapterIds !== undefined) {
     errors.push('question-bank@1 must not set both chapterId and chapterIds — use chapterId for a single-chapter bank, chapterIds for one combining several chapters');
   }
@@ -80,6 +87,9 @@ export function validateQuestionBank(bankData, curriculum = null) {
     }
     if (q.weight !== undefined && (typeof q.weight !== 'number' || q.weight <= 0)) {
       errors.push(`questions[] entry "${q.ref}" has invalid weight: must be a positive number`);
+    }
+    if (q.afterLesson !== undefined && (typeof q.afterLesson !== 'string' || !q.afterLesson.trim())) {
+      errors.push(`questions[] entry "${q.ref}" has invalid afterLesson: must be a lesson path such as "lessons/les-01.json"`);
     }
     if (validTopicIds && q.topicId && !validTopicIds.has(q.topicId)) {
       const scope = bankData.chapterIds !== undefined ? `any of chapters [${bankData.chapterIds.join(', ')}]` : `chapter ${bankData.chapterId}`;

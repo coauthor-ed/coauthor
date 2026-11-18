@@ -105,6 +105,12 @@ export class Router {
       // A Discover store page (Q-47): bundle/<id> or module/<id>.
       matchedRoute = 'discover-view';
       params.id = pathPart.slice(10);
+    } else if (pathPart === '/practice' || pathPart.startsWith('/practice/')) {
+      // Q-94 practice as a game (the Lamp Trail; plain: Daily review):
+      // #/practice/<screen>[?k=v]. Screen names are checked by PracticeView.
+      matchedRoute = 'practice-view';
+      params.screen = pathPart.slice(10) || '';
+      params.query = Object.fromEntries(urlParams.entries());
     } else if (pathPart === '/add') {
       // One-step add from a shared link or a course landing page (Q-53b):
       // #/add?src=<bundle base URL>[&module=<module JSON id>]. Raw strings

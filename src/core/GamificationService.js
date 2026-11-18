@@ -18,6 +18,8 @@ import { CUES, emitCue } from './cues.js';
  *   question:graded        +5    once per question, only when correct
  *   test:complete          +2    per correct answer, once per attempt
  *   minigame:solved        +15   once per game (Phase 5)
+ *   awardPractice()        first-try right x2 + second chance x1 + 5, once
+ *                          per practice plan (a day, or a week; Q-94)
  *
  * Every award carries a `sourceKey`, so replaying a lesson or re-answering a
  * question that already paid out is a no-op (migration 007).
@@ -78,11 +80,24 @@ class GamificationServiceImpl {
     }
     if (!event) return null;   // duplicate sourceKey, already paid out
 
-    // Real activity happened, so the streak may advance. This is the only
-    // place that writes it - a render path must never mutate it (P4.4).
+    await this._advanceStreak(profileId, show);
+
+    if (toast && show) EventBus.emit('ui:toast', { icon: '⚡', text: `+${points} XP - ${toast}` });
+    return event;
+  }
+
+  /**
+   * Real activity happened, so the streak may advance. Only award and
+   * activity paths call this - a render path must never mutate it (P4.4).
+   * Q-94: the count is DERIVED from local-date activity days (practice/
+   * derive.js, with tea flasks), and the meta row is only its cache, so
+   * this runs for any practice or test, whatever it scored or paid.
+   */
+  async _advanceStreak(profileId, show = this.visible()) {
+    if (!profileId) return null;
     try {
       const before = await ProgressStore.readStreak(profileId);
-      const after = await ProgressStore.touchStreak(profileId);
+      const after = await this._refreshStreak(profileId);
       if (after.streak !== before.streak && after.streak > 1 &&
           (after.streak === 7 || after.streak === 30 || after.streak % 50 === 0)) {
         if (show) {
@@ -91,9 +106,47 @@ class GamificationServiceImpl {
         }
         EventBus.emit('streak:milestone', { profileId, streak: after.streak });
       }
-    } catch { /* streak is decorative; never let it break an award */ }
+      return after;
+    } catch { return null; /* streak is decorative; never let it break an award */ }
+  }
 
-    if (toast && show) EventBus.emit('ui:toast', { icon: '⚡', text: `+${points} XP - ${toast}` });
+  /**
+   * The streak from the records (local days, tea flasks), written to the
+   * meta cache that readStreak() and the older views read. Returns
+   * { streak, lastActive, keepUntil, ... } like touchStreak() did.
+   */
+  async _refreshStreak(profileId) {
+    const info = await this.streakInfo(profileId);
+    const value = { streak: info.current, lastActive: info.lastActive, keepUntil: info.keepUntil };
+    const prev = (await ProgressStore.get('meta', `streak_${profileId}`).catch(() => null))?.value;
+    if (!prev || prev.streak !== value.streak || prev.lastActive !== value.lastActive || prev.keepUntil !== value.keepUntil) {
+      await ProgressStore.put('meta', { key: `streak_${profileId}`, value });
+      EventBus.emit('streak:changed', { profileId, ...value });
+    }
+    return value;
+  }
+
+  /** Rebuild the streak cache after rows arrived from elsewhere (sync merge, Q-104). */
+  refreshStreak(profileId) {
+    return this._refreshStreak(profileId);
+  }
+
+  /** Derived streak for a profile (read only): practice/derive.js streak(). */
+  async streakInfo(profileId) {
+    const [{ loadRecords }, D] = await Promise.all([import('./practice/records.js'), import('./practice/derive.js')]);
+    const rec = await loadRecords(profileId);
+    return D.streak(rec, D.localDay(new Date()));
+  }
+
+  /**
+   * A finished practice run (Q-94). Paid once per plan whichever device or
+   * run finishes it first; returns the xpEvent, or null when already paid.
+   */
+  async awardPractice(profileId, points, planId) {
+    const event = await this._award(profileId, points, 'practice-run', `practice:${profileId}:${planId}`, null);
+    // Practising keeps the day chain whatever it paid: 0 points, or a
+    // second walk the same day (the award is once per plan).
+    if (!event) await this._advanceStreak(profileId);
     return event;
   }
 
@@ -114,14 +167,17 @@ class GamificationServiceImpl {
 
   _onTestComplete(payload) {
     const { attemptId, totalScore } = payload || {};
-    if (!attemptId || !totalScore) return;
+    if (!attemptId) return;
+    // A test or practice that scored 0 pays nothing but still counts as a
+    // day of practice for the streak (its questionAttempts rows are written).
+    if (!totalScore) return this._advanceStreak(this._profile(payload));
     // totalScore sums per-question `score` (partial-credit types like
     // match-categorize@1/statement-judgment@1 report a fraction, e.g. 0.5),
     // so this product is a fraction too - round it, or XP shows up as
     // "5.6666666666 XP" (awardXP() also rounds defensively, but the intent
     // is decided here).
     const points = Math.round(totalScore * AWARD.TEST_PER_CORRECT);
-    if (!points) return;
+    if (!points) return this._advanceStreak(this._profile(payload));
     return this._award(this._profile(payload), points,
       'test', `test:${attemptId}`, 'test submitted');
   }

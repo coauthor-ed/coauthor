@@ -47,6 +47,12 @@ export class TestEngine {
     this.seed = null;
     this.prng = null;
     this.answers = {};
+    // When each answer was given (epoch ms, keyed like answers). Lets a sync
+    // merge keep the later of two answers to one question (Q-104 D55).
+    this.answeredAt = {};
+    // Positions the learner really interacted with in this session: only
+    // these get an answer time (a question only looked at stays unanswered).
+    this._touched = new Set();
     this.mountedPlugins = new Map();
     this._resolvedQuestions = new Map(); // Cache for resolved 'fixed' type references
 
@@ -143,16 +149,25 @@ export class TestEngine {
       const activeAttemptKey = `active_${this.profileId}_${this.testId}`;
       const activeAttemptMeta = await ProgressStore.get('meta', activeAttemptKey);
 
+      let resumed = false;
       if (activeAttemptMeta && activeAttemptMeta.value) {
-        // Resume
-        this.attemptId = activeAttemptMeta.value.attemptId;
-        const record = await ProgressStore.get('testAttempts', [this.profileId, this.attemptId]);
-        if (record) {
+        const record = await ProgressStore.get('testAttempts', [this.profileId, activeAttemptMeta.value.attemptId]);
+        if (record && !record.completedAt) {
+          // Resume (possibly an attempt started on another device, Q-104 D55)
+          this.attemptId = record.attemptId;
           this.seed = record.seed;
           this.currentIndex = record.currentIndex || 0;
           this.answers = record.answers || {};
+          this.answeredAt = record.answeredAt || {};
+          resumed = true;
+        } else if (!this._isPreview) {
+          // Finished meanwhile (on another device), or gone: never reopen it,
+          // or saveProgress() would turn a finished attempt back into one in
+          // progress. Start afresh below.
+          await ProgressStore.delete('meta', activeAttemptKey);
         }
-      } else {
+      }
+      if (!resumed) {
         // New attempt. Only one attempt per (profile, test) is ever kept —
         // "if they retake the test then history is wiped" — so a genuine
         // retake (as opposed to a first-ever attempt, where this is a
@@ -169,6 +184,7 @@ export class TestEngine {
         this.seed = (Math.random() * 4294967296) >>> 0;
         this.currentIndex = 0;
         this.answers = {};
+        this.answeredAt = {};
 
         if (!this._isPreview) {
           await ProgressStore.put('meta', { key: activeAttemptKey, value: { attemptId: this.attemptId } });
@@ -349,6 +365,8 @@ export class TestEngine {
     // every renderCurrentQuestion()), so `this.currentIndex` is always the
     // right slot regardless of what `payload.questionId` says.
     this.answers[String(this.currentIndex)] = payload.state;
+    this.answeredAt[String(this.currentIndex)] = Date.now();
+    this._touched.add(String(this.currentIndex));
     this.saveProgress(); // async fire and forget
   }
 
@@ -508,7 +526,10 @@ export class TestEngine {
     // same position since renderCurrentQuestion() sets it.
     for (const [posKey, plugin] of this.mountedPlugins.entries()) {
       if (typeof plugin.getState === 'function') {
-        this.answers[posKey] = plugin.getState();
+        const state = plugin.getState();
+        // Only a changed answer the learner gave gets a new time (a sync merge keeps the later one).
+        if (this._touched.has(posKey) && JSON.stringify(state) !== JSON.stringify(this.answers[posKey])) this.answeredAt[posKey] = Date.now();
+        this.answers[posKey] = state;
       }
     }
   }
@@ -573,6 +594,7 @@ export class TestEngine {
         seed: this.seed,
         currentIndex: this.currentIndex,
         answers: this.answers,
+        answeredAt: this.answeredAt,
         results: results,
         totalScore: totalScore,
         maxScore: maxScore, // needed to reconstruct the score later — see _loadCompletedAttemptForReview()
@@ -633,6 +655,7 @@ export class TestEngine {
       seed: this.seed,
       currentIndex: this.currentIndex,
       answers: this.answers,
+      answeredAt: this.answeredAt,
       lastUpdated: Date.now(),
       lastAccessedAt: Date.now(),
     });

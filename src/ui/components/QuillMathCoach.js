@@ -4,6 +4,7 @@ import { burst } from '../celebrate.js';
 import { LessonModeMixin } from '../../core/mixins/LessonModeMixin.js';
 import { quillStage } from '../../looks/quill/stage.js';
 import './QuillMascot.js';
+import { lineClearScroll } from './coachClear.js';
 
 /**
  * <quill-math-coach> - Quill beside a math-workspace@1 question.
@@ -496,6 +497,8 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
       'math:goal': (p) => this._onGoal(p),
       'math:card-unlocked': (p) => this._onCard(p),
       'math:hello': (p) => this._onHello(p),
+      'math:mistake': (p) => this._onMistake(p),
+      'math:keep-clear': (p) => this._onKeepClear(p),
       'question:graded': (p) => this._onGraded(p),
       'lesson:beat-changed': (p) => this._onBeat(p),
       'lesson:complete': () => this._reset(),
@@ -551,7 +554,63 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     if (hit && this._layout === 'rail') { this._railBlocked = true; this._pickLayout(); return; }
     // Dock: mid-page the working line can sit behind it. Tuck down to a
     // peeking head until the next event that does not collide.
-    this.toggleAttribute('tucked', hit);
+    this._lineHit = hit;
+    this.toggleAttribute('tucked', hit || !!this._clearHit);
+  }
+
+  /** Does a viewport rect overlap the dock's resting box? */
+  _overDock(rect) {
+    const el = this.renderRoot?.querySelector('.dock');
+    if (!rect || !el || !el.offsetWidth) return false;
+    const chrome = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-chrome-bottom')) || 0;
+    const bottom = window.innerHeight - chrome - 12;
+    const right = window.innerWidth - 16;
+    const w = (el.querySelector('.bird')?.offsetWidth || 0) + (el.querySelector('.talk')?.offsetWidth || 0) + 8;
+    return rect.x < right && rect.x + rect.w > right - w && rect.y < bottom && rect.y + rect.h > bottom - el.offsetHeight;
+  }
+
+  /**
+   * Dock only (Q-130, F-14): the clue card is tall, and the line it is about
+   * must not sit under it. Once the card has its height (and the in-flow
+   * spacer has grown to match), the page scrolls just enough to lift the
+   * line above the dock, never under the sticky header.
+   */
+  _clearLine(rect) {
+    if (!rect || this._layout !== 'dock') return;
+    const y0 = window.scrollY;
+    this._later('clear', 460, () => {
+      const el = this.renderRoot?.querySelector('.dock');
+      if (!el || !el.offsetWidth || this.hasAttribute('tucked') || !this._line) return;
+      const cs = getComputedStyle(document.documentElement);
+      const chrome = parseFloat(cs.getPropertyValue('--lesson-chrome-bottom')) || 0;
+      const head = parseFloat(cs.getPropertyValue('--lesson-sticky-header-h')) || 0;
+      const right = window.innerWidth - 16;
+      const w = (el.querySelector('.bird')?.offsetWidth || 0) + (el.querySelector('.talk')?.offsetWidth || 0) + 8;
+      const dock = { left: right - w, right, top: window.innerHeight - chrome - 12 - el.offsetHeight };
+      const line = { ...rect, y: rect.y - (window.scrollY - y0) };
+      const se = document.scrollingElement || document.documentElement;
+      const room = se.scrollHeight - window.innerHeight - window.scrollY;
+      const { dy } = lineClearScroll({ line, dock, top: head + 8, room });
+      if (dy > 0) window.scrollBy({ top: dy, behavior: reduced() ? 'auto' : 'smooth' });
+    });
+  }
+
+  /** math:keep-clear (E7): the step note (and its "Check it yourself") and
+   *  any visual on screen stay uncovered - the dock tucks to a peeking head. */
+  _onKeepClear(p) {
+    if (!p || p.mode === 'assess' || !this._visible || this._layout !== 'dock') return;
+    if (this._active && p.questionId !== this._active.questionId) return;
+    this.updateComplete.then(() => {
+      this._clearHit = (p.rects || []).some((r) => this._overDock(r));
+      this.toggleAttribute('tucked', this._clearHit || !!this._lineHit);
+    });
+  }
+
+  /** An authored mistake matched (math:mistake): the note under the line
+   *  says why, so Quill only points at it. */
+  _onMistake(p) {
+    if (!this._enter(p)) return;
+    this._say('That is a common slip. Read the note under your line.');
   }
 
   updated() {
@@ -747,7 +806,9 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
   }
 
   _onHint(p) {
-    if (!this._enter(p)) return;
+    // The rect is the line the clue is about: it is kept clear of the clue
+    // card below, never a reason to tuck (a tucked dock hides the clue).
+    if (!this._enter({ ...p, rect: null })) return;
     this._lean = false;
     if (p.none) {
       this._brow('surprised');
@@ -757,6 +818,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     if (p.text) {
       this._say(text(p.text), { kind: 'hint', kicker: CLUE_KICKER[p.level] || 'Clue', level: p.level || 1, ms: HINT_LINE_MS });
       this._eureka();
+      this._clearLine(p.rect);
     }
     this._offerHint(p.last ? 'Give me a clue' : 'More help');
   }

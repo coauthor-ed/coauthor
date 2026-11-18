@@ -18,6 +18,8 @@
  *         "name": { "en": "Kabir" },
  *         "short": { "en": "Kabir" },            optional, used in tight spots
  *         "poses": { "default": "story/kabir.svg", "think": "story/kabir-think.svg" },
+ *         "cutouts": { "count-fingers": "media/cast/cut/kabir-count-fingers.webp" },
+ *                                                optional, comic look panel art (Q-106)
  *         "element": "story/KabirFigure.js"      optional custom element module
  *       }
  *     }
@@ -56,7 +58,8 @@ const MODULE_RE = /\.m?js$/i;
  *
  * Normalised shape:
  *   { castVersion, narrator, order: [id...], characters: { id: { id, name,
- *     short, label, poses: { mood: path }, element: path|null } } }
+ *     short, label, poses: { mood: path }, cutouts: { name: path },
+ *     element: path|null } } }
  * `label` is short || name, the word the chrome and bubbles show.
  */
 export function checkCast(json) {
@@ -106,8 +109,23 @@ export function checkCast(json) {
         if (!isBundleRelative(c.element) || !MODULE_RE.test(c.element)) errors.push(`${where}.element: must be a bundle-relative .js module path`);
         else element = c.element.trim();
       }
+      // Optional (Q-106): large cut-out figures the comic look draws as panel
+      // art, name -> image ("count-fingers": "media/cast/cut/kabir-count-fingers.webp").
+      // Absent, panel art falls back to the pose portraits.
+      const cutouts = {};
+      if ('cutouts' in c && c.cutouts != null) {
+        if (!isObj(c.cutouts)) errors.push(`${where}.cutouts: must be an object of name -> image path`);
+        else {
+          for (const [cut, p] of Object.entries(c.cutouts)) {
+            if (!ID_RE.test(cut)) { errors.push(`${where}.cutouts.${cut}: a cutout name must be a lowercase word`); continue; }
+            if (!isBundleRelative(p)) { errors.push(`${where}.cutouts.${cut}: must be a bundle-relative path such as "media/cast/cut/${rawId}-${cut}.webp"`); continue; }
+            if (!IMAGE_RE.test(p)) warnings.push(`${where}.cutouts.${cut}: "${p}" does not look like an image (svg, png, jpg, webp, gif, avif)`);
+            cutouts[cut] = p.trim();
+          }
+        }
+      }
       if (!poses.default) continue;
-      characters[rawId] = { id: rawId, name, short, label: short || name, poses, element };
+      characters[rawId] = { id: rawId, name, short, label: short || name, poses, cutouts, element };
       order.push(rawId);
     }
   }
@@ -164,8 +182,22 @@ export function castTag(bundleId, id, prefix = 'cast') {
 
 // ── SAY markers ─────────────────────────────────────────────────────────────
 
-/** `<!-- SAY kabir -->` or `<!-- SAY kabir think -->`. */
-const SAY_BODY = String.raw`<!--\s*SAY\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s+([A-Za-z][A-Za-z0-9_-]*))?\s*-->`;
+/** `<!-- SAY kabir -->`, `<!-- SAY kabir think -->` or, with an optional
+ *  bubble shape after the mood, `<!-- SAY kabir think shout -->` (Q-106: the
+ *  comic look draws a shout bubble; every other look ignores the shape). */
+const SAY_BODY = String.raw`<!--\s*SAY\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s+([A-Za-z][A-Za-z0-9_-]*))?(?:\s+([Ss][Hh][Oo][Uu][Tt]))?\s*-->`;
+/** Bubble shapes a SAY marker may name (its last word). */
+export const SAY_SHAPES = ['shout'];
+
+/** { id, mood, shape } from the regex groups: a lone second word that is a
+ *  shape (`SAY kabir shout`) is the shape, not a mood. */
+function sayOf(id, a, b) {
+  let mood = a ? a.toLowerCase() : null;
+  let shape = b ? b.toLowerCase() : null;
+  if (!shape && mood && SAY_SHAPES.includes(mood)) { shape = mood; mood = null; }
+  if (shape && !SAY_SHAPES.includes(shape)) shape = null;
+  return shape ? { id: id.toLowerCase(), mood, shape } : { id: id.toLowerCase(), mood };
+}
 const SAY_ONLY_RE = new RegExp(`^${SAY_BODY}$`);
 // The marker, the rest of its line and any blank lines after it.
 const SAY_GLOBAL_RE = new RegExp(`${SAY_BODY}[ \\t]*(?:\\r?\\n[ \\t]*)*`, 'g');
@@ -173,7 +205,7 @@ const SAY_GLOBAL_RE = new RegExp(`${SAY_BODY}[ \\t]*(?:\\r?\\n[ \\t]*)*`, 'g');
 /** { id, mood } from one SAY comment (the whole string), else null. */
 export function parseSay(comment) {
   const m = SAY_ONLY_RE.exec(String(comment ?? '').trim());
-  return m ? { id: m[1].toLowerCase(), mood: m[2] ? m[2].toLowerCase() : null } : null;
+  return m ? sayOf(m[1], m[2], m[3]) : null;
 }
 
 /** Is this raw markdown token nothing but a SAY marker? (splitSteps.js) */
@@ -199,7 +231,7 @@ export const SAY_TOKEN_GLOBAL_RE = /%%%SAY\d+%%%/g;
  * and the sanitiser as plain text inside that paragraph's <p>; the DOM step
  * (sayBubbles.js) then wraps that <p>. A marker before anything that is not
  * a paragraph (a list, a heading, the end) is simply dropped: that text
- * renders as it always did. Returns { text, says: [{ id, mood }] } where
+ * renders as it always did. Returns { text, says: [{ id, mood, shape }] } where
  * says[n] belongs to token n.
  */
 export function markSay(md) {
@@ -207,10 +239,10 @@ export function markSay(md) {
   if (!hasSay(src)) return { text: src, says: [] };
   const says = [];
   SAY_GLOBAL_RE.lastIndex = 0;
-  const text = src.replace(SAY_GLOBAL_RE, (whole, id, mood, offset) => {
+  const text = src.replace(SAY_GLOBAL_RE, (whole, id, mood, shape, offset) => {
     const rest = src.slice(offset + whole.length);
     if (NOT_PARAGRAPH.test(rest.split('\n', 1)[0].trimEnd())) return '';
-    says.push({ id: id.toLowerCase(), mood: mood ? mood.toLowerCase() : null });
+    says.push(sayOf(id, mood, shape));
     return `%%%SAY${says.length - 1}%%%`;
   });
   return { text, says };

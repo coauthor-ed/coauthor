@@ -4,8 +4,8 @@
 // validator and the runtime can never disagree about what is valid.
 //
 //   validateCast(json)                     the file's shape
-//   validateCast(json, { exists })         also that every pose image and
-//                                          element module is in the bundle;
+//   validateCast(json, { exists })         also that every pose image, cutout
+//                                          and element module is in the bundle;
 //                                          exists(path) -> boolean, path
 //                                          bundle-relative
 //   validateSayIds(markdown, cast)         SAY markers naming no character
@@ -17,6 +17,7 @@ export function validateCast(json, { exists } = {}) {
     for (const id of cast.order) {
       const c = cast.characters[id];
       for (const [mood, p] of Object.entries(c.poses)) if (!exists(p)) errors.push(`characters.${id}.poses.${mood}: "${p}" is not in the bundle`);
+      for (const [name, p] of Object.entries(c.cutouts || {})) if (!exists(p)) errors.push(`characters.${id}.cutouts.${name}: "${p}" is not in the bundle`);
       if (c.element && !exists(c.element)) errors.push(`characters.${id}.element: "${c.element}" is not in the bundle`);
     }
   }

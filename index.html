@@ -34,8 +34,16 @@
     origins a parent has added (no way to template it at runtime), so
     "any https: origin" is the necessary consequence of allowing remote
     sources at all, not an accidental widening.
+    connect-src also carries `wss:` (Q-104, sync with another device): the
+    WebSocket meeting points (Nostr relays, WebTorrent trackers, MQTT
+    brokers in src/config/syncRelays.js) that help two devices find each
+    other. One scheme token covers every relay, so a relay list change never
+    needs a CSP change. It stays before `https:` because tools/serve-local.py
+    --allow-http-sources matches `https:;`. STUN/WebRTC traffic is not
+    governed by connect-src. Children's data goes device to device over the
+    WebRTC data channel, never through these relays.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D3Hq2G/9c9Ebu411YNqoRqbzrHwrenK3ltuJkyIUdbg=' https:; connect-src 'self' https:; img-src 'self' data: https:; media-src 'self' https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-D3Hq2G/9c9Ebu411YNqoRqbzrHwrenK3ltuJkyIUdbg=' https:; connect-src 'self' wss: https:; img-src 'self' data: https:; media-src 'self' https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self';">
   
   <!-- Q-66: sets html[data-theme] (device setting or the learner's choice)
        before first paint. External because the CSP allows no inline script. -->

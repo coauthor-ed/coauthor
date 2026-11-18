@@ -5,11 +5,16 @@
  * imports in plain node.
  *
  * Pool entry: {questionKey, bundleId, ref, chapterId, topicId, difficulty,
- *   estimatedTimeSec, source:'bank'|'lesson', type, weight, lessonId?}
+ *   estimatedTimeSec, source:'bank'|'lesson', type, weight, practice, lessonId?}
+ * practice: the effective walk tag, tags.js practiceOf() (bank: the index
+ *   entry's own `practice`, else the default; lesson: always the default).
  * questionKey is `${bundleId}::${ref}`, the same key LessonEngine and
  * TestEngine write to questionAttempts (a lesson question's ref is the
  * lesson's own blockRef string; a bank question's ref is the bank entry ref).
  */
+
+import { isPracticeBank } from './eligibility.js';
+import { practiceOf } from './tags.js';
 
 const keyOf = (bundleId, ref) => `${bundleId ?? null}::${ref}`;
 
@@ -17,6 +22,9 @@ const keyOf = (bundleId, ref) => `${bundleId ?? null}::${ref}`;
  * Bank questions. chapterId: the entry's own `chapterId`, else the bank's
  * single chapter; for a multi-chapter bank whose entry has none, the
  * question body's chapterId (loaded once, failures leave it null = ineligible).
+ * afterLesson: the entry's own (Q-109), carried as is; such an entry is
+ * released by that lesson, so no chapter lookup is needed for it.
+ * Only 'exam-prep' banks (bank `purpose`, absent = exam-prep) are used.
  */
 export async function loadBankPool({ builder } = {}) {
   const B = builder || (await import('../PracticeTestBuilder.js')).PracticeTestBuilder;
@@ -25,12 +33,15 @@ export async function loadBankPool({ builder } = {}) {
   for (const item of banks) {
     let bank;
     try { bank = await B.loadBankIndex(item); } catch { continue; }
+    if (!isPracticeBank(bank)) continue;
     const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
     const entries = await B.loadQuestionPool([item]);
     const raw = new Map((bank.questions || []).map((q) => [q.ref, q]));
     for (const e of entries) {
+      const afterLesson = typeof raw.get(e.ref)?.afterLesson === 'string' && raw.get(e.ref).afterLesson.trim()
+        ? raw.get(e.ref).afterLesson.trim() : null;
       let chapterId = raw.get(e.ref)?.chapterId || (chapterIds.length === 1 ? chapterIds[0] : null);
-      if (!chapterId && chapterIds.length > 1 && B.loadQuestionDetail) {
+      if (!chapterId && !afterLesson && chapterIds.length > 1 && B.loadQuestionDetail) {
         try { chapterId = (await B.loadQuestionDetail(e.ref, e.bundleId))?.chapterId || null; } catch { /* leave null */ }
       }
       out.push({
@@ -44,6 +55,8 @@ export async function loadBankPool({ builder } = {}) {
         source: 'bank',
         type: e.type,
         weight: e.weight,
+        afterLesson,
+        practice: practiceOf({ practice: raw.get(e.ref)?.practice, difficulty: e.difficulty, type: e.type }),
       });
     }
   }
@@ -103,6 +116,7 @@ export async function loadLessonPool(lessonRows, deps = {}) {
         type: q.type,
         weight: q.weight,
         lessonId: row.lessonId,
+        practice: practiceOf({ difficulty: q.difficulty, type: q.type }),
       });
     }
   }

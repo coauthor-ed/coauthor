@@ -564,6 +564,14 @@ export class LessonEngine {
 
   isNarrated() { return this._narrated; }
 
+  /** Focus mode (Q-105): narrated with no audio. The block keeps its prose
+   *  for screen readers (visually hidden, not removed), and on a phone the
+   *  picture takes the room the prose leaves. Set before setNarrated(true). */
+  setFocusMode(on) {
+    this._focusMode = !!on;
+    this._mountedEl?.setFocusMode?.(this._focusMode);
+  }
+
   /** Where the cursor is, in the terms a narration sidecar addresses. */
   narrationPosition() {
     if (!this.lessonData) return null;
@@ -582,6 +590,12 @@ export class LessonEngine {
       stepId: typeof el?.stepId === 'function' ? el.stepId() : null,
       // Headings are never spoken (a beat with no audio is read without them).
       text: typeof el?.stepText === 'function' ? el.stepText({ headings: false }) : '',
+      // Focus mode (Q-105): the beat's markdown (captions render its math) and
+      // its heading (a kicker); a card the learner works shows with no caption.
+      md: typeof el?.stepMarkdown === 'function' ? el.stepMarkdown({ headings: false }) : '',
+      heading: typeof el?.stepHeading === 'function' ? el.stepHeading() : '',
+      card: needsAnswer || typeof el?.evaluate === 'function' || el?.focusCard?.() === true
+        || /^(poe-predict|mini-game|reflection)@/.test(String(this._blockData?.type || '')),
       needsAnswer,
       blockType: this._blockData?.type || null,
     };
@@ -807,6 +821,13 @@ export class LessonEngine {
       this._blockData = await hydrateProseRefs(blockData.data ?? blockData, this._bundleId, blockData.type);
       const boundary = mountPlugin(blockData.type, this._blockData, this.container, ctx);
       this._mountedEl = boundary?.firstElementChild ?? null;
+      if (this._focusMode) this._mountedEl?.setFocusMode?.(true);
+      // Focus (Q-105): a block that learns late that it is a card (its scene
+      // class loads async) asks for the position to be read again.
+      if (this._mountedEl) {
+        const el = this._mountedEl;
+        el.onFocusCardChange = () => { if (this._focusMode && this._mountedEl === el) this._notifyPosition(); };
+      }
       if (this._narrated && this._narrCalm) this._mountedEl?.setNarrationCalm?.(true);
       if (this._narrated && this._narrReading) this._mountedEl?.setNarrationReading?.(true);
       if (this._narrated && this._narrHold) this._applyPromptHold();

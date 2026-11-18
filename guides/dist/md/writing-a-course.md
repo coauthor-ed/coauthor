@@ -38,6 +38,12 @@ If your agent can start helper agents (sub-agents) in one live session, `orchest
 node tools/staged-generation/orchestrate.mjs --bundle grade9-motion
 ```
 
+A whole question bank in one live session (plan, questions, an answer check that re-solves every question, then the bank file):
+
+```bash
+node tools/staged-generation/orchestrate.mjs --harness claude-code --bundle grade9-motion --bank --auto
+```
+
 ## Steering while it works
 
 You can leave directions for a bundle, a lesson, a slide or a single simulation, even one that only exists in the outline so far. The next run for that unit reads them first.

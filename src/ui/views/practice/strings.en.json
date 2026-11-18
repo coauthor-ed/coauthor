@@ -1,0 +1,804 @@
+{
+ "_comment": "The Lamp Trail (Q-94): every learner-facing string of the practice SCREENS (story, badges and companion lines are in story.en.json). story.js s(key) / sn(key, n) read them through i18nProvider tr()/trn() as practice.trail.<key>, so a locale strings.json can override any of them; this English is the fallback. {name} placeholders are filled by code; plurals are { one, other }. No HTML here: the screens escape every string.",
+ "nav.back": {
+  "en": "Back"
+ },
+ "nav.backHome": {
+  "en": "Back to home"
+ },
+ "view.error": {
+  "en": "This page could not be shown."
+ },
+ "common.close": {
+  "en": "Close"
+ },
+ "common.chai": {
+  "en": "Chai"
+ },
+ "common.jugnu": {
+  "en": "Jugnu"
+ },
+ "common.kOfN": {
+  "en": "{k} of {n}"
+ },
+ "common.partK": {
+  "en": "Part {k}"
+ },
+ "common.partOf": {
+  "en": "Part {k} of {n}"
+ },
+ "common.today": {
+  "en": "Today"
+ },
+ "common.continue": {
+  "en": "Continue"
+ },
+ "common.xp": {
+  "en": "XP"
+ },
+ "common.plusXp": {
+  "en": "+{n} XP"
+ },
+ "topbar.fire": {
+  "en": "{n} days in a row"
+ },
+ "level.n": {
+  "en": "Level {n}"
+ },
+ "level.named": {
+  "en": "Level {n} · {name}"
+ },
+ "level.toNext": {
+  "en": "{xp} XP to level {n}"
+ },
+ "days.short": {
+  "en": "S M T W T F S"
+ },
+ "n.lamp": {
+  "one": {
+   "en": "{n} lamp"
+  },
+  "other": {
+   "en": "{n} lamps"
+  }
+ },
+ "n.walk": {
+  "one": {
+   "en": "{n} walk"
+  },
+  "other": {
+   "en": "{n} walks"
+  }
+ },
+ "n.day": {
+  "one": {
+   "en": "{n} day"
+  },
+  "other": {
+   "en": "{n} days"
+  }
+ },
+ "n.question": {
+  "one": {
+   "en": "{n} question"
+  },
+  "other": {
+   "en": "{n} questions"
+  }
+ },
+ "n.minute": {
+  "one": {
+   "en": "{n} minute"
+  },
+  "other": {
+   "en": "{n} minutes"
+  }
+ },
+ "n.part": {
+  "one": {
+   "en": "{n} part"
+  },
+  "other": {
+   "en": "{n} parts"
+  }
+ },
+ "n.teaFlask": {
+  "one": {
+   "en": "{n} tea flask"
+  },
+  "other": {
+   "en": "{n} tea flasks"
+  }
+ },
+ "n.morePracticeDay": {
+  "one": {
+   "en": "{n} more practice day"
+  },
+  "other": {
+   "en": "{n} more practice days"
+  }
+ },
+ "n.moreDay": {
+  "one": {
+   "en": "{n} more day"
+  },
+  "other": {
+   "en": "{n} more days"
+  }
+ },
+ "run.loading": {
+  "en": "Getting your questions ready"
+ },
+ "run.loadingQ": {
+  "en": "Loading the question"
+ },
+ "run.saving": {
+  "en": "Saving your walk"
+ },
+ "run.empty.review.h": {
+  "en": "Nothing to review yet"
+ },
+ "run.empty.review.p": {
+  "en": "Finish a lesson and its questions will come back here for review."
+ },
+ "run.empty.trail.h": {
+  "en": "The trail opens after a lesson"
+ },
+ "run.empty.trail.p": {
+  "en": "Finish a lesson and Chai will bring its questions here to practise."
+ },
+ "run.title.daily": {
+  "en": "Daily practice {date}"
+ },
+ "run.title.weekly": {
+  "en": "Weekly practice {date}"
+ },
+ "run.name.review": {
+  "en": "Daily review"
+ },
+ "run.name.fog": {
+  "en": "Fog walk"
+ },
+ "run.name.daily": {
+  "en": "Today's walk"
+ },
+ "run.stop": {
+  "en": "Stop and go back"
+ },
+ "run.inARow": {
+  "en": "in a row"
+ },
+ "run.jugnuTitle": {
+  "en": "Jugnu the firefly"
+ },
+ "run.count.review": {
+  "en": "Question {k} of {n}"
+ },
+ "run.count.trail": {
+  "en": "Lamp {k} of {n}"
+ },
+ "run.secondChance": {
+  "en": "Second chance"
+ },
+ "run.secondCount": {
+  "en": "Second chance {k} of {n}"
+ },
+ "run.secondSub": {
+  "en": "Same question, one more try"
+ },
+ "run.pickFirst": {
+  "en": "Choose or type an answer first."
+ },
+ "run.check": {
+  "en": "Check"
+ },
+ "run.qFail": {
+  "en": "This question could not be loaded. It will come back another day."
+ },
+ "run.skipIt": {
+  "en": "Skip it"
+ },
+ "run.skipThis": {
+  "en": "Skip this one"
+ },
+ "run.saidRight": {
+  "en": "Correct. {line}"
+ },
+ "run.saidWrong": {
+  "en": "Not yet. The explanation is shown with the question."
+ },
+ "run.gotIt": {
+  "en": "Got it"
+ },
+ "run.tryAgain": {
+  "en": "Try again"
+ },
+ "fb.right": {
+  "en": "Correct"
+ },
+ "fb.fixedPlain": {
+  "en": "Correct on the second try"
+ },
+ "fb.wrong": {
+  "en": "Not yet"
+ },
+ "fb.fixed": {
+  "en": "Now it shines"
+ },
+ "fb.later": {
+  "en": "This lamp will wait"
+ },
+ "fb.wrongPlain.part": {
+  "en": "Read the explanation above. This question comes back once at the end of the part."
+ },
+ "fb.wrongPlain.review": {
+  "en": "Read the explanation above. This question comes back once at the end of the review."
+ },
+ "fb.laterPlain": {
+  "en": "It will come back on another day."
+ },
+ "fb.fixedNote": {
+  "en": "You fixed it at the second chance."
+ },
+ "fb.wrongNote.part": {
+  "en": "Nothing is lost. Read why above. This question comes back once at the end of the part."
+ },
+ "fb.wrongNote.walk": {
+  "en": "Nothing is lost. Read why above. This question comes back once at the end of the walk."
+ },
+ "fb.laterNote": {
+  "en": "It will come back on another day. That is how it gets bright."
+ },
+ "fb.nudgeNote.walk": {
+  "en": "Nothing is lost. The note under your answer names the slip. This question comes back once at the end of the walk."
+ },
+ "fb.nudgeNote.part": {
+  "en": "Nothing is lost. The note under your answer names the slip. This question comes back once at the end of the part."
+ },
+ "second.questionsH": {
+  "one": {
+   "en": "One question to try again"
+  },
+  "other": {
+   "en": "{n} questions to try again"
+  }
+ },
+ "second.lampsH": {
+  "one": {
+   "en": "One lamp is waiting"
+  },
+  "other": {
+   "en": "{n} lamps are waiting"
+  }
+ },
+ "second.p": {
+  "one": {
+   "en": "You will see the same question again. Take your time. There is no timer."
+  },
+  "other": {
+   "en": "You will see the same questions again. Take your time. There is no timer."
+  }
+ },
+ "second.subQuestions": {
+  "one": {
+   "en": "{n} question to try again"
+  },
+  "other": {
+   "en": "{n} questions to try again"
+  }
+ },
+ "second.subLamps": {
+  "one": {
+   "en": "{n} lamp waiting"
+  },
+  "other": {
+   "en": "{n} lamps waiting"
+  }
+ },
+ "rest.kicker": {
+  "en": "Fog walk · Rest"
+ },
+ "rest.done": {
+  "en": "Part {k} is done"
+ },
+ "rest.jugnu": {
+  "en": "Jugnu:"
+ },
+ "rest.top": {
+  "en": "Rest"
+ },
+ "rest.meta": {
+  "en": "{lamps} of {n} shining in this part. No timer: start when you are ready."
+ },
+ "rest.start": {
+  "en": "Start part {k}"
+ },
+ "rest.sub": {
+  "en": "{parts} of {n} done"
+ },
+ "rest.jugnuTitle": {
+  "en": "Jugnu resting"
+ },
+ "map.stopN": {
+  "en": "Stop {k}"
+ },
+ "map.stopOf": {
+  "en": "Stop {k} of {n}"
+ },
+ "map.state.done": {
+  "en": "lamp lit"
+ },
+ "map.state.today": {
+  "en": "today's walk"
+ },
+ "map.state.ahead": {
+  "en": "not reached yet"
+ },
+ "map.yourLamps": {
+  "en": "Your lamps"
+ },
+ "map.theStory": {
+  "en": "The story"
+ },
+ "map.label": {
+  "en": "The trail map"
+ },
+ "map.fogTodayLabel": {
+  "en": "Fog walk today. Start it"
+ },
+ "map.fogLaterLabel": {
+  "en": "Fog walk on Sunday. Read about it"
+ },
+ "map.fogToday": {
+  "en": "Fog walk today"
+ },
+ "map.fogLater": {
+  "en": "Fog walk · {when}"
+ },
+ "map.chaiHere": {
+  "en": "Chai is here"
+ },
+ "map.note": {
+  "en": "A note from Quill"
+ },
+ "map.tapToRead": {
+  "en": "Tap to read"
+ },
+ "map.noteKicker": {
+  "en": "A note from Quill · {camp}"
+ },
+ "map.thanksQuill": {
+  "en": "Thank you, Quill"
+ },
+ "map.reachedFirst": {
+  "en": "You reached the Sky Station."
+ },
+ "map.reached": {
+  "en": "You reached {camp}."
+ },
+ "map.allLit": {
+  "en": "Every lamp on the trail is lit."
+ },
+ "map.seeSummit": {
+  "en": "See the summit story"
+ },
+ "map.afterStory": {
+  "en": "After the story, {name} opens. Your fire, lamps and badges come with you."
+ },
+ "map.nextTrail": {
+  "en": "Tomorrow, {name} opens. Your fire, lamps and badges come with you."
+ },
+ "map.doneB": {
+  "en": "Today's stop is lit."
+ },
+ "map.doneT": {
+  "en": "The next walk opens tomorrow."
+ },
+ "map.seeFire": {
+  "en": "See your fire"
+ },
+ "map.todayNewPart": {
+  "en": "Today: a new part, {name}."
+ },
+ "map.todayStop": {
+  "en": "Today: stop {k}, on the way to {camp}."
+ },
+ "map.toCamp": {
+  "en": "{walks} to the camp."
+ },
+ "map.lightToday": {
+  "en": "Light today's lamps"
+ },
+ "map.fogCta": {
+  "en": "Sunday: walk into the fog with Jugnu"
+ },
+ "map.tipToday": {
+  "en": "This is today's stop. Light the lamps to reach it."
+ },
+ "map.tipAhead": {
+  "en": "Not reached yet. {walks} from here."
+ },
+ "map.againTitle": {
+  "en": "{title} · Round {n}"
+ },
+ "lamps.h": {
+  "en": "One lamp for each question you have met"
+ },
+ "lamps.empty": {
+  "en": "Your lamps appear here after your first walk."
+ },
+ "lamps.bright": {
+  "en": "{k} of {n} bright"
+ },
+ "lamps.barLabel": {
+  "en": "{b} bright, {g} glowing, {d} dim, {u} not met yet"
+ },
+ "lamps.keyBright": {
+  "en": "Bright: you remembered it again and again"
+ },
+ "lamps.keyGlowing": {
+  "en": "Glowing: right last time"
+ },
+ "lamps.keyDim": {
+  "en": "Dim: waiting for you"
+ },
+ "fog.panelH": {
+  "en": "A longer walk once a week"
+ },
+ "fog.panelNote": {
+  "en": "No timer. A wrong answer never puts a lamp out."
+ },
+ "fog.doneWeek": {
+  "en": "You walked through the fog this week."
+ },
+ "fog.comesIn": {
+  "en": "The fog comes down in {days}."
+ },
+ "fog.walkNow": {
+  "en": "Walk into the fog now"
+ },
+ "fog.gone": {
+  "en": "The fog is gone"
+ },
+ "fogcard.kicker": {
+  "en": "Sunday · {name}"
+ },
+ "fogcard.h": {
+  "en": "Fog on the trail"
+ },
+ "fogcard.doneP": {
+  "en": "You walked through the fog this week. The next fog walk is next Sunday."
+ },
+ "fogcard.seeBadges": {
+  "en": "See your badges"
+ },
+ "fogcard.p": {
+  "en": "Jugnu lights the way through the fog. {questions} in 3 short parts, with a rest after each part. No timer."
+ },
+ "fogcard.cta": {
+  "en": "Walk into the fog"
+ },
+ "chain.done": {
+  "en": "practised or did a lesson"
+ },
+ "chain.flask": {
+  "en": "tea flask used"
+ },
+ "chain.rest": {
+  "en": "rest day"
+ },
+ "chain.today": {
+  "en": "today, not done yet"
+ },
+ "card.kicker": {
+  "en": "Practice · {title}"
+ },
+ "card.doneH": {
+  "en": "Today's lamps are lit"
+ },
+ "card.seeTrail": {
+  "en": "See the trail"
+ },
+ "card.doneNote": {
+  "en": "Come back tomorrow for the next stop."
+ },
+ "card.lightN": {
+  "en": "Light {n} lamps with Chai"
+ },
+ "card.about": {
+  "en": "About {mins}"
+ },
+ "card.start": {
+  "en": "Start today's walk"
+ },
+ "card.flasksReady": {
+  "en": "{flasks} ready. If you miss a day, a flask keeps your fire warm."
+ },
+ "card.toFlask": {
+  "en": "{days} for a tea flask."
+ },
+ "card.dayDone": {
+  "en": "Day {n} done"
+ },
+ "card.day": {
+  "en": "Day {n}"
+ },
+ "card.chaiTitle": {
+  "en": "Chai the red panda"
+ },
+ "tile.at": {
+  "en": "At {camp}"
+ },
+ "tile.onWay": {
+  "en": "On the way to {camp}"
+ },
+ "tile.badges": {
+  "en": "Badges"
+ },
+ "tile.latest": {
+  "en": "Latest: {name}"
+ },
+ "tile.noneYet": {
+  "en": "none yet"
+ },
+ "end.kicker": {
+  "en": "Walk complete"
+ },
+ "end.waiting": {
+  "en": "lamps waiting for you"
+ },
+ "end.ofN": {
+  "en": " of {n}"
+ },
+ "end.shining": {
+  "en": "lamps shining"
+ },
+ "end.firstTime": {
+  "en": "right the first time"
+ },
+ "end.bestRow": {
+  "en": "in a row, your best"
+ },
+ "end.fixed": {
+  "en": "fixed at the second chance"
+ },
+ "end.replay": {
+  "en": "Today's XP is already earned. This walk was extra practice."
+ },
+ "end.hard": {
+  "en": "You get XP for finishing a walk, also on a hard day."
+ },
+ "end.inARow": {
+  "en": "{days} in a row"
+ },
+ "end.longestYet": {
+  "en": ". Your longest yet."
+ },
+ "end.mixups": {
+  "en": "Your mix-ups"
+ },
+ "end.mixFixed": {
+  "en": "Fixed at the second chance"
+ },
+ "end.mixLater": {
+  "en": "Will come back on another day"
+ },
+ "end.gotBadge": {
+  "en": "You earned a badge"
+ },
+ "end.chaiTitle": {
+  "en": "Chai is cheering"
+ },
+ "fogend.kicker": {
+  "en": "Fog walk complete"
+ },
+ "fogend.xpEarned": {
+  "en": " (already earned this week)"
+ },
+ "fogend.earnedOn": {
+  "en": "Badge earned on {day}"
+ },
+ "fogend.note": {
+  "en": "The next fog walk is next Sunday. Chai will be back on the trail tomorrow."
+ },
+ "fogend.back": {
+  "en": "Back to the trail"
+ },
+ "fogend.jugnuTitle": {
+  "en": "Jugnu is cheering"
+ },
+ "cal.flask": {
+  "en": "a tea flask kept the fire warm"
+ },
+ "cal.none": {
+  "en": "before you started"
+ },
+ "streak.zero": {
+  "en": "The embers are still warm. One walk today and the fire is back."
+ },
+ "streak.seven": {
+  "en": "Seven days and more. The fire is big and bright."
+ },
+ "streak.done": {
+  "en": "Today is done. The fire is burning well."
+ },
+ "streak.walkToday": {
+  "en": "Walk today to make it day {n}."
+ },
+ "streak.title": {
+  "en": "Your fire"
+ },
+ "streak.sub": {
+  "en": "One log for every day you practise or finish a lesson"
+ },
+ "streak.inARow": {
+  "one": {
+   "en": "day in a row"
+  },
+  "other": {
+   "en": "days in a row"
+  }
+ },
+ "streak.chaiTitle": {
+  "en": "Chai by the fire"
+ },
+ "streak.week": {
+  "en": "This week"
+ },
+ "streak.longest": {
+  "en": "Longest: {days}"
+ },
+ "streak.flasks": {
+  "en": "Tea flasks"
+ },
+ "streak.flasksReady": {
+  "en": "{k} of {n} ready"
+ },
+ "streak.flaskP": {
+  "en": "If you miss a day, a flask keeps the fire warm and your days are safe. You do not have to do anything."
+ },
+ "streak.flasksFull": {
+  "en": "Both flasks are full."
+ },
+ "streak.nextFlask": {
+  "en": "{days} for the next flask."
+ },
+ "streak.month": {
+  "en": "The last four weeks"
+ },
+ "streak.keyDone": {
+  "en": "Practised"
+ },
+ "streak.keyFlask": {
+  "en": "Flask used"
+ },
+ "streak.keyRest": {
+  "en": "Rest day"
+ },
+ "streak.nextFire": {
+  "en": "Next fire"
+ },
+ "streak.ofDays": {
+  "en": "{k} of {n} days"
+ },
+ "streak.toFire": {
+  "en": "{days} to the {n}-day fire."
+ },
+ "streak.reached": {
+  "en": "You have reached {n}."
+ },
+ "streak.cabinet": {
+  "en": "See the badge cabinet"
+ },
+ "cab.title": {
+  "en": "Badge cabinet"
+ },
+ "cab.count": {
+  "en": "{k} of {n} badges"
+ },
+ "cab.earned": {
+  "en": "earned"
+ },
+ "cab.notEarned": {
+  "en": "not earned yet"
+ },
+ "cab.newToday": {
+  "en": "New today"
+ },
+ "cab.notYet": {
+  "en": "Not yet"
+ },
+ "cab.p": {
+  "en": "Every badge is for something you did, not for luck. Tap one to see how."
+ },
+ "cab.earnedOn": {
+  "en": "Earned on {day}"
+ },
+ "cab.notEarnedYet": {
+  "en": "Not earned yet"
+ },
+ "badge.new": {
+  "en": "New badge"
+ },
+ "badge.sayFire": {
+  "en": "Seven days. Our fire is big and warm now."
+ },
+ "badge.say": {
+  "en": "You earned this. I am proud of you."
+ },
+ "badge.next": {
+  "en": "Next badge"
+ },
+ "badge.keep": {
+  "en": "Put it in my cabinet"
+ },
+ "badge.chaiTitle": {
+  "en": "Chai holds up the lantern"
+ },
+ "tale.start": {
+  "en": "Start the trail"
+ },
+ "tale.newTrail": {
+  "en": "See the new trail"
+ },
+ "tale.skip": {
+  "en": "Skip"
+ },
+ "tale.next": {
+  "en": "Next"
+ },
+ "review.loading": {
+  "en": "Getting today's review ready"
+ },
+ "review.home": {
+  "en": "Home"
+ },
+ "review.doneH": {
+  "en": "Today's review is done"
+ },
+ "review.toReview": {
+  "en": "{questions} to review"
+ },
+ "review.doneP": {
+  "en": "Come back tomorrow for the next set."
+ },
+ "review.about": {
+  "en": "About {mins}. A wrong answer comes back once at the end. No timer."
+ },
+ "review.again": {
+  "en": "Review again"
+ },
+ "review.start": {
+  "en": "Start the review"
+ },
+ "review.longest": {
+  "en": "longest run of days"
+ },
+ "review.complete": {
+  "en": "Review complete"
+ },
+ "review.result": {
+  "en": "{k} of {n} correct the first time"
+ },
+ "review.resultMore": {
+  "en": ", {n} more on the second try"
+ },
+ "review.firstTry": {
+  "en": "first try"
+ },
+ "review.lookAgain": {
+  "en": "To look at again"
+ },
+ "review.later": {
+  "en": "Comes back on another day"
+ },
+ "card.resume": {
+  "en": "Continue today's walk"
+ },
+ "card.resumeNote": {
+  "en": "You started this walk earlier. Your answers are kept."
+ },
+ "fogcard.resume": {
+  "en": "Continue the fog walk"
+ }
+}

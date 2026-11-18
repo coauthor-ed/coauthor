@@ -227,6 +227,10 @@ export function backdropSvg(st, o = {}) {
  * Subclass hooks (all optional except paint):
  *   stageHeight(st) -> px      height for the stage at st.W / st.portrait (default 430 landscape, 520 portrait)
  *   enter(step)                reset what this step owns (called on every step change, then paint)
+ *   this.arrivalStep(ms=300)   in paint: the step just entered while this paint is part of its arrival (within ms
+ *                              of entering; a host repaints the same step right after mount), else null. Pass
+ *                              arrival-only CSS (write-ins, pops) when it equals the step, so a same-step repaint
+ *                              replays the animation instead of wiping it.
  *   paint(st) -> { svg, over, head, floor }   the whole picture for the current state (head: title-row
  *                              HTML; floor: y of a floor band; backdropSvg is painted under it)
  *   pointerDown/Move/Up(p)     stage coords; return true from Move to repaint
@@ -273,6 +277,7 @@ export class SvgScene extends withClock(DomSimulation) {
     wrap.addEventListener('pointercancel', this._pu);
     // Chrome ignores touch-action on SVG children, so .sv-drag alone lets the page scroll under a handle drag.
     this._unguard = touchGuard(wrap, () => this._drag);
+    this._arriveStep = 0; this._arriveAt = Date.now();
     this.enter?.(0);
     this.repaint();
   }
@@ -290,6 +295,7 @@ export class SvgScene extends withClock(DomSimulation) {
       for (const t of this._timers) clearTimeout(t);
       this._timers = [];
       this.clockReset();
+      this._arriveStep = step; this._arriveAt = Date.now();
       this.enter?.(step);
     }
     this.repaint();
@@ -305,6 +311,11 @@ export class SvgScene extends withClock(DomSimulation) {
     applyToneInks(this.root);
     if (typeof this.animate === 'function') { this.live.reset(); this._liveFrame(); }
     this.relayout();
+  }
+
+  /** The step just entered, while this paint is part of its arrival (within ms of entering), else null. */
+  arrivalStep(ms = 300) {
+    return this._arriveStep != null && Date.now() - (this._arriveAt ?? 0) < ms ? this._arriveStep : null;
   }
 
   /** fn after `seconds`, unless the step changes first. */

@@ -93,6 +93,39 @@ function checkFold(data, errors) {
   }
 }
 
+/** content-block@1 `comic` (comic look only, Q-106; content-authoring-guide
+ *  "Comic look"): an optional hint that polishes the derived panels. Step
+ *  names are checked against the beats at runtime (unknown ones are dropped). */
+const COMIC_TONES = ['paper', 'gold', 'sage', 'sky', 'rose', 'night'];
+function checkComic(data, errors) {
+  const c = data.comic;
+  if (c === undefined) return;
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(c)) { errors.push('comic must be an object: { "cols"?: 1..6, "panels": [...] }'); return; }
+  if (c.cols !== undefined && !(Number.isInteger(c.cols) && c.cols >= 1 && c.cols <= 6)) errors.push('comic.cols must be a whole number 1..6');
+  if (c.panels !== undefined && !Array.isArray(c.panels)) { errors.push('comic.panels must be an array'); return; }
+  const seen = new Set();
+  for (const [i, p] of (c.panels || []).entries()) {
+    const w = `comic.panels[${i}]`;
+    if (!isObj(p)) { errors.push(`${w} must be an object`); continue; }
+    if (!Array.isArray(p.steps) || !p.steps.length || !p.steps.every((s) => (typeof s === 'string' && s) || (Number.isInteger(s) && s >= 0))) errors.push(`${w}.steps must be a non-empty array of STEP ids (or beat numbers)`);
+    else for (const s of p.steps) { if (seen.has(s)) errors.push(`${w}.steps: "${s}" is already in an earlier panel`); seen.add(s); }
+    if (p.span !== undefined && !(Number.isInteger(p.span) && p.span >= 1 && p.span <= 6)) errors.push(`${w}.span must be a whole number 1..6`);
+    if (p.tone !== undefined && !COMIC_TONES.includes(p.tone)) errors.push(`${w}.tone must be one of ${COMIC_TONES.join(', ')}`);
+    const a = p.art;
+    if (a !== undefined) {
+      const ok = a === 'simulation'
+        || (isObj(a) && typeof a.image === 'string' && /^focus:./.test(a.image))
+        || (isObj(a) && typeof a.cast === 'string' && /^[a-z][a-z0-9_-]*(\/[a-z0-9_-]+)?$/i.test(a.cast) && (a.at === undefined || ['left', 'center', 'right'].includes(a.at)))
+        || a === 'none'
+        || (isObj(a) && Array.isArray(a.props) && a.props.length >= 1 && a.props.length <= 2 && a.props.every((s) => typeof s === 'string' && s.trim()) && (a.alt === undefined || typeof a.alt === 'string'));
+      if (!ok) errors.push(`${w}.art must be "simulation", "none", { "image": "focus:<stepId>" | "focus:full" }, { "cast": "<who>/<cutout or mood>", "at"?: "left"|"center"|"right" } or { "props": ["<image path>", "<image path>"?], "alt"?: "..." }`);
+    }
+    if (p.sfx !== undefined && !(Array.isArray(p.sfx) && p.sfx.length <= 3 && p.sfx.every((s) => typeof s?.en === 'string' && s.en.trim() && (s.at === undefined || ['top', 'bottom'].includes(s.at))))) errors.push(`${w}.sfx must be up to 3 { "en": "...", "at"?: "top"|"bottom" } words`);
+    for (const f of ['burst', 'glow', 'silence']) if (p[f] !== undefined && typeof p[f] !== 'boolean') errors.push(`${w}.${f} must be true or false`);
+  }
+}
+
 export function validateBlock(blockData) {
   const errors = [];
   if (!blockData.id) errors.push('Missing block id');
@@ -105,6 +138,7 @@ export function validateBlock(blockData) {
   if (blockData.type === 'content-block@1') checkStepFigure(blockData, errors);
   if (blockData.type === 'content-block@1') checkSimulationText(blockData, errors);
   if (blockData.type === 'content-block@1') checkFold(blockData, errors);
+  if (blockData.type === 'content-block@1') checkComic(blockData, errors);
   if (blockData.type === 'content-block@1' && blockData.figure !== undefined) checkFigure(blockData.figure, errors, blockData);
   if (blockData.type === 'poe-explain@1' || blockData.type === 'poe-observe-sim@1' || blockData.type === 'reflection@1') {
     checkProseField(blockData, 'prompt', 'promptRef', errors);

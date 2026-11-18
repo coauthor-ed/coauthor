@@ -1,0 +1,1048 @@
+{
+  "_comment": "The Lamp Trail (Q-94): every learner-facing string of the practice story, badges and companion lines. {n} is filled in by code.",
+  "STORY": {
+    "title": {
+      "en": "The Lamp Trail"
+    },
+    "premise": [
+      {
+        "en": "Every night, fog comes down the mountain and the trail lamps go dim."
+      },
+      {
+        "en": "Chai keeps the lamps. A lamp shines when someone remembers what they learned."
+      },
+      {
+        "en": "Walk the trail with Chai, light the lamps, and reach the Sky Station. Quill is waiting there with the big telescope."
+      }
+    ]
+  },
+  "STOPS_PER_STRETCH": 5,
+  "STRETCHES": [
+    {
+      "id": "pine",
+      "name": {
+        "en": "Pine Woods"
+      },
+      "camp": {
+        "en": "Pine Camp"
+      },
+      "blurb": {
+        "en": "Tall trees and the first lamps."
+      }
+    },
+    {
+      "id": "river",
+      "name": {
+        "en": "The River"
+      },
+      "camp": {
+        "en": "River Bridge"
+      },
+      "blurb": {
+        "en": "Follow the water to the rope bridge."
+      }
+    },
+    {
+      "id": "meadow",
+      "name": {
+        "en": "Cloud Meadow"
+      },
+      "camp": {
+        "en": "Meadow Camp"
+      },
+      "blurb": {
+        "en": "Walk up through the low clouds."
+      }
+    },
+    {
+      "id": "pass",
+      "name": {
+        "en": "Snow Pass"
+      },
+      "camp": {
+        "en": "Pass Hut"
+      },
+      "blurb": {
+        "en": "Cold air, and bright snow on the path."
+      }
+    },
+    {
+      "id": "sky",
+      "name": {
+        "en": "Sky Station"
+      },
+      "camp": {
+        "en": "Sky Station"
+      },
+      "blurb": {
+        "en": "The last climb. Quill is waiting."
+      }
+    }
+  ],
+  "BEATS": [
+    {
+      "en": "I am Chai. I keep the lamps on this trail. Will you walk with me?"
+    },
+    {
+      "en": "The first lamp is lit. Look how far its light goes."
+    },
+    {
+      "en": "A woodpecker lives in this tree. It taps all morning."
+    },
+    {
+      "en": "The path is soft here. Pine needles make no sound."
+    },
+    {
+      "en": "I can see smoke from Pine Camp. We are close now."
+    },
+    {
+      "en": "Pine Camp. We made it. Quill left a note for you on the table."
+    },
+    {
+      "en": "Do you hear the river? We will follow it for a few days."
+    },
+    {
+      "en": "The stones are wet here. I hold my lantern low to see them."
+    },
+    {
+      "en": "A kingfisher flew past us. It was blue like the evening sky."
+    },
+    {
+      "en": "The rope bridge is just ahead. It moves a little, but it is strong."
+    },
+    {
+      "en": "River Bridge. We crossed it together. Quill sent another note."
+    },
+    {
+      "en": "The clouds are below us now. Walk slowly and breathe."
+    },
+    {
+      "en": "Small yellow flowers grow in this meadow. I counted forty."
+    },
+    {
+      "en": "A yak is watching us from the hill. It looks friendly."
+    },
+    {
+      "en": "From here I can see three lamps we lit. They are still bright."
+    },
+    {
+      "en": "Meadow Camp. The tea is hot. Quill wrote to you again."
+    },
+    {
+      "en": "There is snow on the path now. My paws leave small marks."
+    },
+    {
+      "en": "The wind is cold, so I pull my scarf up. Stay close to the lamp."
+    },
+    {
+      "en": "Look back: a long line of lights goes down the mountain. You did that."
+    },
+    {
+      "en": "The hut is near. I can see its orange window."
+    },
+    {
+      "en": "Pass Hut. We are above the clouds. Quill says the sky is clear tonight."
+    },
+    {
+      "en": "The stars look bigger here. I know some of their names."
+    },
+    {
+      "en": "This is the steep part. One step, then one more."
+    },
+    {
+      "en": "I can see the round roof of the Sky Station."
+    },
+    {
+      "en": "Only one more walk. Quill has cleaned the telescope for you."
+    },
+    {
+      "en": "Sky Station. Every lamp on the trail is lit. Come and look at the stars."
+    }
+  ],
+  "QUILL_NOTES": {
+    "5": {
+      "en": "You reached Pine Camp. I can see your lamps from up here. Keep going. - Quill"
+    },
+    "10": {
+      "en": "I saw you cross the bridge. That was brave. I am keeping your seat. - Quill"
+    },
+    "15": {
+      "en": "The meadow lamps look like stars from above. - Quill"
+    },
+    "20": {
+      "en": "Only one stretch left. I will make hot cocoa. - Quill"
+    },
+    "25": {
+      "en": "You are here. Sit down, the sky is ready. - Quill"
+    }
+  },
+  "FOG_WALK": {
+    "name": {
+      "en": "The fog walk"
+    },
+    "when": {
+      "en": "Sunday"
+    },
+    "text": {
+      "en": "On Sunday the fog is thick and the trail lamps cannot be seen. Jugnu the firefly lights the way. A longer walk, in 3 parts, clears the fog. You can rest between parts."
+    },
+    "parts": 3,
+    "perPart": 5
+  },
+  "FOG_LINES": {
+    "start": {
+      "en": "The fog is thick today. I will light the way. Stay close to my light."
+    },
+    "right": [
+      {
+        "en": "Yes. The fog moves back a little."
+      },
+      {
+        "en": "Right. I can see the path now."
+      },
+      {
+        "en": "Correct. One more lamp in the fog."
+      },
+      {
+        "en": "Yes. Well remembered."
+      }
+    ],
+    "combo3": {
+      "en": "Three in a row. My light is getting stronger."
+    },
+    "combo5": {
+      "en": "Five in a row. The whole part is bright."
+    },
+    "wrong": [
+      {
+        "en": "Not yet. Here is why."
+      },
+      {
+        "en": "This one is tricky. Read this."
+      },
+      {
+        "en": "Not this time. Here is the idea."
+      }
+    ],
+    "nudge": [
+      {
+        "en": "Good try. That is a common slip. Read the note under your answer."
+      },
+      {
+        "en": "Nearly. Many people make this slip. The note shows where it went."
+      },
+      {
+        "en": "You are close. One small slip. The note under your answer explains it."
+      }
+    ],
+    "secondRight": [
+      {
+        "en": "Now it shines. You fixed it."
+      },
+      {
+        "en": "Yes. That is the idea."
+      }
+    ],
+    "secondWrong": [
+      {
+        "en": "This lamp will wait for us. We will meet it again on another day."
+      }
+    ],
+    "breathe": {
+      "en": "Breathe in while my light grows. Breathe out while it fades."
+    },
+    "endAll": {
+      "en": "The fog is gone, and every lamp is bright. Thank you for walking with me."
+    },
+    "end": {
+      "en": "The fog is gone. We found the trail together."
+    },
+    "endHard": {
+      "en": "That was a long, hard walk, and you finished it. The fog is gone."
+    },
+    "partStart": [
+      {
+        "en": "Part 1. Five lamps in the fog."
+      },
+      {
+        "en": "Part 2. The fog is thinner now."
+      },
+      {
+        "en": "Part 3. The last part. I can see the top."
+      }
+    ],
+    "secondIntro": {
+      "one": {
+        "en": "One lamp in this part is still waiting. Let us try it once more."
+      },
+      "many": {
+        "en": "{n} lamps in this part are still waiting. Let us try them once more."
+      }
+    },
+    "rest": [
+      {
+        "en": "Part 1 is done. One fog bank is gone. Rest here with me."
+      },
+      {
+        "en": "Part 2 is done. Only a little fog is left. Rest here with me."
+      }
+    ]
+  },
+  "PROLOGUE": [
+    {
+      "scene": "trail",
+      "kicker": {
+        "en": "The Lamp Trail"
+      },
+      "text": [
+        {
+          "en": "High in the mountains, a trail of lamps climbs to the Sky Station."
+        }
+      ]
+    },
+    {
+      "scene": "fog",
+      "kicker": {
+        "en": "Every night"
+      },
+      "text": [
+        {
+          "en": "Every night, fog comes down the mountain."
+        },
+        {
+          "en": "One by one, the lamps go dim."
+        }
+      ]
+    },
+    {
+      "scene": "chai",
+      "kicker": {
+        "en": "Meet Chai"
+      },
+      "text": [
+        {
+          "en": "Chai the red panda keeps the lamps."
+        },
+        {
+          "en": "A lamp shines again when someone remembers what they learned."
+        }
+      ]
+    },
+    {
+      "scene": "light",
+      "kicker": {
+        "en": "Your part"
+      },
+      "text": [
+        {
+          "en": "Each right answer lights one lamp."
+        },
+        {
+          "en": "One walk a day takes you one stop up the trail."
+        }
+      ]
+    },
+    {
+      "scene": "jugnu",
+      "kicker": {
+        "en": "Meet Jugnu"
+      },
+      "text": [
+        {
+          "en": "On Sunday the fog is too thick to see the lamps."
+        },
+        {
+          "en": "Then Jugnu the firefly comes to light the way."
+        }
+      ]
+    },
+    {
+      "scene": "quill",
+      "kicker": {
+        "en": "The Sky Station"
+      },
+      "text": [
+        {
+          "en": "At the top, Quill is waiting with the big telescope."
+        },
+        {
+          "en": "Walk the trail with Chai and reach the Sky Station."
+        }
+      ]
+    }
+  ],
+  "EPILOGUE": [
+    {
+      "scene": "arrive",
+      "kicker": {
+        "en": "The Sky Station"
+      },
+      "text": [
+        {
+          "en": "You reached the Sky Station."
+        },
+        {
+          "en": "Look down: every lamp on the trail is lit."
+        }
+      ]
+    },
+    {
+      "scene": "scope",
+      "kicker": {
+        "en": "Quill"
+      },
+      "text": [
+        {
+          "en": "Quill opens the dome of the big telescope."
+        },
+        {
+          "en": "\"Come and look,\" says Quill."
+        }
+      ]
+    },
+    {
+      "scene": "stars",
+      "kicker": {
+        "en": "Through the telescope"
+      },
+      "text": [
+        {
+          "en": "The stars are clear and bright tonight."
+        },
+        {
+          "en": "The fog cannot reach this high."
+        }
+      ]
+    },
+    {
+      "scene": "friends",
+      "kicker": {
+        "en": "Together"
+      },
+      "text": [
+        {
+          "en": "Chai, Jugnu and Quill sit with you by the fire."
+        },
+        {
+          "en": "You lit the lamps on 25 walks to get here."
+        }
+      ]
+    },
+    {
+      "scene": "newtrail",
+      "kicker": {
+        "en": "What comes next"
+      },
+      "text": [
+        {
+          "en": "Far away, the lamps of a new trail begin to glow."
+        },
+        {
+          "en": "Tomorrow, your next walk starts there."
+        }
+      ]
+    }
+  ],
+  "NEW_TRAIL": {
+    "name": {
+      "en": "The Star Trail"
+    },
+    "text": {
+      "en": "A new trail opens tomorrow. Your lamps, fire, badges and XP come with you."
+    }
+  },
+  "LINES": {
+    "start": [
+      {
+        "en": "{n} lamps today. I am ready when you are."
+      }
+    ],
+    "right": [
+      {
+        "en": "Yes. That lamp is lit."
+      },
+      {
+        "en": "Right. Look at it shine."
+      },
+      {
+        "en": "Correct. One more light on the trail."
+      },
+      {
+        "en": "Yes. Well remembered."
+      }
+    ],
+    "combo3": {
+      "en": "Three in a row. The path is bright."
+    },
+    "combo5": {
+      "en": "Five in a row. I can see all the way down."
+    },
+    "wrong": [
+      {
+        "en": "Not yet. Here is why."
+      },
+      {
+        "en": "This one is tricky. Read this."
+      },
+      {
+        "en": "Not this time. Here is the idea."
+      }
+    ],
+    "nudge": [
+      {
+        "en": "Good try. That is a common slip. Read the note under your answer."
+      },
+      {
+        "en": "Nearly. Many people make this slip. The note shows where it went."
+      },
+      {
+        "en": "You are close. One small slip. The note under your answer explains it."
+      }
+    ],
+    "secondRight": [
+      {
+        "en": "Now it shines. You fixed it."
+      },
+      {
+        "en": "Yes. That is the idea."
+      }
+    ],
+    "secondWrong": [
+      {
+        "en": "This lamp will wait for us. We will meet it again on another day."
+      }
+    ],
+    "endAll": {
+      "en": "Every lamp is bright. What a walk."
+    },
+    "endHard": {
+      "en": "That was a hard walk, and you finished it. These lamps will be easier next time."
+    },
+    "endSome": {
+      "en": "We lit the trail together. Thank you for walking with me."
+    },
+    "secondIntro": {
+      "one": {
+        "en": "One lamp is still waiting. Let us try it once more."
+      },
+      "many": {
+        "en": "{n} lamps are still waiting. Let us try them once more."
+      }
+    }
+  },
+  "BADGES": {
+    "first-lamp": {
+      "name": {
+        "en": "First Lamp"
+      },
+      "text": {
+        "en": "You finished your first walk."
+      },
+      "how": {
+        "en": "Finish one walk."
+      }
+    },
+    "five-row": {
+      "name": {
+        "en": "Five in a Row"
+      },
+      "text": {
+        "en": "You got 5 answers right in a row in one walk."
+      },
+      "how": {
+        "en": "Get 5 answers right in a row in one walk."
+      }
+    },
+    "all-lit": {
+      "name": {
+        "en": "All Lamps Lit"
+      },
+      "text": {
+        "en": "You got every answer right the first time in one walk."
+      },
+      "how": {
+        "en": "Get every answer right the first time in one walk."
+      }
+    },
+    "bright-again": {
+      "name": {
+        "en": "Bright Again"
+      },
+      "text": {
+        "en": "You got every second chance right in one walk."
+      },
+      "how": {
+        "en": "Get every second chance right in one walk."
+      }
+    },
+    "learned-it": {
+      "name": {
+        "en": "Learned It"
+      },
+      "text": {
+        "en": "You got a question right that you missed on an earlier day."
+      },
+      "how": {
+        "en": "Get a question right that you missed on an earlier day."
+      }
+    },
+    "welcome-back": {
+      "name": {
+        "en": "Welcome Back"
+      },
+      "text": {
+        "en": "You came back to practise after some days away."
+      },
+      "how": {
+        "en": "Come back to practise after some days away."
+      }
+    },
+    "steady-week": {
+      "name": {
+        "en": "Steady Week"
+      },
+      "text": {
+        "en": "You practised on 5 days in one week."
+      },
+      "how": {
+        "en": "Practise on 5 days in one week."
+      }
+    },
+    "seven-fires": {
+      "name": {
+        "en": "Seven Fires"
+      },
+      "text": {
+        "en": "You practised 7 days in a row."
+      },
+      "how": {
+        "en": "Practise 7 days in a row."
+      }
+    },
+    "thirty-fires": {
+      "name": {
+        "en": "Thirty Fires"
+      },
+      "text": {
+        "en": "You practised 30 days in a row."
+      },
+      "how": {
+        "en": "Practise 30 days in a row."
+      }
+    },
+    "hundred-lamps": {
+      "name": {
+        "en": "Hundred Lamps"
+      },
+      "text": {
+        "en": "You gave 100 right answers in practice."
+      },
+      "how": {
+        "en": "Give 100 right answers in practice."
+      }
+    },
+    "chapter-keeper": {
+      "name": {
+        "en": "Chapter Keeper"
+      },
+      "text": {
+        "en": "Every lamp of one chapter is bright."
+      },
+      "how": {
+        "en": "Make every lamp of one chapter bright."
+      }
+    },
+    "fog-walker": {
+      "name": {
+        "en": "Fog Walker"
+      },
+      "text": {
+        "en": "You finished a Sunday fog walk."
+      },
+      "how": {
+        "en": "Finish a Sunday fog walk."
+      }
+    }
+  },
+  "_trails_comment": "TRAILS: the trails after the first one (round 1, 2, ...). Same five-part mountain as the map art (woods, river and bridge, meadow, snow, a station at the top); after the last one they repeat with a round number. TRAILS[0] must stay 'The Star Trail': the epilogue and NEW_TRAIL announce it.",
+  "TRAILS": [
+    {
+      "id": "star",
+      "title": {
+        "en": "The Star Trail"
+      },
+      "premise": [
+        {
+          "en": "A second mountain, a second line of lamps. The fog still comes down every night."
+        },
+        {
+          "en": "Walk it with Chai and light every lamp. Quill is waiting at Star Point with the telescope."
+        }
+      ],
+      "STRETCHES": [
+        {
+          "id": "deodar",
+          "name": {
+            "en": "Deodar Woods"
+          },
+          "camp": {
+            "en": "Deodar Camp"
+          },
+          "blurb": {
+            "en": "Old cedar trees and quiet paths."
+          }
+        },
+        {
+          "id": "stream",
+          "name": {
+            "en": "Silver Stream"
+          },
+          "camp": {
+            "en": "Kingfisher Bridge"
+          },
+          "blurb": {
+            "en": "Walk beside the stream to the wooden bridge."
+          }
+        },
+        {
+          "id": "flowers",
+          "name": {
+            "en": "Rhododendron Hill"
+          },
+          "camp": {
+            "en": "Flower Camp"
+          },
+          "blurb": {
+            "en": "Red flowers and soft grass above the clouds."
+          }
+        },
+        {
+          "id": "ridge",
+          "name": {
+            "en": "Ice Ridge"
+          },
+          "camp": {
+            "en": "Ridge Hut"
+          },
+          "blurb": {
+            "en": "A narrow, snowy path along the ridge."
+          }
+        },
+        {
+          "id": "point",
+          "name": {
+            "en": "Star Point"
+          },
+          "camp": {
+            "en": "Star Point"
+          },
+          "blurb": {
+            "en": "The last climb. Quill has found a planet for you."
+          }
+        }
+      ],
+      "BEATS": [
+        {
+          "en": "A new trail. My lantern is ready. Shall we go?"
+        },
+        {
+          "en": "The first lamp of the new trail is lit."
+        },
+        {
+          "en": "These are deodar trees. They are very old and very tall."
+        },
+        {
+          "en": "A squirrel ran up that tree with a nut in its mouth."
+        },
+        {
+          "en": "I can smell wood smoke. Deodar Camp is near."
+        },
+        {
+          "en": "Deodar Camp. Quill left a note for you by the fire."
+        },
+        {
+          "en": "Listen. The stream is running fast today."
+        },
+        {
+          "en": "The water is so clear that I can see the stones under it."
+        },
+        {
+          "en": "Two ducks are swimming against the water. They are working hard."
+        },
+        {
+          "en": "Kingfisher Bridge is just ahead. Hold the rail."
+        },
+        {
+          "en": "Kingfisher Bridge. We crossed it. Quill sent you a note."
+        },
+        {
+          "en": "There are red flowers on every bush. They are called rhododendrons."
+        },
+        {
+          "en": "The grass is soft here. Shall we rest for a minute?"
+        },
+        {
+          "en": "A shepherd is taking his sheep up the hill."
+        },
+        {
+          "en": "The clouds are under us again. Our lamps shine through them."
+        },
+        {
+          "en": "Flower Camp. The tea is ready. Quill wrote to you again."
+        },
+        {
+          "en": "Now there is ice on the rocks. Step where I step."
+        },
+        {
+          "en": "The ridge is narrow, but the path is wide enough for us."
+        },
+        {
+          "en": "Look down: two lines of lamps, the old trail and the new one."
+        },
+        {
+          "en": "I can see Ridge Hut. Smoke is coming from its chimney."
+        },
+        {
+          "en": "Ridge Hut. Quill says there will be many stars tonight."
+        },
+        {
+          "en": "The air is thin and cold here. We will walk slowly."
+        },
+        {
+          "en": "One more steep part. You have done this before."
+        },
+        {
+          "en": "I can see the round roof of Star Point."
+        },
+        {
+          "en": "Only one more walk. Quill is pointing the telescope at a planet."
+        },
+        {
+          "en": "Star Point. Every lamp on the Star Trail is lit. Come and see Saturn."
+        }
+      ],
+      "QUILL_NOTES": {
+        "5": {
+          "en": "Deodar Camp already. Your lamps look warm from here. - Quill"
+        },
+        "10": {
+          "en": "I saw you cross Kingfisher Bridge. Well walked. - Quill"
+        },
+        "15": {
+          "en": "The flowers on the hill look red even from up here. - Quill"
+        },
+        "20": {
+          "en": "One part left. I have found Saturn for you. - Quill"
+        },
+        "25": {
+          "en": "You walked a whole second trail. That is real practice. - Quill"
+        }
+      }
+    },
+    {
+      "id": "tea",
+      "title": {
+        "en": "The Tea Garden Trail"
+      },
+      "premise": [
+        {
+          "en": "A third mountain, with tea gardens at its foot. The fog comes down here too."
+        },
+        {
+          "en": "Walk it with Chai and light every lamp. Quill is waiting at Moon Station."
+        }
+      ],
+      "STRETCHES": [
+        {
+          "id": "tea",
+          "name": {
+            "en": "Tea Gardens"
+          },
+          "camp": {
+            "en": "Tea Camp"
+          },
+          "blurb": {
+            "en": "Green rows of tea bushes on the hills."
+          }
+        },
+        {
+          "id": "mist",
+          "name": {
+            "en": "Mist River"
+          },
+          "camp": {
+            "en": "Cane Bridge"
+          },
+          "blurb": {
+            "en": "Follow the river to the cane bridge."
+          }
+        },
+        {
+          "id": "orchid",
+          "name": {
+            "en": "Orchid Meadow"
+          },
+          "camp": {
+            "en": "Orchid Camp"
+          },
+          "blurb": {
+            "en": "Small orchids grow between the rocks."
+          }
+        },
+        {
+          "id": "pass",
+          "name": {
+            "en": "Cold Pass"
+          },
+          "camp": {
+            "en": "Pass Shelter"
+          },
+          "blurb": {
+            "en": "Snow and wind at the top of the pass."
+          }
+        },
+        {
+          "id": "moon",
+          "name": {
+            "en": "Moon Station"
+          },
+          "camp": {
+            "en": "Moon Station"
+          },
+          "blurb": {
+            "en": "The last climb. Quill is watching the Moon."
+          }
+        }
+      ],
+      "BEATS": [
+        {
+          "en": "Another trail. I filled my lantern with fresh oil. Ready?"
+        },
+        {
+          "en": "The first lamp of the tea garden trail is lit."
+        },
+        {
+          "en": "These are tea bushes. People pick only the top two leaves."
+        },
+        {
+          "en": "The pickers carry big baskets on their backs."
+        },
+        {
+          "en": "I can see the roof of Tea Camp between the bushes."
+        },
+        {
+          "en": "Tea Camp. Of course there is tea. Quill left you a note."
+        },
+        {
+          "en": "The river is hidden in mist this morning. We can hear it."
+        },
+        {
+          "en": "The mist is lifting. Now I can see the water."
+        },
+        {
+          "en": "A heron is standing very still in the river. It is fishing."
+        },
+        {
+          "en": "Cane Bridge is just ahead. It is made of thin, strong canes."
+        },
+        {
+          "en": "Cane Bridge. We crossed it together. Quill sent another note."
+        },
+        {
+          "en": "Small white orchids grow here, between the rocks."
+        },
+        {
+          "en": "A butterfly landed on my lantern. It has blue wings."
+        },
+        {
+          "en": "The meadow is wide and flat. A good place to walk fast."
+        },
+        {
+          "en": "From here I can see all three mountains we have walked on."
+        },
+        {
+          "en": "Orchid Camp. The fire is warm. Quill wrote to you again."
+        },
+        {
+          "en": "Snow again. My paws are cold, but the lamp keeps them warm."
+        },
+        {
+          "en": "The wind is strong here. Hold on to your cap."
+        },
+        {
+          "en": "Look back: the lamps go all the way down to the tea gardens."
+        },
+        {
+          "en": "I can see Pass Shelter. Its door is open for us."
+        },
+        {
+          "en": "Pass Shelter. Quill says the Moon is full tonight."
+        },
+        {
+          "en": "We are above the clouds. The sky is very dark and clear."
+        },
+        {
+          "en": "This is the last steep part. One step, then one more."
+        },
+        {
+          "en": "I can see Moon Station. A light is on in the window."
+        },
+        {
+          "en": "Only one more walk. Quill has the telescope ready."
+        },
+        {
+          "en": "Moon Station. Every lamp on this trail is lit. Come and look at the Moon."
+        }
+      ],
+      "QUILL_NOTES": {
+        "5": {
+          "en": "Tea Camp. I can see your lamps between the tea rows. - Quill"
+        },
+        "10": {
+          "en": "You crossed Cane Bridge in the mist. Well done. - Quill"
+        },
+        "15": {
+          "en": "Orchid Camp is half way. Keep your lamps bright. - Quill"
+        },
+        "20": {
+          "en": "One part left. The Moon is almost full. - Quill"
+        },
+        "25": {
+          "en": "Three trails walked. Look how much you remember now. - Quill"
+        }
+      }
+    }
+  ],
+  "LEVELS": [
+    {
+      "en": "New Walker"
+    },
+    {
+      "en": "Path Finder"
+    },
+    {
+      "en": "Lamp Lighter"
+    },
+    {
+      "en": "Trail Friend"
+    },
+    {
+      "en": "Hill Climber"
+    },
+    {
+      "en": "Bridge Crosser"
+    },
+    {
+      "en": "Cloud Walker"
+    },
+    {
+      "en": "Snow Guide"
+    },
+    {
+      "en": "Sky Keeper"
+    },
+    {
+      "en": "Star Reader"
+    }
+  ]
+}

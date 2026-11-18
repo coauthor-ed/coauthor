@@ -15,17 +15,66 @@ export function mathOpts(item, extra = []) {
   return o;
 }
 
-/** Check one line against the line before it. */
-export function checkStep(prev, next, item) {
+/**
+ * Check one line against the line before it. `start` is the chain's first
+ * line (the question): with it the core accepts a rejected root (kind
+ * 'restrict': fewer answers than the line before, every answer of the start
+ * kept). Domain-aware: points where the start is undefined are not answers.
+ */
+export function checkStep(prev, next, item, start) {
   const n = unwrapPlaceholders(next || '');
   if (!n.trim()) return { ok: false, kind: 'empty', reversible: false };
   if (hasEmptyPlaceholder(next)) return { ok: false, kind: 'unparsable', reversible: false, message: 'Fill in every box first.' };
-  const r = M.step(unwrapPlaceholders(prev), n, mathOpts(item, [prev, n]));
+  const p = unwrapPlaceholders(prev);
+  const o = mathOpts(item, [prev, n]);
+  if (start && unwrapPlaceholders(start) !== p) o.start = unwrapPlaceholders(start);
+  const r = M.step(p, n, o);
   return r || { ok: false, kind: 'unparsable', reversible: false };
 }
 
 export function stepOk(r) {
-  return !!r && r.ok && (r.kind === 'equivalent' || r.kind === 'implies' || r.kind === undefined);
+  return !!r && r.ok && (r.kind === 'equivalent' || r.kind === 'implies' || r.kind === 'restrict' || r.kind === undefined);
+}
+
+/**
+ * Worked lines shown before the student's own (E6, step-chain only):
+ * `given: [latex]` wins, else the first `prefill` modelSolution lines.
+ */
+export function givenLines(part) {
+  if (!part || part.shape !== 'step-chain') return [];
+  if (Array.isArray(part.given)) return part.given.filter((l) => typeof l === 'string' && l.trim());
+  const k = Number(part.prefill);
+  const model = Array.isArray(part.modelSolution) ? part.modelSolution : [];
+  if (!Number.isInteger(k) || k <= 0) return [];
+  return model.slice(0, Math.min(k, Math.max(0, model.length - 1)));
+}
+
+/**
+ * Authored mistake for a typed line / value (E3b). part.mistakes =
+ * [{ latex | value, why: {en}, slot?, side? }], matched by equivalence; a
+ * relation only matches a relation. Returns { index, mistake } or null.
+ */
+export function matchMistake(part, latex, item, { slot, side } = {}) {
+  const list = Array.isArray(part?.mistakes) ? part.mistakes : [];
+  const L = unwrapPlaceholders(latex || '');
+  if (!list.length || !L.trim() || hasEmptyPlaceholder(latex)) return null;
+  const isRel = !!splitRelation(L) || splitAlternatives(L).length > 1;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || !m.why) continue;
+    if (m.slot && m.slot !== slot) continue;
+    if (m.side && side && m.side !== side) continue;
+    const T = String(m.latex ?? m.value ?? '');
+    if (!T.trim()) continue;
+    const tRel = !!splitRelation(T) || splitAlternatives(T).length > 1;
+    if (tRel !== isRel) continue;
+    // Every line of an equation chain can share one solution set, so a
+    // solved-form mistake ("x = 3 or x = -3") only matches a solved line, and
+    // an equation-form mistake only an equation-form line.
+    if (isRel && solvedShape(T) !== solvedShape(L)) continue;
+    if (M.equivalent(L, T, mathOpts(item, [L, T])).ok) return { index: i, mistake: m };
+  }
+  return null;
 }
 
 /** Has a step-chain reached its goal with this final line? */
@@ -57,6 +106,13 @@ export function goalReached(part, last, item) {
   return false;
 }
 
+function solvedShape(latex) {
+  return splitAlternatives(latex).every((t) => {
+    const rel = splitRelation(t);
+    return !!rel && rel.op === '=' && /^[a-zA-Z]$/.test(rel.lhs.replace(/\s+/g, '')) && !/[a-zA-Z]/.test(rel.rhs.replace(/\\[a-zA-Z]+/g, ''));
+  });
+}
+
 function isSolvedFor(latex) {
   return splitAlternatives(latex).every((t) => {
     const rel = splitRelation(t);
@@ -83,16 +139,16 @@ function sameShape(a, b) {
 }
 
 /**
- * Evaluates a whole chain: start (or side) + student lines.
+ * Evaluates a whole chain: start (or side) + given worked lines + student lines.
  * Returns { steps:[StepResult], prefix, intact, done }.
  */
-export function evaluateChain(start, lines, item) {
+export function evaluateChain(start, lines, item, given = []) {
   const steps = [];
-  let prev = start;
+  let prev = given.length ? given[given.length - 1] : start;
   let prefix = 0;
   let intact = true;
   for (const line of lines) {
-    const r = checkStep(prev, line, item);
+    const r = checkStep(prev, line, item, start);
     steps.push(r);
     if (intact && stepOk(r)) prefix++;
     else intact = false;

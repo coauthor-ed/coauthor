@@ -95,6 +95,7 @@ export class ComprehensionSet extends LitElement {
   static properties = {
     _data: { state: true },
     _evaluated: { state: true },
+    _pinFolded: { state: true },
   };
 
   static styles = [
@@ -146,6 +147,73 @@ export class ComprehensionSet extends LitElement {
       .cs-item-score.correct { border-color: var(--success-text); color: var(--success-text); background: var(--success-bg); }
       .cs-item-score.partial { border-color: var(--warn-text);    color: var(--warn-text);    background: var(--warn-bg); }
       .cs-item-score.wrong   { border-color: var(--error-text);   color: var(--error-text);   background: var(--error-bg); }
+      /* Focus on a phone (Q-105 p2): the passage stays pinned in reach while
+         the questions scroll under it. Portrait: a capped strip under the
+         sticky header, its own scroll, folds to its title row. Short
+         landscape: two columns, the passage pinned on the left. */
+      .cs-pin-toggle { display: none; }
+      @media (max-width: 600px) {
+        :host([focus-mode]) .cs-passage {
+          position: sticky;
+          top: calc(var(--lesson-sticky-header-h, 0px) + 4px);
+          z-index: 2;
+          max-height: 36svh;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          padding: 12px 14px;
+          margin-bottom: 14px;
+          box-shadow: var(--shadow-md, none);
+        }
+        :host([focus-mode]) .cs-passage-head {
+          position: sticky;
+          top: -12px;
+          margin: -12px -14px 6px;
+          padding: 12px 14px 6px;
+          background: var(--bg-surface);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        :host([focus-mode]) .cs-passage-title { margin: 0; }
+        :host([focus-mode]) .cs-pin-toggle {
+          display: inline-flex;
+          align-items: center;
+          flex: none;
+          min-height: 40px;
+          padding: 0 12px;
+          border-radius: var(--radius-pill);
+          border: 2px solid var(--border-color);
+          background: var(--bg-panel);
+          color: var(--text-main);
+          font: inherit;
+          font-size: 0.85rem;
+          font-weight: var(--fw-strong);
+          cursor: pointer;
+        }
+        :host([focus-mode][pin-folded]) .cs-passage-head,
+        :host([focus-mode][pin-typing]) .cs-passage-head { margin-bottom: -12px; }
+        :host([focus-mode][pin-folded]) .cs-passage-body,
+        :host([focus-mode][pin-typing]) .cs-passage-body { display: none; }
+      }
+      @media (max-height: 500px) and (orientation: landscape) {
+        :host([focus-mode]) {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          column-gap: 16px;
+          align-items: start;
+        }
+        :host([focus-mode]) .cs-passage {
+          position: sticky;
+          top: calc(var(--lesson-sticky-header-h, 0px) + 4px);
+          max-height: calc(100svh - var(--lesson-sticky-header-h, 0px) - var(--lesson-chrome-bottom, 0px) - 12px);
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          padding: 12px 14px;
+          margin-bottom: 0;
+        }
+        :host([focus-mode]) .cs-summary { grid-column: 1 / -1; }
+      }
       .cs-summary {
         margin-top: 18px;
         padding: 12px 16px;
@@ -170,6 +238,33 @@ export class ComprehensionSet extends LitElement {
     // silently corrupts an unmounted child's restored answer.
     this._itemResponseCache = {};
     this._onChildInteraction = this._onChildInteraction.bind(this);
+    this.addEventListener('focusin', (e) => this._onFocusIn(e));
+    this.addEventListener('focusout', () => this._onFocusOut());
+  }
+
+  /** Focus mode (Q-105 p2; LessonEngine feature-detects it): on a phone the
+   *  passage stays pinned while the questions are answered (CSS only). */
+  setFocusMode(on) {
+    this.toggleAttribute('focus-mode', !!on);
+  }
+
+  /** While the learner types an answer (phone keyboard up), the pinned
+   *  passage folds to its title row so the text box stays in view. */
+  _onFocusIn(e) {
+    const t = e.composedPath?.()[0];
+    const typing = !!t && (t.tagName === 'TEXTAREA' || t.isContentEditable
+      || (t.tagName === 'INPUT' && !/^(radio|checkbox|button|submit|range|color|file)$/i.test(t.type || '')));
+    this.toggleAttribute('pin-typing', typing);
+  }
+
+  _onFocusOut() {
+    this.toggleAttribute('pin-typing', false);
+  }
+
+  /** Focus on a phone: fold the pinned passage to its title row, or open it. */
+  _togglePin() {
+    this._pinFolded = !this._pinFolded;
+    this.toggleAttribute('pin-folded', this._pinFolded);
   }
 
   /** Required plugin lifecycle — called by mountPlugin.js */
@@ -455,8 +550,12 @@ export class ComprehensionSet extends LitElement {
     const previewOnly = !!this._ctx?.previewOnly;
     return html`
       <div class="cs-passage">
-        ${this._data.passageTitle ? html`<p class="cs-passage-title"><markdown-renderer inline .content=${resolveText(this._data.passageTitle)}></markdown-renderer></p>` : ''}
-        <div class="cs-passage-body">
+        <div class="cs-passage-head">
+          ${this._data.passageTitle ? html`<p class="cs-passage-title"><markdown-renderer inline .content=${resolveText(this._data.passageTitle)}></markdown-renderer></p>` : html`<span></span>`}
+          <button type="button" class="cs-pin-toggle" aria-controls="cs-passage-body" aria-expanded=${this._pinFolded ? 'false' : 'true'}
+            @click=${this._togglePin}>${this._pinFolded ? 'Show passage' : 'Hide passage'}</button>
+        </div>
+        <div class="cs-passage-body" id="cs-passage-body">
           <markdown-renderer .content=${resolveText(this._data.passage)}></markdown-renderer>
         </div>
       </div>

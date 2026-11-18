@@ -125,7 +125,8 @@ export class MwSlots extends MwShapeBase {
     }
     this._checked[slot.id] = v;
     const was = this._st[slot.id]?.status;
-    this._st[slot.id] = { status: r.ok ? 'ok' : 'bad', msg: r.ok ? '' : this._why(slot, v, r) };
+    const note = !r.ok && !silent ? this.mistakeNote(v, { index: (this.part.slots || []).indexOf(slot), slot: slot.id, anchor: this.shadowRoot?.querySelector(`[data-slot="${slot.id}"]`) }) : null;
+    this._st[slot.id] = { status: r.ok ? 'ok' : 'bad', msg: r.ok ? '' : (note || this._why(slot, v, r)) };
     if (!silent) {
       this.bridge?.event?.('math:step-checked', {
         index: (this.part.slots || []).indexOf(slot), slot: slot.id, valid: !!r.ok, kind: r.ok ? 'equivalent' : 'invalid',

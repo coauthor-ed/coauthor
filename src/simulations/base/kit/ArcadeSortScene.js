@@ -324,6 +324,10 @@ export class ArcadeSortScene extends ArcadeScene {
     rr(ctx, cx - sw / 2, sy + 3, sw, sh, 8); ctx.fill();
     ctx.fillStyle = mix(mix(c.bgSurface, col, 0.35), c.good, Math.min(1, b.flash) * 0.45);
     rr(ctx, cx - sw / 2, sy, sw, sh, 8); ctx.fill();
+    // the sign's own rim in the group's tone, inside its box (card rule 7: panels have a rim)
+    ctx.strokeStyle = mix(col, c.bgDeep, 0.15);
+    ctx.lineWidth = 2.5;
+    rr(ctx, cx - sw / 2 + 1.25, sy + 1.25, sw - 2.5, sh - 2.5, 7); ctx.stroke();
     ctx.font = font(c, 800, f.size, true);
     ctx.fillStyle = c.label;
     ctx.textAlign = 'center';

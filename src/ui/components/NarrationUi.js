@@ -1,6 +1,16 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { captionPhrases, phraseAt, wordSpans } from '../../core/narration/narrationModel.js';
 import { NARRATION_RATES } from '../../engines/lesson/NarrationPacer.js';
+import { loadMathlive } from '../../core/mathliveConfig.js';
+import { hasBrandPiece } from './LookSlots.js';
+import { tr } from '../../core/i18nProvider.js';
+
+/** Focus mode (Q-105): the pace button's names for FOCUS_RATES. */
+const PACE_NAMES = new Map([[0.8, 'Slow'], [1, 'Medium'], [1.25, 'Fast']]);
+/** ...and its icon: one, two or three chevrons. */
+const PACE_ICONS = new Map([[0.8, 'pace1'], [1, 'pace2'], [1.25, 'pace3']]);
+/** MathRenderer's macro table (bare \dots), for a caption's math-span. */
+const MATH_MACROS = JSON.stringify({ dots: '\\ldots' });
 
 /**
  * Narrated lessons, the view half (PLAN.md W1). Both elements only render a
@@ -31,11 +41,20 @@ import { NARRATION_RATES } from '../../engines/lesson/NarrationPacer.js';
  *                         and the "Your turn" hint with Skip while a beat
  *                         waits for the learner to act in the scene.
  *
+ * Focus mode (Q-105, `state.focus`): the same two elements with no audio.
+ * The strip keeps play/pause, previous/next, the scrubber, the reading pace
+ * and "Read instead" (no voice, mute, presenter, captions or key list); the
+ * caption renders the beat's own markdown (math through MathLive, bold,
+ * italic, code) with the beat heading as a small kicker above the phrase,
+ * and shows nothing on a card the learner works (`state.quiet`).
+ *
  * Colours are theme tokens only (--narr-* in theme.css, light and dark;
  * plain's look.css re-values the tokens they are built from).
  */
 
 const ICONS = {
+  // the lesson's "Flag this slide" pennant (uiIcons iconFlag), Q-131
+  flag: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 21V4"/><path d="M5.5 4.5h11.2l-2.4 4 2.4 4H5.5"/></svg>`,
   play: html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>`,
   pause: html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>`,
   prev: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg>`,
@@ -48,8 +67,16 @@ const ICONS = {
   presenter: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="11.5" rx="1.5"/><path d="M12 15v3.5M8 21l4-2.5 4 2.5M7.5 11l3-3 2 2 4-4"/></svg>`,
   captions: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17 10.2a2.4 2.4 0 1 0 0 3.6"/></svg>`,
   more: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/></svg>`,
+  // Focus reading pace (Q-105 r3): one, two or three chevrons, like a speed
+  // level. Same stroke weight as prev/next; the button's label names the pace.
+  pace1: html`<svg class="pace-ic" viewBox="0 0 30 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6l6 6-6 6"/></svg>`,
+  pace2: html`<svg class="pace-ic" viewBox="0 0 30 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l6 6-6 6M15 6l6 6-6 6"/></svg>`,
+  pace3: html`<svg class="pace-ic" viewBox="0 0 30 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6M11.5 6l6 6-6 6M19 6l6 6-6 6"/></svg>`,
   read: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h6a3 3 0 0 1 3 3V19a2.5 2.5 0 0 0-2.5-2.5H3zM21 5.5h-6a3 3 0 0 0-3 3V19a2.5 2.5 0 0 1 2.5-2.5H21z"/></svg>`,
 };
+
+/** Focus's side-by-side layout (Q-105 r3): a short landscape screen (a phone on its side). */
+const focusLandscape = () => typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -75,6 +102,9 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     capOff: { type: Boolean },
     /** The key list popover (Q-90), opened by "?" here or the ? key. */
     helpOpen: { type: Boolean },
+    /** Focus is the only view here (the comic look on a phone, Q-106 r3): no "Read instead". */
+    focusLocked: { type: Boolean },
+    canNarrate: { type: Boolean }, // Focus locked (comic) and the lesson has narration: Listen instead of Read instead
     _idle: { state: true },
     _more: { state: true },
   };
@@ -106,7 +136,12 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     .play svg { width: 22px; height: 22px; }
     .play.cont { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; }
     .read { display: inline-flex; align-items: center; padding: 0 14px; }
+    /* Q-131: flag this slide, a quiet icon button (no lip, muted ink) */
+    .flag { min-width: 40px; padding: 0 8px; border-color: transparent; background: none; box-shadow: none; color: var(--text-muted); }
+    .flag:hover { color: var(--text-main); border-color: var(--border-color); }
     .rate { min-width: 58px; font-variant-numeric: tabular-nums; }
+    .pace { min-width: 52px; padding: 0 10px; }
+    .pace svg.pace-ic { width: 27px; height: 22px; }
     .voice { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; max-width: 13em; }
     .voice .vk { color: var(--text-muted); font-weight: var(--fw-medium, 500); }
     .voice .vn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -160,11 +195,16 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       /* Q-90: speed, mute, presenter, captions and keys move into the More
          menu, so the row keeps its width (one row at 360 px, as before). */
       .strip > .tg, .strip > .keys, .strip > .rate { display: none; }
+      /* Q-131: the narrated row is full on a phone, so Flag moves into More (Focus keeps it inline). */
+      .strip:not(.focus) > .flag { display: none; }
       .more { display: inline-grid; margin-left: auto; }
       .menu .rate { margin-left: 0; min-width: 0; padding: 0 10px; }
       /* the voice keeps its name on a phone (a clear label), with a smaller icon */
       .voice { padding: 0 8px 0 6px; gap: 4px; max-width: 7.5em; }
       .voice svg { width: 18px; height: 18px; }
+      /* Focus (Q-105): no More menu; the pace stays in the row. */
+      .strip.focus > .rate { display: inline-grid; }
+      .strip.focus > .pace { min-width: 52px; padding: 0 8px; }
     }
     @media (prefers-reduced-motion: reduce) { .strip { transition: none; } }
     :host([data-look="plain"]) button { border-radius: var(--radius-sm, 6px); box-shadow: none; border-width: 1px; }
@@ -203,7 +243,8 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     clearTimeout(this._idleTimer);
     this._idleTimer = setTimeout(() => {
       const s = this._s;
-      if (s?.playing && (!s.waiting || s.waiting === 'beat') && !this.helpOpen && !this._more) { this._idle = true; this.toggleAttribute('idle', true); this._calm(true); }
+      // Focus (Q-105) holds for Next at each beat's end: the strip stays awake then.
+      if (s?.playing && (!s.waiting || (s.waiting === 'beat' && !s.focus)) && !this.helpOpen && !this._more) { this._idle = true; this.toggleAttribute('idle', true); this._calm(true); }
     }, 2800);
   }
 
@@ -220,7 +261,7 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       const s = this._s;
       const before = changed.get('_s');
       // a presenter hold (Q-90) leaves the strip as calm as playing does
-      if (!s?.playing || (s.waiting && s.waiting !== 'beat') || before?.playing !== s?.playing) this._poke();
+      if (!s?.playing || (s.waiting && (s.waiting !== 'beat' || s.focus)) || before?.playing !== s?.playing) this._poke();
     }
   }
 
@@ -267,13 +308,15 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     if (!s) return nothing;
     const playing = s.playing && !s.waiting;
     const cont = s.waiting === 'interact' || s.waiting === 'continue' || s.waiting === 'beat';
+    const what = s.focus ? 'reading' : 'narration';
     const playLabel = s.waiting === 'interact' ? 'Skip and continue' : s.waiting === 'continue' ? 'Continue'
-      : s.waiting === 'beat' ? 'Next beat' : playing ? 'Pause narration' : 'Play narration';
+      : s.waiting === 'beat' ? 'Next beat' : playing ? `Pause ${what}` : `Play ${what}`;
     const waitText = s.waiting === 'answer' ? 'Answer to continue'
       : s.waiting === 'interact' ? (s.ack ? 'Got it' : 'Your turn: try it on the slide')
         : s.waiting === 'continue' ? 'Read the feedback, then continue'
-          : s.waiting === 'beat' ? 'Held. Next to go on'
+          : s.waiting === 'beat' ? (s.focus ? 'Next to go on' : 'Held. Next to go on')
             : s.blocked ? 'Tap play to listen' : '';
+    if (s.focus) return this._renderFocus(s, { playing, cont, playLabel, waitText });
     const nextRate = NARRATION_RATES[(NARRATION_RATES.indexOf(s.rate) + 1) % NARRATION_RATES.length];
     // Narrator voice (Q-43): shown only when the lesson offers two or more.
     // One press moves to the next voice (with two: the other one); the label
@@ -298,9 +341,39 @@ export class NarrationStrip extends PacerFollower(LitElement) {
         ${this._renderTools(s, false)}
         <button class="more" aria-label="More narration options" title="More" aria-haspopup="true" aria-expanded=${this._more ? 'true' : 'false'}
                 @click=${() => { this._more = !this._more; if (this._more && this.helpOpen) this._act('help'); }}>${ICONS.more}</button>
+        ${this._flagBtn()}
         <button class="read" aria-label="Read instead" title="Read instead" @click=${() => this._act('read')}>${ICONS.read}<span class="lbl">Read instead</span></button>
         ${this._more ? html`<div class="pop menu" role="menu" aria-label="More narration options">${this._renderTools(s, true)}</div>` : ''}
         ${this.helpOpen ? this._renderHelp(s) : ''}
+      </div>
+    `;
+  }
+
+  /** Flag this slide (Q-131): the lesson pauses the pacer while the sheet is open. */
+  _flagBtn() {
+    const label = tr('feedback.flag_label', 'Flag this slide');
+    return html`<button class="flag" aria-label=${label} title=${label} @click=${() => this._act('flag')}>${ICONS.flag}</button>`;
+  }
+
+  /** Focus mode's strip (Q-105): transport, scrubber, pace, Read instead. */
+  _renderFocus(s, { playing, cont, playLabel, waitText }) {
+    const rates = s.rates || [1];
+    const nextRate = rates[(rates.indexOf(s.rate) + 1) % rates.length];
+    const pace = PACE_NAMES.get(s.rate) || `${s.rate}x`;
+    return html`
+      <div class="strip focus" role="toolbar" aria-label="Focus reading">
+        <button class="play ${cont ? 'cont' : ''}" aria-label=${playLabel} title=${playLabel} aria-pressed=${playing ? 'true' : 'false'}
+                ?disabled=${s.waiting === 'answer'}
+                @click=${() => this._act(cont ? 'continue' : 'toggle')}>${playing ? ICONS.pause : ICONS.play}${s.waiting === 'continue' || s.waiting === 'beat' ? html`<span class="lbl">${s.waiting === 'beat' ? 'Next' : 'Continue'}</span>` : ''}</button>
+        <button aria-label="Previous beat" title="Previous beat" ?disabled=${!this.canBack} @click=${() => this._act('prev')}>${ICONS.prev}</button>
+        <button aria-label="Next beat" title="Next beat" @click=${() => this._act('next')}>${ICONS.next}</button>
+        ${this._renderScrub(s)}
+        ${waitText ? html`<span class="wait" role="status">${waitText}</span>` : ''}
+        <button class="rate pace" aria-label=${`Reading pace: ${pace}. Change to ${PACE_NAMES.get(nextRate) || nextRate}`} title=${`Reading pace: ${pace}`}
+                data-pace=${pace.toLowerCase()}
+                @click=${() => this._act('pace', { rate: nextRate })}>${ICONS[PACE_ICONS.get(s.rate)] || pace}</button>
+        ${this._flagBtn()}
+        ${this.focusLocked ? (this.canNarrate ? html`<button class="read listen" aria-label="Listen: narrate this lesson" title="Listen" @click=${() => this._act('narrate')}>${ICONS.sound}<span class="lbl">Listen</span></button>` : '') : html`<button class="read" aria-label="Read instead: turn Focus off" title="Read instead" @click=${() => this._act('read')}>${ICONS.read}<span class="lbl">Read instead</span></button>`}
       </div>
     `;
   }
@@ -314,7 +387,9 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     const capLabel = this.capOff ? 'Show captions (C)' : 'Hide captions (C)';
     const role = menu ? 'menuitemcheckbox' : nothing;
     const nextRate = NARRATION_RATES[(NARRATION_RATES.indexOf(s.rate) + 1) % NARRATION_RATES.length];
+    const flagLabel = tr('feedback.flag_label', 'Flag this slide');
     return html`
+      ${menu ? html`<button class="mflag" role="menuitem" aria-label=${flagLabel} @click=${act('flag')}>${ICONS.flag}<span class="lbl">${flagLabel}</span></button>` : ''}
       ${menu ? html`<button class="rate" role="menuitem" aria-label=${`Speed ${s.rate} times, change to ${nextRate}`}
               @click=${() => this.pacer?.setRate(nextRate)}><span class="lbl">Speed: ${s.rate === 1 ? '1x' : `${s.rate}x`}</span></button>` : ''}
       <button class="tg" role=${role} aria-label=${muteLabel} title=${muteLabel} aria-pressed=${menu ? nothing : (s.muted ? 'true' : 'false')} aria-checked=${menu ? (s.muted ? 'true' : 'false') : nothing}
@@ -369,6 +444,9 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     capOff: { type: Boolean },
     /** Changes once per slide: a new value shows the title again. */
     titleKey: { attribute: false },
+    /** Story mode (Q-105 r3): in Focus a scene's caption is a speech bubble
+     *  told by the beat's speaker (the look's companion by default). */
+    story: { type: Boolean },
     _titleOn: { state: true },
   };
 
@@ -398,12 +476,15 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     .cap.full { text-align: left; text-wrap: pretty; font-size: clamp(0.98rem, 0.92rem + 0.3vw, 1.12rem); }
     .cap.full .w:not(.past):not(.now) { color: var(--narr-word-next); }
     .cap.reading { text-align: left; background: var(--narr-cap-bg-over); }
+    /* Focus, a story text slide (Q-106 fix of the Q-105 r3 leftover): the
+       phrase reads inside the slide's own speech bubble, so no second box. */
+    .cap.reading.inbubble { background: transparent; border-color: transparent; box-shadow: none; padding: 0; color: var(--bubble-text, var(--text-main)); }
     /* The "Full text" switch: a small tab on the caption's top edge. */
     .ft {
       position: absolute; top: -14px; right: 12px; pointer-events: auto;
       min-height: 28px; padding: 0 10px; box-sizing: border-box;
       border: 1px solid var(--narr-cap-rim); border-radius: var(--radius-pill, 999px);
-      background: var(--narr-cap-bg-over); color: var(--text-muted);
+      background: var(--narr-cap-bg-over); color: var(--narr-ft-ink, var(--text-muted));
       font: inherit; font-family: var(--font-ui); font-size: 0.78rem; font-weight: var(--fw-strong, 700);
       cursor: pointer; opacity: 0.85;
     }
@@ -412,6 +493,29 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     @media (pointer: coarse) { .ft { min-height: 32px; top: -17px; } }
     :host([data-look="plain"]) .ft { border-radius: var(--radius-sm, 6px); }
     .cap.over { background: var(--narr-cap-bg-over); box-shadow: var(--shadow-md); }
+    /* Story in Focus (Q-105 r3): the caption is a speech bubble and its
+       speaker stands under it; the tail points down at the speaker (or left,
+       when the speaker stands beside it on a short screen). */
+    .cap.bubble {
+      background: var(--bubble-fill); border: 3px solid var(--bubble-ink); border-radius: 22px;
+      box-shadow: var(--card-shadow, var(--shadow-sm)); text-align: left; text-wrap: pretty;
+      color: var(--bubble-text, var(--narr-cap-ink)); /* Q-106: a look with paper bubbles at night sets --bubble-text */
+    }
+    .cap.bubble .tail {
+      position: absolute; left: var(--tail-x, 40px); bottom: -14px; width: 22px; height: 22px;
+      background: var(--bubble-fill); border-right: 3px solid var(--bubble-ink); border-bottom: 3px solid var(--bubble-ink);
+      border-radius: 0 0 5px 0; transform: rotate(45deg); pointer-events: none;
+    }
+    .cap.bubble.tail-left .tail { left: -14px; bottom: var(--tail-y, 18px); border-right: 0; border-left: 3px solid var(--bubble-ink); border-radius: 0 0 0 5px; }
+    .cap.bubble .kick { text-align: left; }
+    .cap.bubble .who { display: block; font-family: var(--font-ui); font-weight: var(--fw-heavy, 800); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--bubble-who, var(--accent-coral)); margin-bottom: 1px; }
+    .spk { position: fixed; visibility: hidden; line-height: 0; pointer-events: none; transform-origin: 50% 100%; }
+    .spk.placed { visibility: visible; }
+    .spk > * { width: 100% !important; --quill-size: 100%; }
+    .spk img { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; background: var(--bg-surface); border: 3px solid var(--bubble-ink); box-sizing: border-box; }
+    /* Focus beside the scene (Q-105 r3): a reading column, left-aligned. */
+    .cap.side { text-align: left; text-wrap: pretty; min-height: calc(3 * 1.36em + 21px); line-height: 1.36; padding: 12px 16px 13px; font-size: 1.05rem; }
+    .cap.side .kick { text-align: left; white-space: normal; }
     .cap.empty { opacity: 0; }
     .w { border-radius: 4px; padding: 0 1px; margin: 0 -1px; color: var(--narr-word-next);
          background: linear-gradient(var(--narr-word-sweep), var(--narr-word-sweep)) no-repeat 0 0 / 0% 100%; }
@@ -429,6 +533,18 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       letter-spacing: 0.005em;
     }
     :host([data-look="plain"]) .w { border-radius: 2px; }
+    /* Focus (Q-105): the beat heading as a small kicker; caption math and emphasis. */
+    .kick {
+      display: block; margin: -2px 0 4px; font-family: var(--font-ui); font-weight: var(--fw-strong, 700);
+      font-size: 0.72rem; line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cap.full .kick { text-align: left; }
+    .cap strong { font-weight: var(--fw-strong, 700); }
+    .cap code { font-family: var(--font-mono, monospace); font-size: 0.92em; }
+    .cap math-span { display: inline-block; font-size: 1em; vertical-align: middle; }
+    .cap .mwait { display: inline-block; width: 1.6em; }
+    :host([data-look="plain"]) .kick { letter-spacing: 0.1em; font-weight: var(--fw-medium, 500); }
 
     /* The slide title: a transient card in free room beside or above the
        picture. Fades in, holds about 3 s, fades out. */
@@ -548,7 +664,9 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
 
   updated(changed) {
     super.updated(changed);
+    this._fillSpeaker();
     this._place();
+    this._animateBubble();
     this._pollSync();
   }
 
@@ -580,7 +698,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     const vw = vp.right - vp.left;
     // "Your turn" is a small hint, not a caption: narrower.
     const wide = (w) => Math.min(w, box.classList.contains('turn') ? 440 : 760);
-    box.classList.remove('over', 'reading');
+    box.classList.remove('over', 'reading', 'side', 'inbubble');
     let ok = false;
 
     // A held prompt with its own opening picture (narrationCover, Q-90)
@@ -601,7 +719,8 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       // A text slide read phrase by phrase (spec W1 D29n): the prose is held
       // back and the phrase sits where the beat is, at its width.
       const st = info.stage;
-      const w = Math.min(Math.max(240, st.right - st.left), vw);
+      if (info.inBubble) box.classList.add('inbubble');
+      const w = info.inBubble ? Math.min(st.right - st.left, vw) : Math.min(Math.max(240, st.right - st.left), vw);
       const left = Math.max(vp.left, Math.min(st.left, vp.right - w));
       const top = Math.max(vp.top, Math.min(st.top, vp.bottom - 80));
       ok = this._try(box, left, top, w, vp.bottom - top);
@@ -636,8 +755,26 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       const st = info.stage;
       const area = info.area || st;
       const clip = (r) => ({ left: Math.max(r.left, vp.left), right: Math.min(r.right, vp.right), top: Math.max(r.top, vp.top), bottom: Math.min(r.bottom, vp.bottom) });
+      // Story in Focus (Q-105 r3): a speech bubble with its speaker under it.
+      if (box.classList.contains('bubble')) ok = this._placeBubble(box, st, vp);
+      // 0. Focus on a short landscape screen (Q-105 r3): the scene keeps the
+      // left (StoryTheatre _focusSideW) and the caption, its kicker and Full
+      // text read in the column on its right, centred on the scene.
+      if (!ok && this._s?.focus && focusLandscape()) {
+        const l = st.right + 2 * GAP;
+        const w = Math.min(420, vp.right - GAP - l);
+        if (w >= 200) {
+          box.classList.add('side');
+          box.style.width = `${Math.round(w)}px`;
+          const h = box.offsetHeight;
+          const top = Math.max(vp.top, Math.min(vp.bottom - h, (Math.max(st.top, vp.top) + Math.min(st.bottom, vp.bottom) - h) / 2));
+          box.style.left = `${Math.round(l)}px`;
+          box.style.top = `${Math.round(top)}px`;
+          ok = true;
+        }
+      }
       // 1. the scene's own free area
-      if (info.free) {
+      if (!ok && info.free) {
         const f = clip(info.free);
         const w = f.right - f.left - 2 * GAP;
         if (w >= 200) ok = this._try(box, f.left + GAP + (w - wide(w)) / 2, f.top + GAP, wide(w), f.bottom - f.top - 2 * GAP);
@@ -691,7 +828,124 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       ok = this._try(box, vp.left + (vw - w) / 2, vp.bottom, w, Infinity, 'bottom');
     }
     box.classList.toggle('placed', ok);
+    if (!this._bubbleOk) this.renderRoot.querySelector('.spk')?.classList.remove('placed');
+    this._bubbleOk = false;
     this._placeTitle(info, vp, ok && box.classList.contains('cap') ? box : null);
+  }
+
+  /**
+   * Story in Focus (Q-105 r3): the bubble under the scene with its speaker
+   * under it, the tail pointing down at them (a portrait phone); with too
+   * little height the speaker stands left of the bubble (tail left). A short
+   * landscape screen: both in the column beside the scene. false: no room,
+   * the caption is placed as any other (no speaker).
+   */
+  _placeBubble(box, st, vp) {
+    const spk = this.renderRoot.querySelector('.spk');
+    if (!spk) return false;
+    const land = focusLandscape();
+    const S = land ? 64 : 76;
+    const put = (el, l, t) => { el.style.left = `${Math.round(l)}px`; el.style.top = `${Math.round(t)}px`; };
+    spk.style.width = `${S}px`;
+    spk.style.height = `${S}px`;
+    box.classList.remove('tail-left');
+    let done = false;
+    if (land) {
+      const l = st.right + 2 * GAP;
+      const w = Math.min(400, vp.right - GAP - l);
+      if (w >= 200) {
+        box.style.width = `${Math.round(w)}px`;
+        const h = box.offsetHeight;
+        const total = h + 16 + S;
+        const top = Math.max(vp.top, Math.min(vp.bottom - total, (Math.max(st.top, vp.top) + Math.min(st.bottom, vp.bottom) - total) / 2));
+        put(box, l, top);
+        put(spk, l + 14, top + h + 16);
+        box.style.setProperty('--tail-x', `${14 + S / 2 - 11}px`);
+        done = true;
+      }
+    } else {
+      const vw = vp.right - vp.left;
+      const w = Math.min(vw, 760);
+      const left = vp.left + (vw - w) / 2;
+      const top = Math.max(st.bottom + GAP, vp.top);
+      box.style.width = `${Math.round(w)}px`;
+      const h = box.offsetHeight;
+      if (top + h + 16 + S <= vp.bottom) {
+        put(box, left, top);
+        put(spk, left + 18, top + h + 14);
+        box.style.setProperty('--tail-x', `${18 + S / 2 - 11}px`);
+        done = true;
+      } else {
+        const w2 = w - S - 14;
+        box.style.width = `${Math.round(w2)}px`;
+        const h2 = box.offsetHeight;
+        const rowH = Math.max(h2, S);
+        if (top + rowH <= vp.bottom) {
+          box.classList.add('tail-left');
+          put(box, left + S + 14, top);
+          put(spk, left, top + rowH - S);
+          box.style.setProperty('--tail-y', `${Math.max(8, Math.min(h2 - 30, rowH - S / 2 - 11))}px`);
+          done = true;
+        }
+      }
+    }
+    spk.classList.toggle('placed', done);
+    this._bubbleOk = done;
+    return done;
+  }
+
+  /** The speaker the story bubble shows, or null for a plain caption. */
+  _bubbleSpeaker() {
+    const s = this._s;
+    if (!this.story || !s?.focus) return null;
+    const info = this.stageInfo?.(null);
+    if (!info || (info.kind !== 'scene' && info.kind !== 'media')) return null;
+    const sp = info.speaker;
+    if (!sp || sp.none) return null;
+    if (sp.src || sp.tag) return sp;
+    // The look's own companion (Quill); a look without one (plain) keeps the calm caption.
+    return hasBrandPiece('companion') ? { companion: true } : null;
+  }
+
+  /** Puts the speaker's figure in .spk (built here: its tag is data). */
+  _fillSpeaker() {
+    const box = this.renderRoot?.querySelector('.spk');
+    const sp = this._spk;
+    if (!box || !sp) return;
+    const key = sp.src ? `src:${sp.src}` : sp.tag ? `tag:${sp.tag}` : 'companion';
+    let el = box.firstElementChild;
+    if (box.dataset.key !== key || !el) {
+      box.replaceChildren();
+      if (sp.src) { el = document.createElement('img'); el.src = sp.src; el.alt = ''; }
+      else if (sp.tag) { el = document.createElement(sp.tag); el.setAttribute('size', 'sm'); }
+      else { el = document.createElement('companion-slot'); el.setAttribute('kind', 'companion'); el.setAttribute('size', 'sm'); el.setAttribute('rest-after', '4000'); }
+      box.appendChild(el);
+      box.dataset.key = key;
+    }
+    if (sp.tag) { if (sp.mood) el.setAttribute('mood', sp.mood); else el.removeAttribute('mood'); }
+    if (!sp.src && !sp.tag) el.setAttribute('expression', this._s?.waiting === 'beat' ? 'heart' : 'happy');
+  }
+
+  /** The bubble pops in on a new beat; the speaker bobs on each new phrase
+   *  (transform and opacity only; none with reduced motion). */
+  _animateBubble() {
+    if (reducedMotion()) return;
+    const cap = this.renderRoot?.querySelector('.cap.bubble');
+    const spk = this.renderRoot?.querySelector('.spk.placed');
+    const seg = this._s?.segment;
+    const segKey = seg ? `${seg.blockId ?? ''}#${seg.step ?? ''}#${seg.text?.length ?? 0}` : '';
+    if (cap && segKey !== this._popSeg) {
+      this._popSeg = segKey;
+      cap.style.transformOrigin = cap.classList.contains('tail-left') ? '0% 80%' : `${cap.style.getPropertyValue('--tail-x') || '40px'} 100%`;
+      cap.animate([{ opacity: 0, transform: 'translateY(8px) scale(0.94)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.2, 1.2, 0.4, 1)' });
+      spk?.animate([{ transform: 'none' }, { transform: 'translateY(-10px) rotate(-4deg)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+      this._talkK = this._k;
+      return;
+    }
+    if (spk && this._k !== this._talkK && this._s?.playing && !this._s?.waiting) {
+      this._talkK = this._k;
+      spk.animate([{ transform: 'none' }, { transform: 'translateY(-4px) rotate(2deg)' }, { transform: 'none' }], { duration: 340, easing: 'ease-in-out' });
+    }
   }
 
   /**
@@ -703,6 +957,8 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
   _placeTitle(info, vp, capBox) {
     const t = this.renderRoot?.querySelector('.ttl');
     if (!t) return;
+    // Focus (Q-105): the caption's kicker names the beat; no title card.
+    if (this._s?.focus) { capBox?.classList.remove('yield'); t.classList.remove('placed', 'on'); return; }
     const cap = capBox?.getBoundingClientRect();
     capBox?.classList.remove('yield');
     let ok = false;
@@ -749,13 +1005,41 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
   }
 
   _renderTitle() {
-    return html`<div class="ttl" aria-hidden="true">${this.slideTitle || ''}</div>`;
+    // Focus (Q-105): the kicker names the beat; no title card.
+    return html`<div class="ttl" aria-hidden="true">${this._s?.focus ? '' : (this.slideTitle || '')}</div>`;
+  }
+
+  /** Focus (Q-105): one caption word from its markdown parts. Math waits for
+   *  MathLive (lazy, the same loader the prose uses) and is never shown as TeX. */
+  _richWord(parts) {
+    return parts.map((p) => {
+      if (p.t === 'm') {
+        if (!this._mathReady) { this._wantMath(); return html`<span class="mwait" aria-hidden="true"></span>`; }
+        return html`<math-span class="m" macros=${MATH_MACROS}>${p.v}</math-span>`;
+      }
+      let out = html`${p.v}`;
+      if (p.c) out = html`<code>${out}</code>`;
+      if (p.i) out = html`<em>${out}</em>`;
+      if (p.b) out = html`<strong>${out}</strong>`;
+      return out;
+    });
+  }
+
+  _wantMath() {
+    if (this._mathLoading) return;
+    this._mathLoading = loadMathlive().then(() => {
+      this._mathReady = true;
+      this.requestUpdate();
+      // MathLive paints a frame or two later: place the box again then.
+      setTimeout(() => this._schedule(), 160);
+    }).catch((e) => { console.warn('caption math', e); this._mathLoading = null; });
   }
 
   render() {
     const s = this._s;
     const seg = s?.segment;
     const title = this._renderTitle();
+    this._spk = null;
     // The beat asked the learner to act in the scene: "Your turn", with Skip.
     if (s?.narrated && s.waiting === 'interact') {
       // Detected and dwelling (spec W1 Q-41): a small "Got it" while the result is read, then on.
@@ -776,7 +1060,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     // is read: the options and the explanation need the room.
     // A prompt whose card is on screen (its last phrase, or paused): the
     // card's own stem carries the words, so the caption steps aside (Q-77).
-    if (s?.prompt === 'shown' || this.capOff) return html`${title}<div class="cap empty" aria-hidden="true"></div>`;
+    if (s?.prompt === 'shown' || this.capOff || s?.quiet) return html`${title}<div class="cap empty" aria-hidden="true"></div>`;
     if (!s?.narrated || !seg || s.waiting === 'answer' || s.waiting === 'continue') return html`${title}<div class="cap empty" aria-hidden="true"></div>`;
     const words = seg.words || [];
     const spans = wordSpans(seg.text, words);
@@ -796,18 +1080,25 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     const sweep = !reducedMotion() && s.playing && !s.waiting;
     const rate = s.rate || 1;
     const parts = [];
+    const rich = Array.isArray(seg.rich) && seg.rich.length === words.length ? seg.rich : null;
     for (let i = a; i <= b; i++) {
       const [c0, c1] = spans[i];
-      const cls = i < wi ? 'past' : i === wi ? `now${sweep ? ' sweep' : ''}` : '';
+      // Focus holds at the end of a beat: the phrase reads as all read.
+      const cls = i < wi || (s.waiting === 'beat' && i <= wi) ? 'past' : i === wi ? `now${sweep ? ' sweep' : ''}` : '';
       const dur = Math.max(80, ((words[i][1] - words[i][0]) || 250) / rate);
-      parts.push(html`<span class="w ${cls}" style=${i === wi ? `--wd:${Math.round(dur)}ms` : ''}>${seg.text.slice(c0, c1)}</span>`);
+      parts.push(html`<span class="w ${cls}" style=${i === wi ? `--wd:${Math.round(dur)}ms` : ''}>${rich ? this._richWord(rich[i].parts) : seg.text.slice(c0, c1)}</span>`);
       if (i < b) parts.push(' ');
     }
+    // Focus (Q-105): the beat's heading, else the slide's title, as a kicker.
+    const kick = s.focus ? (s.kicker || this.slideTitle || '') : '';
+    // Story in Focus (Q-105 r3): a speech bubble and its speaker.
+    const sp = (this._spk = this._bubbleSpeaker());
+    this._k = k;
     // The whole beat is read aloud; the box itself is not a live region (a
     // screen reader user hears the audio, and the prose is one switch away).
     const ftLabel = this.fullText ? 'Show one phrase' : 'Show full text';
-    return html`${title}<div class="cap ${full ? 'full' : ''}"><span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span><button type="button" class="ft" aria-pressed=${this.fullText ? 'true' : 'false'} title=${ftLabel} aria-label=${ftLabel}
-        @click=${() => this.dispatchEvent(new CustomEvent('narration-action', { detail: { action: 'fulltext' }, bubbles: true, composed: true }))}>${this.fullText ? 'One phrase' : 'Full text'}</button></div>`;
+    return html`${title}<div class="cap ${full ? 'full' : ''} ${kick ? 'kicked' : ''} ${sp ? 'bubble' : ''}">${sp ? html`<span class="tail" aria-hidden="true"></span>` : ''}${sp?.name ? html`<span class="who" aria-hidden="true">${sp.name}</span>` : ''}${kick ? html`<span class="kick" aria-hidden="true">${kick}</span>` : ''}<span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span><button type="button" class="ft" aria-pressed=${this.fullText ? 'true' : 'false'} title=${ftLabel} aria-label=${ftLabel}
+        @click=${() => this.dispatchEvent(new CustomEvent('narration-action', { detail: { action: 'fulltext' }, bubbles: true, composed: true }))}>${this.fullText ? 'One phrase' : 'Full text'}</button></div>${sp ? html`<div class="spk" aria-hidden="true"></div>` : ''}`;
   }
 }
 customElements.define('narration-captions', NarrationCaptions);

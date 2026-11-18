@@ -3,6 +3,7 @@ import { icStar, icFlag, icBulb, icCheck } from './icons.js';
 import { LookMixin } from '../../../../../core/mixins/LookMixin.js';
 import { loc, rich } from './rich.js';
 import { templateToPrompts } from './latexUtil.js';
+import { matchMistake } from './chain.js';
 
 /**
  * MwShapeBase - common plumbing for every shape element (mw-shape-*).
@@ -83,8 +84,37 @@ export class MwShapeBase extends LookMixin(LitElement) {
 
   /** Scroll the newest wrong/warn note into view (above the docked keypad). */
   revealFeedback() {
-    const bs = this.shadowRoot?.querySelectorAll('.bubble.bad, .bubble.warn');
+    const bs = this.shadowRoot?.querySelectorAll('.bubble.bad, .bubble.warn, .ghost-branch');
     if (bs?.length) this.reveal(bs[bs.length - 1]);
+  }
+
+  /** Viewport rect of the newest note (with its "Check it yourself" row),
+   *  for math:keep-clear (E7). Null when there is none. */
+  feedbackRect() {
+    const bs = this.shadowRoot?.querySelectorAll('.bubble.bad, .bubble.warn, .ghost-branch');
+    return bs?.length ? this.rectOf(bs[bs.length - 1]) : null;
+  }
+
+  /**
+   * Authored mistake (part.mistakes, E3b) for a typed value: returns the
+   * note to show (rich text, escaped) and emits math:mistake, or null.
+   */
+  mistakeNote(latex, { index = 0, slot, anchor } = {}) {
+    const mk = matchMistake(this.part, latex, this.item, { slot });
+    if (!mk) return null;
+    this.bridge?.event?.('math:mistake', {
+      index, ...(slot ? { slot } : {}), mistake: mk.index, why: loc(mk.mistake.why), rect: this.rectOf(anchor),
+    });
+    return rich(mk.mistake.why, `mk-${slot || ''}-${mk.index}`);
+  }
+
+  /** Viewport rect of the line being worked on (math:hint rect, Q-130): a
+   *  chain's draft row, else the answer field. Null when neither shows. */
+  activeLineRect() {
+    const root = this.shadowRoot;
+    // Two-sided: both chains have a draft; the side being worked on has focus.
+    const row = (root?.querySelector('.side.focus .node.active') || root?.querySelector('.node.active'))?.closest('.row');
+    return this.rectOf(row || this.hintField?.()) || null;
   }
 
   rectOf(el) {

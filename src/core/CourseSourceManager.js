@@ -22,6 +22,20 @@ let _cache = null;
  *  by design (see registerEphemeral()'s own doc comment). */
 let _ephemeralCache = new Map();
 
+/** Forget the removal marks for a course or aggregator the parent adds again
+ *  by hand (D61): a deliberate add undoes a deliberate removal. Never called
+ *  for a sync or default add. */
+async function clearRemoved({ bundleIds = [], urls = [], bundleManifestId = null } = {}) {
+  const db = await ProgressStore.getDB();
+  const rows = await db.getAll(REMOVED_DEFAULTS_STORE);
+  for (const r of rows) {
+    if ((r.bundleId && bundleIds.includes(r.bundleId)) || urls.includes(r.url) || (bundleManifestId && r.bundleManifestId === bundleManifestId)) {
+      // eslint-disable-next-line no-await-in-loop
+      await db.delete(REMOVED_DEFAULTS_STORE, r.url);
+    }
+  }
+}
+
 async function loadCache() {
   if (_cache) return _cache;
   const db = await ProgressStore.getDB();
@@ -45,13 +59,18 @@ export function deriveBaseUrl(manifestUrl) {
   return manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
 }
 
+/** `url` with `refresh=<bust>` added to its query string. */
+export function bustedUrl(url, bust) {
+  return `${url}${url.includes('?') ? '&' : '?'}refresh=${encodeURIComponent(String(bust))}`;
+}
+
 /** Fetches and minimally validates a single member manifest.json for
  *  bundle-manifest resolution — same required-field check addSource() does,
  *  but returns `{ error }` instead of throwing, since one bad member must
  *  never abort resolving the rest of the list (see previewBundleManifest). */
-async function fetchMemberManifest(manifestUrl, cache) {
+async function fetchMemberManifest(manifestUrl, cache, fetchUrl = manifestUrl) {
   try {
-    const res = await fetch(manifestUrl);
+    const res = await fetch(fetchUrl);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const manifest = await res.json();
     if (!manifest?.bundleId || !manifest?.title) {
@@ -78,7 +97,9 @@ async function fetchMemberManifest(manifestUrl, cache) {
  * app's IndexedDB access. Mitigated by keeping CSP free of `unsafe-eval`/
  * `unsafe-inline` and by `addSource()` requiring the caller to have already
  * shown the user an explicit trust warning (see settings UI) before this is
- * called — this module itself does not gate on consent, it trusts its
+ * called (one exception, owner decision D61: a course a paired device
+ * already has is added here without a second question, since pairing the
+ * devices is the parent's approval; see core/sync/courseAutoAdd.js) — this module itself does not gate on consent, it trusts its
  * caller the same way `ProgressStore` trusts callers not to bypass
  * migrations.
  *
@@ -195,9 +216,13 @@ export const CourseSourceManager = {
    * ending without `manifest.json`, which this appends). Throws with a
    * readable message on any failure — the settings UI is expected to show
    * that message directly rather than a generic "failed".
+   *
+   * opts.via: 'sync' when a paired device's course travels here (D61,
+   * core/sync/courseAutoAdd.js); such an add never clears a removal mark.
+   * A hand add (no via, not a default) does: the parent changed their mind.
    */
   async addSource(url, opts = {}) {
-    const { isDefault = false } = opts;
+    const { isDefault = false, via = null } = opts;
     const trimmed = String(url || '').trim();
     if (!trimmed) throw new Error('Enter a URL.');
     const manifestUrl = trimmed.endsWith('manifest.json')
@@ -238,22 +263,25 @@ export const CourseSourceManager = {
     // what to never re-seed — baseUrl alone would be lossy for a URL that
     // didn't end in exactly `manifest.json`.
     const row = { bundleId: manifest.bundleId, origin: 'remote', baseUrl, sourceUrl: manifestUrl, isDefault, manifest, addedAt: Date.now() };
+    if (via) row.via = via;
     const db = await ProgressStore.getDB();
     await db.put(STORE, row);
     cache.set(row.bundleId, row);
+    if (!isDefault && via !== 'sync') await clearRemoved({ bundleIds: [row.bundleId], urls: [manifestUrl] });
     return row;
   },
 
-  /** No-op if `bundleId` isn't a registered remote source. Removing a
-   *  source that was auto-seeded from defaultCourseSources.js is recorded
-   *  in courseSourceRemovedDefaults so seedDefaults() respects the removal
-   *  on every future boot instead of silently re-adding it. */
+  /** No-op if `bundleId` isn't a registered remote source. Every removal
+   *  is recorded in courseSourceRemovedDefaults (keyed by URL, with the
+   *  bundleId since D61): seedDefaults() never re-adds a removed default,
+   *  and a paired device never brings a removed course back
+   *  (core/sync/courseAutoAdd.js). A hand add clears the mark. */
   async removeSource(bundleId) {
     const db = await ProgressStore.getDB();
     const cache = await loadCache();
     const row = cache.get(bundleId);
-    if (row?.isDefault && row.sourceUrl) {
-      await db.put(REMOVED_DEFAULTS_STORE, { url: row.sourceUrl });
+    if (row?.sourceUrl) {
+      await db.put(REMOVED_DEFAULTS_STORE, { url: row.sourceUrl, bundleId, kind: 'source', isDefault: !!row.isDefault, removedAt: Date.now() });
     }
     await db.delete(STORE, bundleId);
     cache.delete(bundleId);
@@ -329,15 +357,44 @@ export const CourseSourceManager = {
    * both source types as producing one flat list of previewed manifests.
    * Never registers anything, same trust-review posture as
    * previewBundleManifest().
+   *
+   * opts.bust (manifest refresh, core/manifestRefresh.js): a value added as a
+   * query parameter to the URL actually fetched, so the service worker's
+   * stale-while-revalidate cache (it matches by URL) cannot answer with the
+   * old copy. The returned `manifestUrl` stays the plain one.
    */
-  async previewManifest(url) {
+  async previewManifest(url, opts = {}) {
     const trimmed = String(url || '').trim();
     if (!trimmed) throw new Error('Enter a URL.');
     const manifestUrl = trimmed.endsWith('manifest.json')
       ? trimmed
       : `${trimmed.replace(/\/$/, '')}/manifest.json`;
     const cache = await loadCache();
-    return fetchMemberManifest(manifestUrl, cache);
+    const fetchUrl = opts.bust != null ? bustedUrl(manifestUrl, opts.bust) : manifestUrl;
+    const out = await fetchMemberManifest(manifestUrl, cache, fetchUrl);
+    if (opts.bust != null) out.fetchUrl = fetchUrl;
+    return out;
+  },
+
+  /**
+   * Manifest refresh (Q-109, core/manifestRefresh.js): stores a newer copy of
+   * an added course's manifest.json, or only the check record when
+   * `manifest` is null. Never asks for trust again: the parent already added
+   * this course from this same URL. Writes nothing (returns null) when the
+   * course was removed meanwhile, moved to another URL, or the manifest names
+   * a different bundle, so a removed course never comes back this way.
+   */
+  async storeRefreshedManifest(bundleId, sourceUrl, manifest, check) {
+    const cache = await loadCache();
+    const row = cache.get(bundleId);
+    if (!row || row.sourceUrl !== sourceUrl) return null;
+    if (manifest && manifest.bundleId !== bundleId) return null;
+    const next = { ...row, manifestCheck: check };
+    if (manifest) next.manifest = manifest;
+    const db = await ProgressStore.getDB();
+    await db.put(STORE, next);
+    cache.set(bundleId, next);
+    return next;
   },
 
   /**
@@ -354,7 +411,7 @@ export const CourseSourceManager = {
    * @returns {Promise<{ added: object[], skipped: string[], failed: {manifestUrl: string, reason: string}[] }>}
    */
   async commitBundleManifest(manifestUrl, manifest, entries, opts = {}) {
-    const { isDefault = false } = opts;
+    const { isDefault = false, via = null } = opts;
     const db = await ProgressStore.getDB();
     const cache = await loadCache();
     const results = { added: [], skipped: [], failed: [] };
@@ -378,6 +435,7 @@ export const CourseSourceManager = {
         addedAt: Date.now(),
         viaAggregator: { url: manifestUrl, bundleManifestId: manifest.bundleManifestId },
       };
+      if (via) row.via = via;
       await db.put(STORE, row);
       cache.set(row.bundleId, row);
       results.added.push(row);
@@ -403,8 +461,17 @@ export const CourseSourceManager = {
       lastCheckedAt: Date.now(),
       memberBundleIds: [...memberBundleIds],
     });
+    if (!isDefault && via !== 'sync') {
+      await clearRemoved({ bundleIds: results.added.map((r) => r.bundleId), urls: [manifestUrl, ...results.added.map((r) => r.sourceUrl)], bundleManifestId: manifest.bundleManifestId });
+    }
 
     return results;
+  },
+
+  /** @returns {Promise<Array<object>>} every removal mark (courseSourceRemovedDefaults rows). */
+  async listRemoved() {
+    const db = await ProgressStore.getDB();
+    return db.getAll(REMOVED_DEFAULTS_STORE);
   },
 
   /** @returns {Promise<Array<object>>} every registered bundle-manifest aggregator. */
@@ -415,15 +482,15 @@ export const CourseSourceManager = {
 
   /** Forgets an aggregator was ever added — never touches the courseSources
    *  rows it already produced, those are removed individually via
-   *  removeSource() like any other course source. Removing a
-   *  defaultCourseSources.js-seeded aggregator is recorded in
-   *  courseSourceRemovedDefaults, same as removeSource() does for a single
-   *  default source, so seedDefaults() respects the removal going forward. */
+   *  removeSource() like any other course source. The removal is recorded
+   *  in courseSourceRemovedDefaults (with kind 'aggregate' and its
+   *  bundleManifestId since D61), so seedDefaults() and a paired device
+   *  (core/sync/courseAutoAdd.js) never register it again. */
   async removeAggregator(bundleManifestId) {
     const db = await ProgressStore.getDB();
     const agg = await db.get(AGGREGATOR_STORE, bundleManifestId);
-    if (agg?.isDefault && agg.url) {
-      await db.put(REMOVED_DEFAULTS_STORE, { url: agg.url });
+    if (agg?.url) {
+      await db.put(REMOVED_DEFAULTS_STORE, { url: agg.url, bundleManifestId, kind: 'aggregate', isDefault: !!agg.isDefault, removedAt: Date.now() });
     }
     await db.delete(AGGREGATOR_STORE, bundleManifestId);
   },

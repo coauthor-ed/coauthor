@@ -6,6 +6,7 @@
 import { PRNG } from '../PRNG.js';
 import { isEligible } from './eligibility.js';
 import { rank } from './leitner.js';
+import { practiceOf, tagsFor } from './tags.js';
 
 export const BUDGETS = {
   daily: { min: 5, max: 10, default: 8 },
@@ -84,6 +85,18 @@ export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, 
     const prev = seen.get(q.questionKey);
     if (!prev || (prev.source === 'lesson' && q.source === 'bank')) seen.set(q.questionKey, q);
   }
+  // Practice tags (tags.js): daily draws daily items (weekly ones only when no
+  // daily item is eligible); weekly prefers weekly items, then tops up with
+  // daily ones; 'test' items are never drawn. An entry without `practice`
+  // (an older pool) gets the default from its difficulty and type.
+  const tagOf = (q) => q.practice || practiceOf(q);
+  const allowed = tagsFor(kind);
+  for (const [key, q] of seen) if (!allowed.includes(tagOf(q))) seen.delete(key);
+  if (!seen.size && kind === 'daily') {
+    for (const q of pool || []) {
+      if (q && q.questionKey && isEligible(q, coverage) && tagOf(q) === 'weekly' && !seen.has(q.questionKey)) seen.set(q.questionKey, q);
+    }
+  }
   if (!seen.size) {
     return { empty: true, reason: (pool || []).length ? 'no-eligible-questions' : 'empty-pool' };
   }
@@ -97,7 +110,10 @@ export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, 
   cands.sort((a, b) => (a.q.questionKey < b.q.questionKey ? -1 : 1));
   prng.shuffle(cands);
   cands.forEach((c, i) => { c.tie = i; });
+  // weekly: weekly-tagged items first, daily ones only top the walk up.
+  const tagRank = (q) => allowed.indexOf(tagOf(q));
   cands.sort((a, b) =>
+    (kind === 'weekly' ? tagRank(a.q) - tagRank(b.q) : 0) ||
     (b.tier - a.tier) ||
     ((a.q.source === 'bank' ? 0 : 1) - (b.q.source === 'bank' ? 0 : 1)) ||
     (b.score - a.score) ||
@@ -166,6 +182,8 @@ export function toPracticeTestDefinition(plan) {
       bundleId: q.bundleId,
       weight: typeof q.weight === 'number' && q.weight > 0 ? q.weight : 1,
       _qtype: q.type,
+      chapterId: q.chapterId ?? null,
+      topicId: q.topicId ?? null,
     })),
   };
 }

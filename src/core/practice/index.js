@@ -4,7 +4,7 @@ import { buildPool } from './pool.js';
 import { buildPracticePlan } from './plan.js';
 import { localDateString } from './leitner.js';
 
-export { completedCoverage, isEligible } from './eligibility.js';
+export { completedCoverage, isEligible, lessonKey, bankPurpose, isPracticeBank } from './eligibility.js';
 export { leitnerState, dueScore, rank, localDateString, INTERVALS } from './leitner.js';
 export { buildPracticePlan, toPracticeTestDefinition, planId, weekStart } from './plan.js';
 export { buildPool, loadBankPool, loadLessonPool } from './pool.js';

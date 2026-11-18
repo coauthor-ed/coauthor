@@ -27,7 +27,11 @@
  * second argument at `point`. For relation lines, solution sets and
  * intervals a/b are 1 or 0 (that line / set holds there or not).
  * StepResult.ok is true for 'equivalent' AND 'implies' (a valid one-way
- * step such as squaring both sides; reversible: false).
+ * step such as squaring both sides; reversible: false) AND 'restrict'
+ * (opts.start given: the line drops answers of the line before that do not
+ * work in the start line, i.e. a rejected root; carries `rejected: [x]`).
+ * Domain-aware: two equations defined at different points are never judged
+ * equivalent by the fast ratio test, so combining logs reports 'implies'.
  */
 import { setEngine, getEngine, parseLine, expandPM, preprocess, hasHead } from './parse.js';
 import { compileReal, compileComplex } from './evaluate.js';
@@ -195,7 +199,12 @@ const diffFn = (l, ctx) => { const L = fnOf(l.sides[0], ctx, true), R = fnOf(l.s
  */
 function compareRelations(A, B, ctx) {
   if (isSingleEq(A) && isSingleEq(B) && ctx.vars.length) {
-    if (compareValues(diffFn(A, ctx), diffFn(B, ctx), ctx, 'ratio').ok) return { rel: 'equal' };
+    // Fast path: (lhs-rhs) of B is a constant multiple of A's. Only where both
+    // lines are defined at the same points: log(a)+log(b) and log(ab) agree
+    // wherever both exist, but the second exists at more points (it gains
+    // roots), so a domain change always falls through to the solution sets.
+    const fa = diffFn(A, ctx), fb = diffFn(B, ctx);
+    if (sameDefined(fa, fb, ctx) && compareValues(fa, fb, ctx, 'ratio').ok) return { rel: 'equal' };
   }
   const gA = groupsOf(A, ctx), gB = groupsOf(B, ctx);
   if (!ctx.vars.length) {
@@ -235,6 +244,37 @@ function compareRelations(A, B, ctx) {
 
 const isRelLine = (l) => l.kind === 'rel' || l.kind === 'or';
 
+/** Are fa and fb defined (finite) at exactly the same sample points? */
+function sameDefined(fa, fb, ctx) {
+  for (const p of samplePoints(ctx.vars, ctx.domains, ctx.seed)) {
+    if (Number.isFinite(fa(p)) !== Number.isFinite(fb(p))) return false;
+  }
+  return true;
+}
+
+/**
+ * Root rejection (E2). B has fewer answers than A (rel 'superset'); it is a
+ * valid "restrict" step when it keeps every answer of the START line, i.e.
+ * start set <= B set <= A set. One-variable lines only. Returns the rejected
+ * points (finite points of A not in B), or null when it is not a restriction.
+ */
+function restriction(A, B, startLatex, ctx) {
+  const S0 = parseLine(String(startLatex));
+  if (!isRelLine(S0)) return null;
+  const vars = [...new Set([...ctx.vars, ...(S0.vars || [])])];
+  const v = ctx.solveVar && vars.includes(ctx.solveVar) ? ctx.solveVar : (vars.length === 1 ? vars[0] : null);
+  if (!v) return null;
+  const c = { ...ctx, vars: [v], domains: { [v]: ctx.domains[v] || REALS }, trig: ctx.trig || lineHasTrig(S0) };
+  const win = windowFor(c.trig);
+  const dom = c.domains[v];
+  const SA = solveGroups(groupsOf(A, c), v, {}, win, dom);
+  const SB = solveGroups(groupsOf(B, c), v, {}, win, dom);
+  const SS = solveGroups(groupsOf(S0, c), v, {}, win, dom);
+  if (!isSubset(SB, SA, win) || !isSubset(SS, SB, win)) return null;
+  const rejected = SA.filter((I) => I.lo === I.hi && !contains(SB, I.lo)).map((I) => I.lo);
+  return { v, rejected };
+}
+
 // ---- messages (one short, plain sentence each) ------------------------------------
 
 const MSG = {
@@ -245,6 +285,7 @@ const MSG = {
   shape: 'Write the whole equation on every line.',
   noCheck: 'I could not check this line. Try writing it another way.',
   invalid: 'This line does not follow from the line before.',
+  restrict: 'Good. This answer does not work in the first line, so you rejected it.',
 };
 
 // ---- public API -----------------------------------------------------------------
@@ -358,6 +399,17 @@ export const check = {
     const c = compareRelations(A, B, ctx);
     if (c.rel === 'equal') return { ok: true, kind: 'equivalent', reversible: true, message: MSG.eqRel };
     if (c.rel === 'subset') return { ok: true, kind: 'implies', reversible: false, message: MSG.implies, ...(c.witness ? { counterexample: c.witness } : {}) };
+    if (c.rel === 'superset' && opts.start) {
+      const rs = restriction(A, B, opts.start, ctx);
+      if (rs) {
+        const list = rs.rejected.map((x) => `${rs.v} = ${fmt(x)}`).join(' and ');
+        const message = list
+          ? `Good. ${list} does not work in the first line, so you rejected it.`
+          : MSG.restrict;
+        return { ok: true, kind: 'restrict', reversible: false, rejected: rs.rejected, message,
+          ...(c.witness ? { counterexample: c.witness } : {}) };
+      }
+    }
     const w = c.witness;
     let message = MSG.invalid;
     if (w && Object.keys(w.point).length) {

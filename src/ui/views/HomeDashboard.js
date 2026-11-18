@@ -10,7 +10,8 @@ import { brandCopy, brandIcon } from '../components/LookSlots.js';
 import '../components/ModuleHeroCard.js';
 import '../components/PracticeTodayCard.js';
 import { moduleLessonRefs, courseProgress, groupShelf } from '../../core/lessonProgressRules.js';
-import { subjectIcons, iconFlag, iconShare } from '../icons/uiIcons.js';
+import { subjectIcons, iconFlag, iconShare, iconBookClosed, iconClose } from '../icons/uiIcons.js';
+import { EventBus } from '../../core/EventBus.js';
 import { ProgressStore } from '../../core/ProgressStore.js';
 import { PracticeTestBuilder } from '../../core/PracticeTestBuilder.js';
 import { btn3dStyles } from '../sharedStyles.js';
@@ -66,11 +67,51 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       text-underline-offset: 3px;
     }
     .flag-nudge svg { flex: none; width: 16px; height: 16px; }
+    /* Course that came from the family's other device (D61): one small,
+       dismissible note, flat chip with a lip. */
+    .sync-note {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      margin: 0 0 var(--space-5);
+      padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+      min-height: 52px;
+      box-sizing: border-box;
+      border: var(--rule-w, 2px) solid var(--border-color);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      box-shadow: var(--lip) var(--lip-color);
+      color: var(--text-main);
+      font-size: 0.92rem;
+      line-height: 1.4;
+      animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) both;
+    }
+    .sync-note > svg { flex: none; width: 22px; height: 22px; color: var(--primary-text); }
+    .sync-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .sync-note-text b { font-weight: var(--fw-strong); }
+    .sync-note-from { color: var(--text-muted); }
+    .sync-note-x {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .sync-note-x:hover { color: var(--text-main); background: var(--bg-base); }
+    .sync-note-x:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+    .sync-note-x svg { width: 18px; height: 18px; }
+    :host([data-look="plain"]) .sync-note { box-shadow: none; border-width: 1px; animation: none; }
     .flag-nudge:hover { color: var(--text-main); text-decoration-color: currentColor; }
     .flag-nudge:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
     @keyframes rise { from { opacity: 0; transform: translateY(var(--rise-distance)); } }
     @media (prefers-reduced-motion: reduce) {
-      .greet, .section-title { animation: none; }
+      .greet, .section-title, .sync-note { animation: none; }
     }
 
     /* Section title with a trailing rule (prototype v2 a/ .section-title). */
@@ -515,6 +556,8 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     _lessonRows: { type: Array, state: true },
     // Flagged slides (W4) still waiting for a grown-up to send.
     _flagWaiting: { type: Number, state: true },
+    // Courses that came from the other device (D61), not yet dismissed.
+    _syncNote: { type: Array, state: true },
   };
 
   constructor() {
@@ -533,6 +576,65 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this._pausedTests = [];
     this._expandedSubjects = new Set();
     this._flagWaiting = 0;
+    this._syncNote = [];
+    // A paired device added a course (D61): show it now, with its progress.
+    this._onSyncCourses = (r) => {
+      if (!r || (!(r.added && r.added.length) && !r.enrolled)) return;
+      if (this.hasUpdated) this.firstUpdated();
+    };
+    // Rows from the other device can land after its course was added: show
+    // the progress too, without a page reload.
+    this._onSyncMerged = (r) => { if (r && r.total && this.hasUpdated) this.firstUpdated(); };
+    // A course's manifest was re-read and changed (Q-109): new modules,
+    // tests or banks show without a page reload.
+    this._onManifestsRefreshed = () => { if (this.hasUpdated) this.firstUpdated(); };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    EventBus.on('sync:courses', this._onSyncCourses);
+    EventBus.on('sync:merged', this._onSyncMerged);
+    EventBus.on('courses:manifests-refreshed', this._onManifestsRefreshed);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    EventBus.off('sync:courses', this._onSyncCourses);
+    EventBus.off('sync:merged', this._onSyncMerged);
+    EventBus.off('courses:manifests-refreshed', this._onManifestsRefreshed);
+  }
+
+  /** Courses added from the other device that this child can see (D61). */
+  async _loadSyncNote() {
+    if (!this.profileId || !Array.isArray(this._catalog)) return;
+    try {
+      const visible = new Set(this._catalog.map((i) => i._remoteSource).filter(Boolean));
+      if (!visible.size) { this._syncNote = []; return; }
+      const { homeNote } = await import('../../core/sync/courseAutoAdd.js');
+      this._syncNote = await homeNote(this.profileId, visible);
+    } catch { this._syncNote = []; }
+  }
+
+  async _dismissSyncNote() {
+    this._syncNote = [];
+    try {
+      const { dismissHomeNote } = await import('../../core/sync/courseAutoAdd.js');
+      await dismissHomeNote(this.profileId);
+    } catch { /* best-effort */ }
+  }
+
+  _renderSyncNote() {
+    const list = this._syncNote || [];
+    if (!list.length) return '';
+    const titles = list.map((a) => a.title).join(', ');
+    const from = [...new Set(list.map((a) => a.from).filter(Boolean))].join(', ');
+    return html`
+      <div class="sync-note" role="status">
+        ${iconBookClosed}
+        <span class="sync-note-text">${tr('home.sync_added_lead', 'New on your shelf:')} <b>${titles}</b>.
+          ${from ? html`<span class="sync-note-from">${tr('home.sync_added_from', 'Added from {from}.', { from })}</span>` : ''}</span>
+        <button type="button" class="sync-note-x" aria-label=${tr('home.sync_added_close', 'Close this note')} @click=${this._dismissSyncNote}>${iconClose}</button>
+      </div>`;
   }
 
   /** Waiting feedback count for the quiet nudge under the Today card. */
@@ -618,6 +720,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
 
     this._catalog = loadedItems;
     LookManager.warmLooks(loadedItems.map((item) => item.look)); // for offline, never awaited
+    this._loadSyncNote(); // fire-and-forget
     await this._loadProgress(loadedItems);
     this._loadPracticeTests(); // fire-and-forget — never blocks the main catalog render
     this._loadCompletedAttempts(); // fire-and-forget, same reason
@@ -1118,6 +1221,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
         ${this.gamified ? html`<streak-badge></streak-badge>` : ''}
       </div>
 
+      ${this._renderSyncNote()}
       ${this._renderHero(activeModules)}
 
       <practice-today-card .profileId="${this.profileId}"></practice-today-card>

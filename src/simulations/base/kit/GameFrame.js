@@ -66,19 +66,19 @@ export const GAME_FRAME_CSS = `
 .gm * { box-sizing: border-box; }
 .gm-head { max-width: 700px; }
 .gm .kicker { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-              color: var(--sim-label-muted); margin: 0 0 2px; }
+              color: color-mix(in oklab, var(--sim-accent) 72%, var(--sim-label-muted)); margin: 0 0 2px; }
 .gm h2 { font-family: var(--sim-font-display); font-size: 24px; font-weight: 700; line-height: 1.2; margin: 0 0 2px; }
 .gm h2 b { color: var(--sim-accent); }
 .gm .sub { font-size: 15px; line-height: 1.35; color: var(--sim-label-muted); margin: 0; }
 .gm sub, .gm sup { font-size: 0.72em; line-height: 0; }
 .gm .tap { min-height: 48px; cursor: pointer; user-select: none; touch-action: manipulation;
            -webkit-tap-highlight-color: transparent; font-family: inherit; color: var(--sim-label);
-           box-shadow: 0 var(--sim-lift) 0 var(--sim-stroke);
+           box-shadow: 0 var(--sim-lift) 0 color-mix(in oklab, var(--sim-stroke) 72%, var(--sim-bg-deep));
            transition: border-color 140ms, background 140ms, transform 80ms; }
 .gm .tap:active { transform: translateY(calc(2px * var(--look-lip))); box-shadow: 0 calc(1px * var(--look-lip)) 0 var(--sim-stroke); }
 .gm .tap:focus-visible { outline: 3px solid var(--sim-accent); outline-offset: 2px; }
 @media (hover: hover) { .gm .tap:hover { border-color: var(--sim-accent); } }
-.gm .btn { background: var(--sim-bg-surface); border: var(--sim-border); border-radius: var(--sim-radius-md);
+.gm .btn { background: var(--sim-surface-raised, var(--sim-bg-surface)); border: var(--sim-border); border-radius: var(--sim-radius-md);
            font-size: 15px; font-weight: 700; padding: 6px 12px; }
 .gm .num { width: 60px; height: 48px; border-radius: var(--sim-radius-md); background: var(--sim-bg-deep); color: var(--sim-label);
            border: var(--sim-border); font: 700 18px/1 var(--sim-font); text-align: center; padding: 0 4px;
@@ -92,7 +92,8 @@ export const GAME_FRAME_CSS = `
    In a slot of the game's own (check: { in }) it stays in the flow. */
 .gm .gm-check { width: 190px; min-height: 48px; border: 0; border-radius: var(--sim-radius-md);
                 background: var(--sim-accent); color: var(--sim-bg-deep); font-size: 16px; font-weight: 800;
-                box-shadow: 0 var(--sim-lift) 0 color-mix(in oklab, var(--sim-accent) 65%, var(--sim-label)); }
+                box-shadow: 0 var(--sim-lift) 0 color-mix(in oklab, var(--sim-accent) 55%, var(--sim-label)),
+                            inset 0 0 0 2px color-mix(in oklab, var(--sim-accent) 80%, var(--sim-label)); }
 .gm .gm-check--corner { position: absolute; right: 18px; bottom: 12px; }
 .gm .gm-check:active { box-shadow: none; }
 .sim-dom-root--portrait .gm .gm-check { position: static; width: 100%; min-height: 50px; }

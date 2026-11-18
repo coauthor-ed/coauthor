@@ -56,6 +56,9 @@ export function explainStep(prev, next, res) {
   if (res.ok && res.kind === 'implies') {
     return { text: 'This step works in one direction only, so it can add extra answers. Check your final answers in the first line.', point: res.counterexample?.point || null, oneWay: true };
   }
+  if (res.ok && res.kind === 'restrict') {
+    return { text: res.message || 'Good. This answer does not work in the first line, so you rejected it.', point: null, good: true };
+  }
   if (res.ok) return null;
   const point = res.counterexample?.point;
   if (!point || !Object.keys(point).length) {
@@ -68,6 +71,14 @@ export function explainStep(prev, next, res) {
     return { text: `At ${where} this line gives ${sayLine(b)}, but the line before gives ${sayLine(a)}. They should give the same number.`, point };
   }
   if (a.kind !== 'expr' && b.kind !== 'expr') {
+    // Domain: one line cannot be worked out at the point (a log of a number
+    // that is not positive, a square root of a negative, a division by zero).
+    if (a.truth === null && b.truth === true) {
+      return { text: `Try ${where}. The line before cannot be worked out there, so ${where} is not an answer of it. This line says ${sayLine(b)}, which is true. So this line has an answer the line before does not have.`, point };
+    }
+    if (b.truth === null && a.truth === true) {
+      return { text: `Try ${where}. The line before says ${sayLine(a)}, which is true, but this line cannot be worked out there. So an answer is lost.`, point };
+    }
     if (a.truth !== null && b.truth !== null && a.truth !== b.truth) {
       return {
         text: `Try ${where}. The line before says ${sayLine(a)}, which is ${a.truth ? 'true' : 'false'}. This line says ${sayLine(b)}, which is ${b.truth ? 'true' : 'false'}. A correct step keeps exactly the same answers.`,

@@ -40,6 +40,8 @@ const TOPIC = {
   coordinate: [k('y', 'y'), k('m', 'm'), k('c', 'c'), t('x_1', 'x_1', 'x 1'), t('y_1', 'y_1', 'y 1'), t('x_2', 'x_2', 'x 2'), t('y_2', 'y_2', 'y 2')],
   matrices: [k('[2\u00d72]', '\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}', '2 by 2 matrix'), k('|A|', '\\left|#@\\right|', 'Determinant'), t('A^{-1}', '#@^{-1}', 'Inverse'), t('A^T', '#@^{T}', 'Transpose')],
   vectors: [t('\\vec{v}', '\\vec{#?}', 'Vector'), t('\\hat{i}', '\\hat{i}', 'i hat'), t('\\hat{j}', '\\hat{j}', 'j hat'), t('\\hat{k}', '\\hat{k}', 'k hat'), k('\u00b7', '\\cdot', 'dot product'), k('\u00d7', '\\times', 'cross product'), k('|v|', '\\left|#@\\right|', 'Magnitude')],
+  logarithms: [t('\\log_{b}', '\\log_{#?}\\left(#?\\right)', 'log to base b'), t('\\log', '\\log\\left(#?\\right)', 'log (base 10)'), t('\\ln', '\\ln\\left(#?\\right)', 'natural log'), t('a^x', '#@^{#?}', 'a to the power x'), k('e', 'e', 'e'), k('or', '\\lor ', 'or')],
+  mensuration: [k('\u03c0', '\\pi', 'pi'), t('\\frac{22}{7}', '\\frac{22}{7}', '22 over 7'), k('\u221a', '\\sqrt{#@}', 'Square root'), k('r', 'r'), k('h', 'h'), k('l', 'l'), k('cm', '\\,\\mathrm{cm}', 'centimetres'), k('cm\u00b2', '\\,\\mathrm{cm}^{2}', 'square centimetres'), k('cm\u00b3', '\\,\\mathrm{cm}^{3}', 'cubic centimetres')],
   stats: [t('\\bar{x}', '\\bar{x}', 'mean'), k('\u03c3', '\\sigma'), k('\u03a3', '\\sum'), k('n', 'n'), k('f', 'f'), k('\u221a', '\\sqrt{#@}')],
 };
 
@@ -51,6 +53,7 @@ export const TOPIC_LABEL = {
   algebra: 'Algebra', quadratics: 'Quadratics', trig: 'Trigonometry', progressions: 'Progressions',
   binomial: 'Binomial', calculus: 'Calculus', matrices: 'Matrices', vectors: 'Vectors',
   inequalities: 'Inequalities', coordinate: 'Coordinate geometry', stats: 'Statistics',
+  logarithms: 'Logarithms', mensuration: 'Mensuration',
 };
 
 /** Topic colour: one of the closed categorical tokens. */
@@ -59,4 +62,5 @@ export const TOPIC_TONE = {
   progressions: 'var(--content-series-3)', binomial: 'var(--content-series-2)', calculus: 'var(--content-series-6)',
   matrices: 'var(--accent-blue)', vectors: 'var(--accent-violet)', inequalities: 'var(--accent-blue)',
   coordinate: 'var(--accent-teal)', stats: 'var(--accent-amber)',
+  logarithms: 'var(--accent-violet)', mensuration: 'var(--accent-coral)',
 };

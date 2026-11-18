@@ -102,6 +102,8 @@ function rewriteBinom(s) {
   return s;
 }
 
+const UNIT_RE = /\\(?:text|textrm|mathrm)\s*\{\s*(?:sq\.?\s*)?(?:mm|cm|m|km|units?|sq\s*units?)\s*\}(?:\s*\^\s*(?:\{\s*[23]\s*\}|[23]))?/g;
+
 export function preprocess(latex) {
   let s = String(latex ?? '').trim();
   s = s.replace(/\u2264/g, '\\le ').replace(/\u2265/g, '\\ge ').replace(/\u2260/g, '\\ne ')
@@ -116,6 +118,10 @@ export function preprocess(latex) {
   s = s.replace(/(^|[^\\a-zA-Z])or(?![a-zA-Z])/g, '$1 \\lor ');
   s = s.replace(/\\(?:operatorname|mathrm)\s*\{\s*cosec\s*\}|\\cosec(?![a-zA-Z])/g, '\\csc ');
   s = s.replace(/\\(?:operatorname|mathrm)\s*\{\s*(sin|cos|tan|cot|sec|csc|ln|log|exp)\s*\}/g, '\\$1 ');
+  // Unit marks typed from the mensuration keypad (154 cm^2) are left out of
+  // the check: the value is compared, the unit is display only (E4 adds a
+  // real unit check).
+  s = s.replace(UNIT_RE, ' ');
   s = s.replace(/<=/g, '\\le ').replace(/>=/g, '\\ge ').replace(/!=/g, '\\ne ');
   s = rewriteBinom(s);
   // x_1, x_{12}, T_n, a_{n} -> one symbol (but not \log_2, \sum_{...})

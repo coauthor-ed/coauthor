@@ -198,7 +198,16 @@ export class StoryTheatre {
   /** The strip as a rail beside the scene: the plain look's wide, docked,
    *  untitled theatre. Height is what limits a scene there; width is spare. */
   _railed() {
+    if (this._focusLandscape()) return true; // Q-105 r3: the scene gets the strip's height back
     return this.editorial && this.orient === 'wide' && !this.narrow && !this.isMax && this.float === 'none' && !this._hasTitle;
+  }
+
+  /** Focus reading, docked and wide on a short landscape screen (Q-105 r3). */
+  _focusLandscape() {
+    const h = this.host;
+    if (!h?.focusMode || !this.narrated || this.isMax || this.float !== 'none' || this.orient !== 'wide') return false;
+    if (h.focusCard?.() || typeof window === 'undefined') return false;
+    return window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
   }
 
   /** The rail's width (theatreStyles --th-rail), 0 when not railed. */
@@ -595,7 +604,8 @@ export class StoryTheatre {
       }
     }
     this._noticeControls(root);
-    this._observe([root, root.querySelector('.th-narr-in'), root.querySelector('.th-ctrls .cb-sim-controls')]);
+    // The line inside the window (th-cap) changes height beat by beat: the scene refits to it (Q-106 r4).
+    this._observe([root, root.querySelector('.th-narr-in'), root.querySelector('.th-ctrls .cb-sim-controls'), root.querySelector('.th-cap')]);
     this.layout();
   }
 
@@ -806,7 +816,7 @@ export class StoryTheatre {
   _chrome(win) {
     const head = win.querySelector('.cb-stage-head');
     const ctrls = this.ctrlPlace === 'below' ? win.querySelector('.th-ctrls .cb-sim-controls') : null;
-    const cap = win.querySelector('.th-cap');
+    const cap = 'capSide' in win.dataset ? null : win.querySelector('.th-cap'); // beside the scene: no height
     const capH = cap ? cap.offsetHeight + (parseFloat(getComputedStyle(cap).marginTop) || 0) : 0;
     // Railed, the strip stands beside the scene; only its top rule is left above it.
     const headH = this._railed() ? this._rule : (head?.offsetHeight || 0);
@@ -895,6 +905,8 @@ export class StoryTheatre {
       stage.style.height = '';
       box = fitAspect(stage.clientWidth, stage.clientHeight, this._aspect);
     } else if (this.float === 'scene') {
+      // A floated scene has no beside-caption column (set only when docked, r5).
+      if ('capSide' in win.dataset) { delete win.dataset.capSide; win.style.removeProperty('--th-capw'); }
       // ...no wider than lets its whole height fit the theatre
       const byHeight = (root.clientHeight - 16 - this._chrome(win)) * this._aspect + 2 * this._rule;
       const w = Math.round(Math.min(this._sceneWinWidth(root), Math.max(220, byHeight)));
@@ -903,9 +915,23 @@ export class StoryTheatre {
       stage.style.height = `${box.h}px`;
     } else {
       // Docked (or under a floating story): the frame hugs the scene, no empty bands inside it.
+      // Focus reading on a short landscape screen (Q-105 r3): the scene
+      // takes the left of the slot at its full height and the caption reads
+      // in a column on the right (NarrationCaptions), so no band under it.
+      const focusSide = this._focusSideW(slot);
+      const focusCard = !!(this.host.focusMode && this.host.focusCard?.());
+      slot.style.alignItems = focusSide ? 'flex-start' : '';
       const side = this._side() + this._railW(root);
       // Narrated: keep a caption band free under a height-limited scene.
-      let capBand = this.narrated ? Math.min(96, Math.max(48, Math.round(slot.clientHeight * 0.2))) : 0;
+      // A host whose line reads inside the window (comic Focus, the th-cap row, counted in _chrome) needs no band.
+      const capIn = !!this.host.captionInWindow?.();
+      // A host may set that line beside the scene instead (comic Focus on a desk, Q-106 r5): width, not height.
+      // And may cap the window's width (comic Focus on a desk: near its picture panels' width, r5).
+      const winMax = Math.round(this.host.windowMaxW?.(slot.clientWidth, slot.clientHeight) || 0) || Infinity;
+      const capSide = capIn && this.orient === 'wide' ? Math.max(0, Math.round(this.host.captionBesideW?.(Math.min(slot.clientWidth, winMax)) || 0)) : 0;
+      if (capSide) { win.dataset.capSide = ''; win.style.setProperty('--th-capw', `${capSide}px`); }
+      else if ('capSide' in win.dataset) { delete win.dataset.capSide; win.style.removeProperty('--th-capw'); }
+      let capBand = this.narrated && !focusSide && !focusCard && !capIn ? Math.min(96, Math.max(48, Math.round(slot.clientHeight * 0.2))) : 0;
       // Q-85: the band is the caption's two-line box plus a gap above and
       // below it; the room the slot already leaves above the action bar
       // counts towards it (at 1280x720 14 px, so 82 px, not 96, and the
@@ -917,11 +943,11 @@ export class StoryTheatre {
       }
       // Tall (portrait): the band sits above the scene, where captions read first.
       slot.style.paddingTop = capBand && this.orient === 'tall' ? `${capBand}px` : '';
-      box = fitAspect(Math.min(slot.clientWidth - 2 * this._rule - side, this._maxSceneW), slot.clientHeight - this._chrome(win) - capBand, this._aspect);
+      box = fitAspect(Math.min(Math.min(slot.clientWidth, winMax) - 2 * this._rule - side - focusSide - capSide, this._maxSceneW), slot.clientHeight - this._chrome(win) - capBand, this._aspect);
       // Never narrower than its head strip needs for its buttons (the stage
       // then shows thin bands beside a very tall-limited scene). A rail needs no width.
-      const minWin = this._railed() ? 0 : Math.min(slot.clientWidth, 340);
-      win.style.width = `${Math.max(box.w + 2 * this._rule + side, minWin)}px`;
+      const minWin = this._railed() ? 0 : Math.min(slot.clientWidth - focusSide, 340);
+      win.style.width = `${Math.max(box.w + 2 * this._rule + side + capSide, minWin)}px`;
       stage.style.height = `${box.h}px`;
     }
     cam.style.width = `${box.w}px`;
@@ -938,6 +964,16 @@ export class StoryTheatre {
       this._compactAt = now;
       if (this._compactFlips < 3) this.host.requestUpdate();
     }
+  }
+
+  /**
+   * Focus reading (Q-105 r3), docked, wide, on a short landscape screen: the
+   * width kept free right of the scene for the caption column, else 0.
+   */
+  _focusSideW(slot) {
+    if (!this._focusLandscape()) return 0;
+    const w = slot.clientWidth;
+    return Math.round(Math.min(380, Math.max(240, w * 0.38)));
   }
 
   /**

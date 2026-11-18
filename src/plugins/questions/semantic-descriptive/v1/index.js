@@ -658,6 +658,15 @@ export class SemanticDescriptive extends LitElement {
    *  (set by _onTier3Complete when the guided build finishes) stands in. */
   isAnswered() { return this._data?.mode === 'coach' ? this._tier3Complete : this._evaluated; }
 
+  /** True after evaluate() when a written answer could not be graded (the
+   *  shared model failed to load, even after _runGrading()'s retry): the
+   *  0 score it returns then is "not graded", not a real 0 of N. The
+   *  practice run (core/practice/run.js verdictOf) records no verdict for
+   *  it, so the question simply comes back another day. */
+  get gradingPending() {
+    return this._data?.mode !== 'coach' && !this._evaluated && !!String(this._fullAnswer || '').trim();
+  }
+
   getResponse() {
     return {
       mode: this._data?.mode || 'full-answer',

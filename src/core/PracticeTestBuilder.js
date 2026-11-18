@@ -2,6 +2,7 @@ import { ContentLoader } from './ContentLoader.js';
 import { CourseSourceManager } from './CourseSourceManager.js';
 import { ProgressStore } from './ProgressStore.js';
 import { PRNG } from './PRNG.js';
+import { isPracticeBank } from './practice/eligibility.js';
 
 /** path -> loaded bank index (with _bundleId/_path stamped on), for the
  *  lifetime of the tab. A bank index is small (refs + metadata, no question
@@ -58,13 +59,18 @@ export const PracticeTestBuilder = {
    * is still listed (flagged `_unreachable`) rather than silently dropped,
    * same "never let one bad source blank the whole list" spirit
    * CourseSourceManager.previewBundleManifest() already follows.
+   *
+   * Only 'exam-prep' banks are listed (bank `purpose`, absent = exam-prep;
+   * Q-109): a bank made for some other use is left out quietly, here and so
+   * also in auto practice (practice/pool.js reads this list).
    */
   async listAvailableBanks() {
     await CourseSourceManager.init();
     const items = (await CourseSourceManager.listCatalogItems()).filter((i) => i.type === 'bank');
-    return Promise.all(items.map(async (item) => {
+    const listed = await Promise.all(items.map(async (item) => {
       try {
         const bank = await this.loadBankIndex(item);
+        if (!isPracticeBank(bank)) return null;
         const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
         return {
           ...item,
@@ -79,6 +85,7 @@ export const PracticeTestBuilder = {
         return { ...item, title: item._remoteTitle, questionCount: 0, _unreachable: true };
       }
     }));
+    return listed.filter(Boolean);
   },
 
   /**

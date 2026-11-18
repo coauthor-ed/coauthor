@@ -6,6 +6,22 @@ const DB_VERSION = 13; // bump on every schema change
 
 let dbPromise = null;
 
+/**
+ * Streak day keys for "now": today and yesterday as LOCAL calendar days
+ * (what the practice plan and practice/derive.js use), and `alive`, the
+ * lastActive values under which a cached chain is still unbroken: local
+ * today/yesterday plus the UTC today/yesterday the pre-Q-94 code wrote.
+ */
+export function streakDays(now = new Date()) {
+  const p2 = (n) => String(n).padStart(2, '0');
+  const local = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const y = new Date(now.getTime()); y.setDate(y.getDate() - 1);
+  const today = local(now), yesterday = local(y);
+  const utcToday = now.toISOString().slice(0, 10);
+  const utcYesterday = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+  return { today, yesterday, alive: [today, yesterday, utcToday, utcYesterday] };
+}
+
 export const ProgressStore = {
   /**
    * Initializes or returns the existing IndexedDB connection.
@@ -138,20 +154,26 @@ export const ProgressStore = {
    */
   async readStreak(profileId) {
     const record = await this.get('meta', `streak_${profileId}`);
-    const today = new Date().toISOString().split('T')[0];
     if (!record || !record.value) return { streak: 0, lastActive: null };
 
     // Floor defensively: a stored value from a since-fixed bug (or any other
     // one-off corruption) must not render as e.g. "240.3333333333d Streak"
     // forever just because nothing here ever reads it back with fresh math.
-    const { streak, lastActive } = record.value;
+    const { streak, lastActive, keepUntil } = record.value;
     const safeStreak = Math.max(0, Math.floor(streak) || 0);
-    if (lastActive === today) return { streak: safeStreak, lastActive };
-
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-    // Yesterday's streak is still alive today until the day ends; anything
-    // older is already broken, and we report that without writing it down.
-    return lastActive === yesterday
+    // Q-94: the cache written from the derived streak (GamificationService
+    // _refreshStreak) says, in LOCAL days, how long the chain lasts with no
+    // more activity (tea flasks included).
+    const days = streakDays();
+    if (keepUntil) {
+      return days.today <= keepUntil ? { streak: safeStreak, lastActive } : { streak: 0, lastActive };
+    }
+    // A row from before Q-94 (no keepUntil) may hold a UTC date (old
+    // touchStreak) or a local one. Today's or yesterday's chain is still
+    // alive until the day ends, under either rule, so no stored row reads
+    // worse than it did; anything older is already broken, and we report
+    // that without writing it down.
+    return days.alive.includes(lastActive) || (lastActive && lastActive > days.today)
       ? { streak: safeStreak, lastActive }
       : { streak: 0, lastActive };
   },
@@ -164,16 +186,17 @@ export const ProgressStore = {
   async touchStreak(profileId) {
     const key = `streak_${profileId}`;
     const record = await this.get('meta', key);
-    const today = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    // LOCAL days (an IST answer before 05:30 is today, not yesterday); a
+    // legacy UTC lastActive still continues the chain (streakDays().alive).
+    const { today, alive } = streakDays();
 
     const prev = record?.value;
-    if (prev?.lastActive === today) return prev;   // already counted today
+    if (prev?.lastActive && prev.lastActive >= today) return prev;   // already counted today
 
     // Floor prev.streak before incrementing - otherwise a single corrupted
     // fractional value keeps getting +1'd forever instead of self-healing.
     const prevStreak = Math.max(0, Math.floor(prev?.streak) || 0);
-    const streak = prev?.lastActive === yesterday ? prevStreak + 1 : 1;
+    const streak = alive.includes(prev?.lastActive) ? prevStreak + 1 : 1;
     const updated = { streak, lastActive: today };
     await this.put('meta', { key, value: updated });
     EventBus.emit('streak:changed', { profileId, ...updated });
@@ -245,6 +268,17 @@ export const ProgressStore = {
     row.status = status;
     row.sentAt = status === 'sent' ? new Date().toISOString() : null;
     row.sentVia = status === 'sent' ? (via || null) : null;
+    // Dismissing drops the pictures (W-feedback-pack F5); sent rows keep them for "post again".
+    if (status === 'dismissed' && row.shots?.length) row.shots = [];
+    await this.put('feedback', row);
+    return row;
+  },
+
+  /** Replace a row's optional `shots` ([{type, w, h, blob}], already cleaned). Returns the row or null. */
+  async setFeedbackShots(profileId, feedbackId, shots) {
+    const row = await this.get('feedback', [profileId, feedbackId]);
+    if (!row) return null;
+    row.shots = Array.isArray(shots) ? shots : [];
     await this.put('feedback', row);
     return row;
   },

@@ -249,6 +249,19 @@ export const ProgressiveDisclosureMixin = (superClass) => class extends superCla
       .trim();
   }
 
+  /** The current beat's own markdown (Focus mode, Q-105: captions render its
+   *  math and emphasis), heading lines dropped unless `headings`. */
+  stepMarkdown({ headings = false } = {}) {
+    const md = this._steps[this._step]?.md || '';
+    return headings ? md : md.replace(/^[ \t]{0,3}#{1,6}[ \t]+[^\n]*$/gm, '').trim();
+  }
+
+  /** The current beat's first heading line as text, or '' (Focus kicker, Q-105). */
+  stepHeading() {
+    const m = /^[ \t]{0,3}#{1,6}[ \t]+([^\n]*)$/m.exec(this._steps[this._step]?.md || '');
+    return m ? m[1].replace(/[*_`]/g, '').replace(/\s*#+\s*$/, '').trim() : '';
+  }
+
   /** Subclass hook: the markdown beat i (-1 = the pinned header) renders.
    *  Default: as split. content-block@1 uses it to hoist a slide title into
    *  the lesson head under the plain look. */

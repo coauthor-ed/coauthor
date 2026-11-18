@@ -95,7 +95,8 @@ export class MwExpression extends MwShapeBase {
     } else if (r.error && !r.counterexample) {
       st = { status: 'bad', msg: 'I cannot read this answer yet. Check the brackets and the signs.' };
     } else {
-      st = { status: 'bad', msg: this._why(v, r) };
+      const note = this.mistakeNote(v, { anchor: this.shadowRoot?.querySelector('.answer') });
+      st = { status: 'bad', msg: note || this._why(v, r), mistake: !!note };
       this.bridge?.brokeStep?.();
     }
     const wasDone = this._st.done;

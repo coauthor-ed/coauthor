@@ -159,6 +159,11 @@ export const LessonModeManager = {
     return !!_forced;
   },
 
+  /** The forced mode, or null (Focus mode on a phone sets classic over a story module and puts this back, Q-105). */
+  getForced() {
+    return _forced;
+  },
+
   /** False while forced or when the look offers one mode: hide the switch. */
   isSwitchable() {
     return switchable();

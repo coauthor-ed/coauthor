@@ -1,0 +1,40 @@
+/* comic: the story told as a comic book (look pack comic, Q-106, owner D44 +
+   D46). Story mode only (registry "modes": ["story"]). Ink-bordered panels
+   with offset print shadows, halftone tone, narrator caption boxes and tailed
+   speech bubbles inside the panels; Dela Gothic One for lettering, Fredoka
+   for bubbles, Manrope for captions and interface (vendor/fonts/story-fonts.css,
+   linked by the registry). No colour values here: every value is a --comic-*
+   token in src/ui/theme.css (invariant 9); this file only points the app's
+   own tokens at them while the look is on. The :not(#_) raises the selectors
+   over theme.css's story-mode blocks in both themes. The panel classes
+   themselves live in the blocks that draw them (content-block comicLook.js). */
+html[data-look="comic"]:not(#_) {
+  --bg-base: var(--comic-page);
+  --bg-surface: var(--comic-paper);
+  --text-main: var(--comic-text);
+  --text-soft: var(--comic-text-soft);
+  --text-muted: var(--comic-text-soft);
+  --border-color: var(--comic-ink);
+  /* Speech bubbles everywhere (SAY bubbles, the Focus caption bubble, the
+     cast coach): paper with ink in both themes, and their own text ink. */
+  --bubble-fill: var(--comic-bubble-fill);
+  --bubble-ink: var(--comic-bubble-line);
+  --bubble-text: var(--comic-bubble-text);
+  --font-heading: var(--comic-font-display);
+  /* The caption overlay (a line the slide cannot hold in a panel, e.g. a
+     phone scene in Focus) reads as a narrator caption box. */
+  --narr-cap-bg: var(--comic-caption-fill);
+  --narr-cap-bg-over: var(--comic-caption-fill);
+  --narr-cap-ink: var(--comic-caption-ink);
+  --narr-cap-rim: var(--comic-ink);
+  --narr-word-next: var(--comic-caption-next);
+  --narr-word-now-ink: var(--comic-caption-ink);
+  --narr-word-sweep: var(--comic-word-sweep);
+  --narr-ft-ink: var(--comic-caption-ink);
+  --bubble-who: var(--comic-bubble-text);
+}
+html[data-look="comic"]:not(#_) body {
+  background-color: var(--comic-page);
+  background-image: radial-gradient(circle, var(--comic-page-dot) 1.1px, transparent 1.6px);
+  background-size: 9px 9px;
+}

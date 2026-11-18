@@ -16,6 +16,8 @@
  * (shared with tools/validation/lesson.js).
  */
 
+import { maskMath } from '../markdown/mathMask.js';
+
 export const NARRATION_FORMAT = 'coauthor-narration@1';
 
 /** Words per second a beat with no audio is "read" at (timed fallback). */
@@ -329,6 +331,151 @@ export function timedSegment(text, { block = null, step = null } = {}) {
     i++;
   }
   return { block, step, text: t, words, cues: [], durationMs: dur, timed: true };
+}
+
+// ── Focus mode (Q-105): any lesson, read one phrase at a time, no audio ──
+
+/** Focus mode's reading pace (words per second at rate 1; owner D39: about 2-2.5). */
+export const FOCUS_WORDS_PER_SEC = 2.25;
+/** Focus pace steps: 1.8, 2.25 and 2.8 words a second. */
+export const FOCUS_RATES = [0.8, 1, 1.25];
+
+/**
+ * The beat's markdown as caption words (Q-105). Each word is a list of
+ * parts: text (bold, italic or code, carried across words as markdown
+ * does) or a whole math expression, which is never split and never shown
+ * as TeX. Images, link targets, HTML, comments, list and quote markers,
+ * table rules and cue marks are dropped. `plain` is the word as text (math
+ * as its bare letters), for phrase breaks and lengths.
+ * @returns {Array<{plain: string, parts: Array<{t: 'x'|'m', v: string, b?: boolean, i?: boolean, c?: boolean}>}>}
+ */
+export function focusWords(md) {
+  return focusParse(md).words;
+}
+
+/**
+ * A markdown CUE anchor in a beat's prose (Q-105 phase 2): `<!-- CUE:<id> -->`
+ * just before the word that names a part (`focus.<ids>`, `show.<ids>`,
+ * `focus.none|rest|all`, or a scene's own cue id). Same id charset as a
+ * script's cue mark, so `focus.a+c` works. Focus reads these as timed cues;
+ * text mode is unchanged (cueMarkers.js renders only plain ids as anchors).
+ */
+const FOCUS_CUE_RE = /<!--\s*CUE:([A-Za-z0-9_.+-]+)\s*-->/g;
+const CUE_MARK_RE = /^\uE000(\d+)\uE001/;
+
+/**
+ * focusWords plus the beat's CUE anchors: `marks` = [{id, at}], `at` the
+ * index of the first word after the anchor (words.length: after the last).
+ * An anchor splits words like any comment did, so `words` is unchanged.
+ */
+function focusParse(md) {
+  const cueIds = [];
+  let src = String(md ?? '')
+    .replace(FOCUS_CUE_RE, (_, id) => ` \uE000${cueIds.push(id) - 1}\uE001 `)
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+  const masked = maskMath(src, { inline: true });
+  const math = masked.blocks;
+  src = masked.text
+    .replace(/\[\[[^\]\n]*\]\]/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
+    .replace(/^[ \t]*```[^\n]*$/gm, ' ')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gm, ' ')
+    .replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gm, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/\\([\\`*_{}[\]()#+\-.!$])/g, '$1');
+  const out = [];
+  const marks = [];
+  const st = { b: false, i: false, c: false };
+  const alnum = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  for (const tok of src.split(/\s+/)) {
+    if (!tok) continue;
+    const parts = [];
+    let buf = '';
+    const flush = () => { if (buf) { parts.push({ t: 'x', v: buf, b: st.b, i: st.i, c: st.c }); buf = ''; } };
+    for (let k = 0; k < tok.length; k++) {
+      const ch = tok[k];
+      if (ch === '\uE000') {
+        const cm = CUE_MARK_RE.exec(tok.slice(k));
+        if (cm) {
+          // a mark is its own token (a comment splits words, as before): it
+          // names the next word
+          marks.push({ id: cueIds[Number(cm[1])], at: out.length });
+          k += cm[0].length - 1;
+          continue;
+        }
+      }
+      const m = /^%%%MATH(\d+)%%%/.exec(tok.slice(k));
+      if (m) {
+        flush();
+        parts.push({ t: 'm', v: String(math[Number(m[1])]?.latex ?? '').trim() });
+        k += m[0].length - 1;
+        continue;
+      }
+      if (ch === '`') { flush(); st.c = !st.c; continue; }
+      if (st.c) { buf += ch; continue; }
+      if ((ch === '*' || ch === '_') && tok[k + 1] === ch) {
+        if (ch === '_' && alnum(tok[k - 1]) && alnum(tok[k + 2])) { buf += ch + ch; k++; continue; }
+        flush(); st.b = !st.b; k++; continue;
+      }
+      if (ch === '*' || ch === '_') {
+        if (ch === '_' && alnum(tok[k - 1]) && alnum(tok[k + 1])) { buf += ch; continue; }
+        if (ch === '*' && /\s|^$/.test(tok[k + 1] || '') && /\s|^$/.test(tok[k - 1] || '')) { buf += ch; continue; }
+        flush(); st.i = !st.i; continue;
+      }
+      buf += ch;
+    }
+    flush();
+    if (!parts.length) continue;
+    const plain = parts.map((p) => (p.t === 'm' ? mathPlain(p.v) : p.v)).join('');
+    if (!plain.trim() && !parts.some((p) => p.t === 'm')) continue;
+    out.push({ plain: plain || '=', parts });
+  }
+  for (const mk of marks) if (mk.at > out.length) mk.at = out.length;
+  return { words: out, marks };
+}
+
+/** A math expression's letters, digits and signs, for phrase lengths and breaks. */
+function mathPlain(tex) {
+  return String(tex ?? '').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}^_\\]/g, '').replace(/\s+/g, '').slice(0, 24) || 'x';
+}
+
+/**
+ * A Focus beat (Q-105): the beat's own markdown read on a timer at
+ * `wps` words a second (rate 1). Like timedSegment, plus `rich` (the
+ * caption words, focusWords) and `heading` (shown as a kicker, never read).
+ * A sentence end holds a little longer than a word, a comma a little.
+ */
+export function focusSegment(md, { block = null, step = null, heading = '', wps = FOCUS_WORDS_PER_SEC } = {}) {
+  const { words: rich, marks } = focusParse(md);
+  const per = 1000 / (wps > 0 ? wps : FOCUS_WORDS_PER_SEC);
+  const words = [];
+  let text = '';
+  let t = 0;
+  for (const w of rich) {
+    if (text) text += ' ';
+    const at = text.length;
+    text += w.plain;
+    const isMath = w.parts.some((p) => p.t === 'm');
+    let weight = isMath ? Math.min(3, Math.max(1, w.plain.length / 5)) : 1;
+    if (/[.!?]["')”]?$/.test(w.plain)) weight += 0.6;
+    else if (/[,;:]$/.test(w.plain)) weight += 0.25;
+    const d = Math.round(weight * per);
+    words.push([t, t + d, at]);
+    t += d;
+  }
+  const dur = Math.max(TIMED_MIN_MS, t);
+  // CUE anchors in the prose (phase 2): each fires at the start of the word
+  // after it, like a script's [[cue]] (char = that word's start); one after
+  // the last word fires at the beat's end. None: cues [], as before.
+  const cues = marks.map(({ id, at }) => (at < words.length
+    ? { id, char: words[at][2], t: words[at][0] }
+    : { id, char: text.length, t: dur }));
+  return { block, step, text, words, rich, cues, durationMs: dur, timed: true, focus: true, heading: String(heading || '').trim() };
 }
 
 /**

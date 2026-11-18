@@ -10,6 +10,7 @@ import './components/parent/ParentPractice.js';
 import './components/parent/ParentSettings.js';
 import { gradeLabel } from '../core/gradeLabel.js';
 import { AuthService } from '../core/AuthService.js';
+import { SyncManager } from '../core/SyncManager.js';
 
 /**
  * <parent-dashboard>: the parent area (route #/parent, reached from the
@@ -233,12 +234,17 @@ export class ParentDashboard extends LessonModeMixin(LitElement) {
     // Deep link from Home's feedback nudge: #/parent?open=outbox opens the
     // Settings tab with the outbox dialog. The param is dropped from the URL
     // once read, so Back or a reload does not reopen it.
-    const open = new URLSearchParams(window.location.hash.split('?')[1] || '').get('open');
-    if (open === 'outbox') {
+    // Q-104: #/parent?open=backup&pair=CODE comes from the sync QR (the
+    // phone's camera app opens it); the code is handed to the sync panel
+    // through SyncManager and dropped from the URL like open=.
+    const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+    const open = params.get('open');
+    if (params.get('pair')) SyncManager.setPendingCode(params.get('pair'));
+    if (open === 'outbox' || open === 'backup') {
       this._tab = 'settings';
       this._autoOpen = open;
-      history.replaceState(null, '', '#/parent');
     }
+    if (open || params.get('pair')) history.replaceState(null, '', '#/parent');
     await this._load();
   }
 

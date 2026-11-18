@@ -4,7 +4,7 @@
 // stale-while-revalidate and serves a cached copy immediately, catching up to
 // new JSON on the NEXT load. A returning student would otherwise run the old
 // engine against new content.
-const CACHE_NAME = 'coauthor-shell-v237';
+const CACHE_NAME = 'coauthor-shell-v266';
 // Bumped alongside CACHE_NAME here: catalog.json removal changed
 // HomeDashboard.js/TestDashboard.js's fetch behavior, but stale-while-
 // revalidate (see staleWhileRevalidate() below) serves whatever's already
@@ -103,6 +103,8 @@ const SHELL_ASSETS = [
   'src/looks/plain/look.css',
   'src/looks/plain/reactor.js',
   'src/looks/plain/brand.js',
+  'src/looks/comic/look.css',
+  'src/core/comic/comicPanels.js',
   'src/simulations/base/kit/looks/plain.js',
   'src/simulations/base/kit/TapLight.js',
   'vendor/fonts/plain-fonts.css',
@@ -199,7 +201,64 @@ const SHELL_ASSETS = [
   'src/ui/views/LessonSession.js',
   'src/ui/views/ModuleDashboard.js',
   'src/ui/views/CourseDashboard.js',
-  'src/ui/views/TestSession.js'
+  'src/ui/views/TestSession.js',
+  // Q-94 practice game (Lamp Trail; plain Daily review), lazy via AppShell.
+  'src/core/practice/index.js',
+  'src/core/practice/plan.js',
+  'src/core/practice/pool.js',
+  'src/core/practice/leitner.js',
+  'src/core/practice/eligibility.js',
+  'src/core/migrations/012-question-attempts.js',
+  'src/core/migrations/013-feedback.js',
+  'src/core/practice/run.js',
+  'src/core/practice/derive.js',
+  'src/core/practice/records.js',
+  'src/core/sync/mergeRules.js',
+  'src/core/sync/SyncFileService.js',
+  'src/config/syncRelays.js',
+  'src/core/sync/syncKeys.js',
+  'src/core/sync/tierScheduler.js',
+  'src/core/sync/syncDigest.js',
+  'src/core/sync/pairingState.js',
+  'src/core/sync/mergeQueue.js',
+  'src/core/sync/PeerSync.js',
+  'src/core/sync/courseAutoAdd.js',
+  'src/core/manifestRefresh.js',
+  'src/core/sync/subtleShim.js',
+  'src/core/sync/qrScan.js',
+  'src/ui/components/SyncDevicesPanel.js',
+  'src/core/chai/art.js',
+  'src/core/chai/chai.js',
+  'src/core/chai/jugnu.js',
+  'src/core/chai/badges.js',
+  'src/core/chai/quillStill.js',
+  'src/core/chai/chai.css.js',
+  'src/core/chai/jugnu.css.js',
+  'src/core/chai/ChaiCompanion.js',
+  'src/ui/views/practice/PracticeView.js',
+  'src/ui/views/practice/store.js',
+  'src/ui/views/practice/story.js',
+  'src/ui/views/practice/story.en.json',
+  'src/ui/views/practice/strings.en.json',
+  'src/ui/views/practice/ui.js',
+  'src/ui/views/practice/route.js',
+  'src/ui/views/practice/motion.js',
+  'src/ui/views/practice/styles/base.css.js',
+  'src/ui/views/practice/styles/screens.css.js',
+  'src/ui/views/practice/styles/fog.css.js',
+  'src/ui/views/practice/styles/tale.css.js',
+  'src/ui/views/practice/styles/host.css.js',
+  'src/ui/views/practice/screens/map.js',
+  'src/ui/views/practice/screens/run.js',
+  'src/ui/views/practice/screens/end.js',
+  'src/ui/views/practice/screens/fogend.js',
+  'src/ui/views/practice/screens/streak.js',
+  'src/ui/views/practice/screens/cabinet.js',
+  'src/ui/views/practice/screens/badge.js',
+  'src/ui/views/practice/screens/tale.js',
+  'src/ui/views/practice/screens/home.js',
+  'src/ui/views/practice/screens/review.js',
+  'src/ui/views/practice/screens/fogMarkup.js'
 ].map((p) => BASE + p);
 
 self.addEventListener('install', (event) => {
@@ -477,7 +536,13 @@ self.addEventListener('fetch', (event) => {
   // app's own path (GitHub Pages: coauthor-ed.github.io/coauthor/ is the app,
   // coauthor-ed.github.io/cbse-grade9-science/ is a course). Without this a
   // course's lessons were never cached and could not open offline.
-  if ((url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) && event.request.method === 'GET') {
+  // Same origin with the app at the root (BASE '/', e.g. a LAN or localhost
+  // server that also serves course folders): every app-owned path returned
+  // above, so a same-origin GET that reaches here is course content too
+  // (the startsWith(BASE) test alone is always true at the root, which left
+  // those courses network-only and never offline). Only _api/ stays live.
+  const sameOriginOther = url.origin === self.location.origin && !url.pathname.startsWith(BASE + '_api/') && event.request.mode !== 'navigate';
+  if ((url.origin !== self.location.origin || !url.pathname.startsWith(BASE) || (BASE === '/' && sameOriginOther)) && event.request.method === 'GET') {
     event.respondWith(staleWhileRevalidate(event.request, ASSET_CACHE));
     return;
   }

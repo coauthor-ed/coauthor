@@ -2,7 +2,7 @@ import { html, css, nothing } from 'lit';
 import { MwShapeBase } from '../lib/shapeBase.js';
 import { mwBaseStyles, mwTrailStyles } from '../lib/styles.js';
 import { ChainCtl } from '../lib/chainCtl.js';
-import { goalReached, milestoneHits } from '../lib/chain.js';
+import { goalReached, milestoneHits, givenLines } from '../lib/chain.js';
 import { mathSpan } from '../lib/field.js';
 import { templateToPrompts, splitAlternatives } from '../lib/latexUtil.js';
 import { rich, loc } from '../lib/rich.js';
@@ -50,6 +50,7 @@ export class MwStepChain extends MwShapeBase {
       start: this.part.start,
       startLabel: 'START',
       maxSteps: this.part.maxSteps || 12,
+      given: givenLines(this.part),
     });
   }
 
@@ -61,7 +62,12 @@ export class MwStepChain extends MwShapeBase {
     }
     if (this._fork.ghost && this._fork.ghost !== this._ghostShown) {
       this._ghostShown = this._fork.ghost;
-      this.reveal(this.shadowRoot?.querySelector('.ghost-branch'));
+      // After the fork's slide-in settles, so the scroll target has its
+      // final height; scroll-margin keeps it above the footer and Quill (E7).
+      setTimeout(() => {
+        this.reveal(this.shadowRoot?.querySelector('.ghost-branch'));
+        setTimeout(() => this.bridge?.keepClear?.(), 450);
+      }, 380);
     }
   }
 
@@ -165,7 +171,7 @@ export class MwStepChain extends MwShapeBase {
   }
 
   _celebrate(steps) {
-    const modelLen = (this.part.modelSolution || []).length;
+    const modelLen = Math.max(0, (this.part.modelSolution || []).length - (this.ctl?.given.length || 0));
     this._stars = MwShapeBase.starsFor({ hintsUsed: this._hintsUsed, steps, modelLen });
     this.bridge?.goal?.({ stars: this._stars, hintsUsed: this._hintsUsed, steps });
     this.updateComplete.then(() => {
@@ -314,6 +320,7 @@ export class MwStepChain extends MwShapeBase {
         <div class="board ${this._reached && !this.assess ? 'won' : ''}">
           <div class="trail">
             ${this.ctl.renderStart()}
+            ${this.ctl.renderGiven()}
             ${this.ctl.renderRows({ outLast: this._reached ? 'ok' : 'pending', cards })}
             ${this._goalRow()}
           </div>

@@ -67,6 +67,15 @@
  *   media element, never precached (sw.js keeps a same-origin file once
  *   played, and answers its range requests from that copy).
  *
+ * - Focus mode (Q-105, owner D39): the same pacer with no audio at all, for
+ *   ANY lesson. `focus: true` reads each beat's own markdown on a timer at
+ *   reading pace (focusSegment: FOCUS_WORDS_PER_SEC, FOCUS_RATES), holds at
+ *   the end of every beat (`waiting: 'beat'`, as presenter mode does) until
+ *   Next, and gives a card the learner works (a question, predict,
+ *   comprehension set, game: `pos.card`) no caption: the whole card shows
+ *   at once (`quiet`) and waits as usual. A lesson that has a sidecar may
+ *   pass it: its segments' words and cues are used (audio never played or
+ *   fetched), so scene focus cues keep working.
  * Business logic, so it lives with the engine (invariant 8): LessonSession
  * only renders the state this publishes and forwards the learner's presses.
  * Everything the browser provides arrives through `env`, so the unit tests
@@ -74,8 +83,13 @@
  */
 import {
   indexSegments, findSegment, wordIndexAt, timedSegment, dueCues, buildTimeline, timelineIndexOf, captionPhrases,
-  sidecarVoices, pickVoice, segmentForVoice, mapVoiceMs,
+  sidecarVoices, pickVoice, segmentForVoice, mapVoiceMs, focusSegment, FOCUS_RATES, FOCUS_WORDS_PER_SEC, derivedStep,
 } from '../../core/narration/narrationModel.js';
+
+/** A beat's step id: the authored STEP id, else its derived b<N> (Q-130), the
+ *  same name findSegment and a block's narrationCover keys use. A beat with
+ *  no sidecar segment (Focus without audio, an unscripted beat) keeps it. */
+export const beatStepId = (pos) => pos?.stepId || derivedStep(pos?.step);
 
 export const NARRATION_RATES = [0.85, 1, 1.15];
 /** The DOM event a scene dispatches when the learner did what an
@@ -114,6 +128,8 @@ const blockKey = (pos) => `${pos.blockIndex ?? ''}|${pos.nodeId ?? ''}|${pos.blo
 const isPredict = (pos) => /^poe-predict@/.test(String(pos?.blockType || ''));
 /** A segment that is only a heading: never spoken. */
 const isHeading = (seg) => !!seg && (seg.kind === 'heading' || seg.heading === true);
+/** Focus (Q-105): a card the learner works (question, predict, game). */
+const isCard = (pos) => !!pos && (!!pos.card || !!pos.needsAnswer);
 
 function browserEnv() {
   return {
@@ -141,18 +157,20 @@ export class NarrationPacer {
    *   bus: the EventBus, for question:graded / minigame:solved / poe:prediction-submitted /
    *   cue:found / cue:game-solved.
    */
-  constructor(engine, sidecar, { audioBase = (p) => p, env = null, bus = null, voice = null, muted = false, presenter = false } = {}) {
+  constructor(engine, sidecar, { audioBase = (p) => p, env = null, bus = null, voice = null, muted = false, presenter = false, focus = false, rate = 1 } = {}) {
     this.engine = engine;
-    this.sidecar = sidecar;
-    this.index = indexSegments(sidecar);
-    this.voices = sidecarVoices(sidecar);
-    this.voice = pickVoice(sidecar, voice);
+    this.focus = !!focus;          // Q-105: Focus mode, no audio (see the file comment)
+    this.sidecar = sidecar || { segments: [] };
+    this.index = indexSegments(this.sidecar);
+    this.voices = this.focus ? [] : sidecarVoices(this.sidecar);
+    this.voice = this.focus ? null : pickVoice(this.sidecar, voice);
+    this.rates = this.focus ? FOCUS_RATES : NARRATION_RATES;
     this.audioBase = audioBase;
     this.env = { ...browserEnv(), ...(env || {}) };
     this.bus = bus || this.env.bus;
     this.narrated = false;
     this.playing = false;
-    this.rate = 1;
+    this.rate = this.rates.includes(rate) ? rate : 1;
     this.muted = !!muted;         // Q-90: the clip plays silently; the timeline runs on
     this.presenter = !!presenter; // Q-90: hold at the end of every beat
     this.waiting = null;          // null | 'answer' | 'interact' | 'continue' | 'beat' (presenter hold)
@@ -237,6 +255,11 @@ export class NarrationPacer {
       rate: this.rate,
       muted: this.muted,
       presenter: this.presenter,
+      focus: this.focus,
+      rates: this.rates,
+      // Focus (Q-105): a card shown with no caption, and the beat's heading
+      quiet: !!seg?.quiet,
+      kicker: this.focus ? (seg?.heading || '') : '',
       segment: seg,
       timed: !!seg?.timed,
       ms,
@@ -339,7 +362,7 @@ export class NarrationPacer {
   }
 
   setRate(r) {
-    const next = NARRATION_RATES.includes(r) ? r : 1;
+    const next = this.rates.includes(r) ? r : 1;
     if (next === this.rate) return;
     const wasRunning = this.playing && !this.waiting;
     if (wasRunning) { this._offset = this._mediaMs(); this._stopRun(); }
@@ -507,7 +530,11 @@ export class NarrationPacer {
     if (!pos) return;
     if (pos.blockId) this._knownIds.set(pos.blockIndex, pos.blockId);
     const key = `${pos.blockIndex}:${pos.step}`;
-    if (key === this._key) { this._pos = pos; return; }
+    // Focus: a scene that turns out to be a game card once its class loads
+    // (an arcade cabinet) drops its caption on the same beat.
+    const becameCard = this.focus && key === this._key && isCard(pos) && this._seg && !this._seg.quiet;
+    if (key === this._key && !becameCard) { this._pos = pos; return; }
+    if (becameCard) { this._key = null; this._promptBlock = null; }
     // A question is one beat: revealing its staged stem (or an answer that
     // changes its step) must not reload the prompt or read a stem part again.
     if (this._promptBlock != null && this._promptBlock === blockKey(pos)) { this._key = key; this._pos = pos; return; }
@@ -539,12 +566,14 @@ export class NarrationPacer {
     this._lastSceneMs = 0;
     const seg = findSegment(this.index, { block: pos.blockId, stepId: pos.stepId, stepIndex: pos.step });
     this._baseSeg = seg || null;
-    this._seg = seg ? segmentForVoice(seg, this.voice) : timedSegment(pos.text || '', { block: pos.blockId, step: pos.stepId });
-    this._promptBlock = (pos.needsAnswer || seg?.step === 'prompt') ? blockKey(pos) : null;
+    if (this.focus) this._seg = this._focusSeg(pos, seg);
+    else this._seg = seg ? segmentForVoice(seg, this.voice) : timedSegment(pos.text || '', { block: pos.blockId, step: beatStepId(pos) });
+    this._promptBlock = (pos.needsAnswer || seg?.step === 'prompt' || (this.focus && isCard(pos))) ? blockKey(pos) : null;
     // Prompt hold (spec W1 D29n, Q-77): while a question, predict, exercise or
     // game prompt is spoken the card stays hidden (the caption carries the
     // phrase); it shows from the start of the prompt's last phrase.
-    this._holdBeat = !!seg && (pos.needsAnswer || seg.await === 'answer');
+    // Focus (Q-105) never holds a card back: it shows whole, uncaptioned.
+    this._holdBeat = !this.focus && !!seg && (pos.needsAnswer || seg.await === 'answer');
     const ph = this._holdBeat ? captionPhrases(this._seg) : [];
     const lastW = ph.length ? ph[ph.length - 1][0] : -1;
     this._holdUntil = lastW >= 0 ? (this._seg.words?.[lastW]?.[0] ?? 0) : 0;
@@ -556,6 +585,26 @@ export class NarrationPacer {
     // A question's stem may itself be staged; narrated, its whole card shows
     // at once. A predict shows its options when the prompt has been spoken.
     if (pos.needsAnswer && this.narrated && !isPredict(pos)) this.engine.revealAllSteps?.();
+    if (this.focus && isCard(pos) && this.narrated) this.engine.revealAllSteps?.();
+  }
+
+  /**
+   * Focus mode's segment for a beat (Q-105). A card is quiet (no caption, no
+   * timer: straight to its wait). A beat the sidecar narrates keeps that
+   * segment's words and cues, never its audio. Any other beat reads its own
+   * markdown at reading pace; a beat with no words (a picture, a heading
+   * alone) is quiet too and simply holds for Next.
+   */
+  _focusSeg(pos, seg) {
+    const base = { block: pos.blockId, step: beatStepId(pos), heading: pos.heading || '' };
+    if (isCard(pos)) return { ...base, text: '', words: [], cues: [], durationMs: 0, timed: true, focus: true, quiet: true };
+    if (seg && !isHeading(seg) && seg.step !== 'prompt') {
+      const { audio, voices, ...rest } = seg; // eslint-disable-line no-unused-vars
+      return { ...rest, heading: base.heading, focus: true };
+    }
+    const f = focusSegment(pos.md || pos.text || '', { ...base, wps: FOCUS_WORDS_PER_SEC });
+    if (!f.words.length) return { ...f, durationMs: 0, quiet: true };
+    return f;
   }
 
   // ── running a beat ─────────────────────────────────────────────────────
@@ -573,7 +622,7 @@ export class NarrationPacer {
     const seg = this._seg;
     if (!seg) return;
     this._stopRun();
-    if (this.needsWaitBeforeStart() || isHeading(seg)) { this._finish(); return; }
+    if (this.needsWaitBeforeStart() || isHeading(seg) || seg.quiet) { this._finish(); return; }
     const breath = this._breathUntil - this.env.now();
     if (breath > 0 && this._offset === 0) {
       // the new slide is up; the narrator takes a breath before speaking (Q-42)
@@ -692,8 +741,8 @@ export class NarrationPacer {
       // not done yet, or done so recently that the result still wants a look
       this.waiting = 'interact';
       if (this._interacted) this._startAck(this._ackUntil - this.env.now());
-    } else if (this.presenter && !isHeading(this._seg)) {
-      // Presenter (Q-90): hold on the beat's end state until Next or Play.
+    } else if ((this.presenter || this.focus) && !isHeading(this._seg)) {
+      // Presenter (Q-90), and Focus (Q-105): hold on the beat's end state until Next or Play.
       this.waiting = 'beat';
       this._seekScene(this._offset);
     } else {

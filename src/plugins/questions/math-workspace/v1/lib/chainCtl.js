@@ -10,11 +10,12 @@
  */
 import { html, nothing } from 'lit';
 import { createField, mathSpan } from './field.js';
-import { checkStep } from './chain.js';
+import { checkStep, matchMistake, mathOpts } from './chain.js';
+import { rich, loc } from './rich.js';
 import { explainStep, evalLine, sayLine } from './explain.js';
 import { M } from './mathApi.js';
-import { highlightLatex, naiveChangedTerms, unwrapPlaceholders, hasEmptyPlaceholder, norm, friendlyVar, guessVars } from './latexUtil.js';
-import { icCheck, icBang, icOneWay, icSearch, icTrash, icEye, icFork, icCard, icStar } from './icons.js';
+import { highlightLatex, naiveChangedTerms, unwrapPlaceholders, hasEmptyPlaceholder, norm, friendlyVar, guessVars, splitAlternatives, splitRelation } from './latexUtil.js';
+import { icCheck, icBang, icOneWay, icSearch, icTrash, icEye, icFork, icCard, icStar, icPen } from './icons.js';
 
 let uid = 0;
 
@@ -28,7 +29,8 @@ const STATUS_OF = (res) => {
 export class ChainCtl {
   /**
    * @param {object} shape  owning MwShapeBase element
-   * @param {object} o      { side, start, mirror, startLabel, maxSteps, placeholder }
+   * @param {object} o      { side, start, mirror, startLabel, maxSteps, placeholder, given }
+   *                          given: worked lines shown after START, locked (E6)
    */
   constructor(shape, o) {
     this.shape = shape;
@@ -41,6 +43,8 @@ export class ChainCtl {
     this.lines = [];
     this.done = false;
     this.startEl = mathSpan(this.start);
+    this.given = Array.isArray(o.given) ? o.given : [];
+    this.givenEls = this.given.map((g) => mathSpan(g));
     this.ensureDraft();
   }
 
@@ -101,7 +105,8 @@ export class ChainCtl {
   forkIndex() {
     // Forks and hints key off the last VALID line: a broken line does not
     // move the student on to the next step.
-    return this.validCount();
+    // Worked (given) lines count: moves[k] and hint steps count from START.
+    return this.given.length + this.validCount();
   }
 
   /** The line a move/hint should write into: the first unfinished line
@@ -160,7 +165,7 @@ export class ChainCtl {
 
   prevLatex(i) {
     for (let k = i - 1; k >= 0; k--) if (this.lines[k].latex.trim()) return this.lines[k].latex;
-    return this.start;
+    return this.given.length ? this.given[this.given.length - 1] : this.start;
   }
 
   /* ----------------------------------------------------------- events */
@@ -240,7 +245,7 @@ export class ChainCtl {
     const line = this.lines[i];
     if (!line || !line.latex.trim()) return;
     const prev = this.prevLatex(i);
-    const res = checkStep(prev, line.latex, this.item);
+    const res = checkStep(prev, line.latex, this.item, this.start);
     const was = line.status;
     if (res.kind === 'unparsable' && how === 'blur' && !silent) {
       // Half-typed line left on blur: a quiet note, no verdict, no event.
@@ -255,6 +260,16 @@ export class ChainCtl {
     line.res = res;
     line.status = STATUS_OF(res);
     line.explain = explainStep(prev, line.latex, res);
+    const okLine = res.ok && res.kind !== 'empty';
+    // An authored mistake (part.mistakes, E3b) speaks in place of the
+    // generic "At x = 2 ..." note; on a valid line it is a coach note.
+    const mk = matchMistake(this.shape.part, line.latex, this.item, { side: this.side === 'main' ? undefined : this.side });
+    if (mk) {
+      line.explain = { text: mk.mistake.why, mistake: mk.index, point: okLine ? null : (line.explain?.point || null), oneWay: okLine };
+    } else if (okLine && res.kind !== 'restrict' && this._extraAnswers(i, line.latex)) {
+      line.explain = { text: 'Now check each answer in the first line. An answer that does not work there is not an answer, so reject it.', point: null, oneWay: true };
+    }
+    const mkKey = mk ? `${mk.index}|${line.latex}` : null;
     line.moved = (line.status === 'ok' || line.status === 'warn') ? this._moved(prev, line.latex) : [];
     const key = highlightLatex(unwrapPlaceholders(line.latex), line.moved);
     if (key !== line.previewKey || !line.previewEl) {
@@ -278,6 +293,16 @@ export class ChainCtl {
         rect: this.shape.rectOf(this.shape.shadowRoot?.querySelector(`[data-line="${line.id}"] .line`)),
       });
     }
+    if (mk && line.mistakeKey !== mkKey) {
+      this.shape.bridge?.event?.('math:mistake', {
+        index: i,
+        side: this.side === 'main' ? undefined : this.side,
+        mistake: mk.index,
+        why: loc(mk.mistake.why),
+        rect: this.shape.rectOf(this.shape.shadowRoot?.querySelector(`[data-line="${line.id}"] .line`)),
+      });
+    }
+    line.mistakeKey = mkKey;
     if (ok && !line.xp) {
       line.xp = true;
       const node = () => this.shape.shadowRoot?.querySelector(`#node-${line.id}`);
@@ -285,6 +310,17 @@ export class ChainCtl {
     } else if (!ok && was !== 'bad') {
       this.shape.bridge?.brokeStep?.();
     }
+  }
+
+  /** A solved line ("x = 3 or x = -3") reached after a one-way step that
+   *  still holds an answer the start line does not have. */
+  _extraAnswers(i, latex) {
+    if (this.side !== 'main' || !this.lines.slice(0, i).some((l) => l.res?.kind === 'implies')) return false;
+    const L = unwrapPlaceholders(latex);
+    const solved = splitAlternatives(L).every((t) => { const r = splitRelation(t); return r && r.op === '=' && /^[a-zA-Z]$/.test(r.lhs.replace(/\s+/g, '')); });
+    if (!solved) return false;
+    const r = M.solutionSet(L, unwrapPlaceholders(this.start), mathOpts(this.item, [L, this.start]));
+    return !!r && r.ok === false && !r.error;
   }
 
   _moved(prev, next) {
@@ -358,7 +394,7 @@ export class ChainCtl {
 
   renderStart() {
     const first = this.lines.find((l) => l.latex.trim());
-    const out = first ? segCls(first.status, false) : '';
+    const out = this.given.length ? 'ok' : (first ? segCls(first.status, false) : '');
     return html`
       <div class="row start-row ${this.mirror ? 'mirror' : ''}">
         <div class="rail">
@@ -367,6 +403,30 @@ export class ChainCtl {
         </div>
         <div class="mw-card start-card">${this.startEl}</div>
       </div>`;
+  }
+
+  /** Worked lines (E6): locked, in the "worked" style, numbered from 1. */
+  renderGiven() {
+    if (!this.given.length) return nothing;
+    const first = this.lines.find((l) => l.latex.trim());
+    return this.givenEls.map((el, i) => {
+      const last = i === this.given.length - 1;
+      const out = last ? (first ? segCls(first.status, false) : '') : 'ok';
+      return html`
+        <div class="row given-row ${this.mirror ? 'mirror' : ''}" data-given="${i}" style="--i:${i}">
+          <div class="rail">
+            <span class="seg in ok"></span>
+            <span class="seg out ${out}"></span>
+            <span class="node given" title="Worked for you">${icPen}</span>
+          </div>
+          <div class="cell">
+            <div class="mw-card line given" aria-label="Worked line ${i + 1}">
+              ${i === 0 ? html`<div class="tag worked">${icPen}<span>Worked for you</span></div>` : nothing}
+              <div class="line-top"><div class="preview given-math">${el}</div></div>
+            </div>
+          </div>
+        </div>`;
+    });
   }
 
   renderRows({ outLast = '', cards = [] } = {}) {
@@ -382,7 +442,7 @@ export class ChainCtl {
     const outCls = next ? segCls(next.status, false) : outLast;
     const showPreview = !line.editing && line.previewEl && line.latex.trim() && (!this.shape.assess || this.shape.locked);
     const nodeCls = line.status === 'neutral' ? '' : (isDraft ? (this.live || this.shape.assess ? 'active' : '') : line.status);
-    const icon = line.status === 'ok' ? icCheck : line.status === 'bad' ? icBang : line.status === 'warn' ? icOneWay : html`${i + 1}`;
+    const icon = line.status === 'ok' ? icCheck : line.status === 'bad' ? icBang : line.status === 'warn' ? icOneWay : html`${this.given.length + i + 1}`;
     const latestValid = !isDraft && (line.status === 'ok' || line.status === 'warn') && this.lines.slice(i + 1).every((l) => !l.latex.trim());
     const canUndo = this.live && !isDraft && this.lines.slice(i + 1).every((l) => !l.latex.trim());
     const canCheck = this.live && line.latex.trim() && (isDraft || line.editing);
@@ -432,12 +492,13 @@ export class ChainCtl {
   _explain(line, i) {
     const ex = line.explain;
     if (ex.quiet) return html`<div class="bubble quiet" role="status">${ex.text}</div>`;
-    const cls = ex.oneWay ? 'warn' : 'bad';
+    const cls = ex.good ? 'ok' : ex.oneWay ? 'warn' : 'bad';
     const prev = this.prevLatex(i);
+    const text = ex.mistake !== undefined ? rich(ex.text, `mk${line.id}-${ex.mistake}`) : ex.text;
     return html`
-      <div class="bubble ${cls}" role="status">
-        ${ex.text}
-        ${ex.point || line.res?.kind === 'invalid' ? html`
+      <div class="bubble ${cls} ${ex.mistake !== undefined ? 'mistake' : ''}" role="status">
+        ${text}
+        ${!ex.good && (ex.point || line.res?.kind === 'invalid') ? html`
           <div class="row-actions">
             <button class="chip sm" aria-expanded="${line.cy.open ? 'true' : 'false'}"
               @click=${() => { line.cy.open = !line.cy.open; if (ex.point && !Object.keys(line.cy.vals).length) line.cy.vals = { ...ex.point }; this.shape.requestUpdate(); }}>

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "questions": {
     "mcq-single@2": {
+      "editor": true,
       "path": "questions/mcq-single/v2/index.js",
       "summaryKeys": ["stem"]
     },
@@ -10,10 +11,12 @@
       "summaryKeys": ["assertion.en", "assertion"]
     },
     "numeric-value@1": {
+      "editor": true,
       "path": "questions/numeric-value/v1/index.js",
       "summaryKeys": ["stem"]
     },
     "fuzzy-descriptive@1": {
+      "editor": true,
       "path": "questions/fuzzy-descriptive/v1/index.js",
       "summaryKeys": ["stem"]
     },
@@ -78,6 +81,7 @@
       "summaryKeys": ["passage.en", "passage"]
     },
     "fill-blank@2": {
+      "editor": true,
       "path": "questions/fill-blank/v2/index.js",
       "summaryKeys": ["template.en", "template"],
       "summaryReplace": {
@@ -92,6 +96,18 @@
     "math-workspace@1": {
       "path": "questions/math-workspace/v1/index.js",
       "summaryKeys": ["stem"]
+    },
+    "predict-grid@1": {
+      "path": "questions/predict-grid/v1/index.js",
+      "summaryKeys": ["stem"]
+    },
+    "evidence-board@1": {
+      "path": "questions/evidence-board/v1/index.js",
+      "summaryKeys": ["claim"]
+    },
+    "decision-problem@1": {
+      "path": "questions/decision-problem/v1/index.js",
+      "summaryKeys": ["title"]
     }
   }
 }

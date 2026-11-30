@@ -73,18 +73,64 @@
  *   the end of every beat (`waiting: 'beat'`, as presenter mode does) until
  *   Next, and gives a card the learner works (a question, predict,
  *   comprehension set, game: `pos.card`) no caption: the whole card shows
- *   at once (`quiet`) and waits as usual. A lesson that has a sidecar may
+ *   at once (`quiet`) and waits as usual. A show card (a full-width scene or
+ *   arcade cabinet, `pos.showCard`) whose beats carry cues (E-F1) steps beat
+ *   by beat instead: each beat is timed at reading pace with no caption
+ *   (`captionless`, published as quiet), so its cues fire, then holds. A lesson that has a sidecar may
  *   pass it: its segments' words and cues are used (audio never played or
  *   fetched), so scene focus cues keep working.
+ * - Focus pacing (pilot 2026-11-26, learner feedback): no word highlight in
+ *   silent Focus (narrationWord is never lit, the caption shows a phrase
+ *   whole). A beat is stepped PHRASE by phrase (`phrases`, `phrase` in the
+ *   state; the view says how it splits a beat through `phrasing(seg)`, or
+ *   `{ whole: true }` where it shows the whole beat, e.g. the comic look).
+ *   Two pacings, chosen by the lesson's autoplay toggle (setAuto):
+ *   - learner-paced (auto off, the default): a phrase shows at once; its
+ *     cue timeline still runs at reading pace in the background, then holds
+ *     (`waiting: 'phrase'`, or 'beat' after the last phrase). Next shows the
+ *     next phrase (firing this phrase's remaining cues first, so the picture
+ *     never stays stale), after the last phrase the next beat; Back goes to
+ *     the previous phrase, from the first phrase to the previous beat (which
+ *     opens on its last phrase).
+ *   - autoplay (auto on): phrases, then beats, then slides go on by
+ *     themselves at reading pace; a card the learner works or a show card
+ *     still holds (and a question still waits for its answer), and a beat
+ *     with no words (a picture) shows for AUTO_QUIET_MS. Off stops where it
+ *     is: the running phrase ends, then holds for Next.
+ * - Explore pause (owner-approved design 2026-11-28): with autoplay on, the
+ *   learner working a scene (a slider, a menu, a drag: the scene host's
+ *   throttled `sim:activity` on the bus, { held }) stops the phrase's clock
+ *   and its cues where they are (`exploring` in the state), so autoplay
+ *   never moves on, and no cue moves a slider, under the learner's finger.
+ *   It resumes EXPLORE_IDLE_MS after the last activity (never while a
+ *   pointer is held; each activity starts the wait again; the last
+ *   EXPLORE_COUNTDOWN_MS publish `exploreCountdown` for the view's ring),
+ *   or at once on resumeExplore() (the view's resume tap) or play(). The
+ *   paused time counts as reading time: the cues it passed fire on resume
+ *   (owner option (a): the picture matches the text, even over the
+ *   learner's last change), and the phrase still shows at least
+ *   EXPLORE_MIN_REMAIN_MS. Next, Back, the scrubber or a new beat end it
+ *   as they would a running phrase; autoplay off ends it and holds (Next
+ *   goes on); a hidden tab stops its countdown (it starts afresh when the
+ *   tab shows); pause() (the Flag sheet) turns it into a plain pause.
+ *   `playing` stays true meanwhile, so the view keeps its reading layout.
+ * - Settle wait (2026-11-28): with autoplay on, a phrase whose time is up
+ *   while the slide's scene is still moving (the host's `sim:busy`, from a
+ *   kit scene's busy()) holds until it stops, then dwells SETTLE_LOOK_MS /
+ *   rate so the result is seen (also when it stopped just before the phrase
+ *   ended); SETTLE_MAX_MS caps the whole wait. `settling` in the state.
+ *   Next, Back, a new beat, pause, explore and autoplay off end it as they
+ *   would a running phrase. Learner-paced, audio and presenter: unchanged.
  * Business logic, so it lives with the engine (invariant 8): LessonSession
  * only renders the state this publishes and forwards the learner's presses.
  * Everything the browser provides arrives through `env`, so the unit tests
  * drive it with a fake clock and a fake audio element.
  */
 import {
-  indexSegments, findSegment, wordIndexAt, timedSegment, dueCues, buildTimeline, timelineIndexOf, captionPhrases,
+  indexSegments, findSegment, wordIndexAt, timedSegment, dueCues, buildTimeline, timelineIndexOf, captionPhrases, focusSentences,
   sidecarVoices, pickVoice, segmentForVoice, mapVoiceMs, focusSegment, FOCUS_RATES, FOCUS_WORDS_PER_SEC, derivedStep,
 } from '../../core/narration/narrationModel.js';
+import { SIM_ACTIVITY, SIM_BUSY } from '../../core/components/simActivity.js';
 
 /** A beat's step id: the authored STEP id, else its derived b<N> (Q-130), the
  *  same name findSegment and a block's narrationCover keys use. A beat with
@@ -111,6 +157,25 @@ export const SLIDE_BREATH_MS = 700;
 /** Presenter Previous (Q-90): further into the beat than this restarts it;
  *  nearer its start goes to the previous beat (as a media player does). */
 export const PREV_RESTART_MS = 1500;
+/** Focus autoplay: a beat with no words (a picture alone) shows this long (at rate 1). */
+export const AUTO_QUIET_MS = 2500;
+/** Explore pause (Focus autoplay): resume this long after the learner's last activity in a scene. */
+export const EXPLORE_IDLE_MS = 6000;
+/** ...and the phrase then shows at least this much longer (real ms). */
+export const EXPLORE_MIN_REMAIN_MS = 2000;
+/** ...the last this-many ms of the wait are published as a countdown (the view's ring). */
+export const EXPLORE_COUNTDOWN_MS = 2000;
+/** ...a pointer held this long with no activity at all counts as let go (a lost release). */
+export const EXPLORE_HELD_MAX_MS = 30000;
+/** The scene host's activity event (sent by core/components/simActivity.js watchSimActivity). */
+export { SIM_ACTIVITY, SIM_BUSY };
+/** Settle wait (Focus autoplay): a phrase whose time is up while the slide's
+ *  scene is still busy holds until it stops, then the result shows this long
+ *  (at rate 1; a slower pace looks longer). Also when it stopped only just now. */
+export const SETTLE_LOOK_MS = 1200;
+/** ...and the whole wait never runs longer than this past the phrase's own end
+ *  (an always-busy scene never stalls autoplay). */
+export const SETTLE_MAX_MS = 8000;
 
 /** Cue ids that show a held question/predict card at their word (Q-90). */
 export const PROMPT_SHOW_CUE = /^(?:show|focus)\.(?:[\w-]+\+)*(?:options|card)(?:\+[\w-]+)*$/;
@@ -130,6 +195,8 @@ const isPredict = (pos) => /^poe-predict@/.test(String(pos?.blockType || ''));
 const isHeading = (seg) => !!seg && (seg.kind === 'heading' || seg.heading === true);
 /** Focus (Q-105): a card the learner works (question, predict, game). */
 const isCard = (pos) => !!pos && (!!pos.card || !!pos.needsAnswer);
+/** Focus (E-F1): a card only shown (a full-width scene, an arcade cabinet), not worked. */
+const isShowCard = (pos) => !!pos?.showCard && !pos.needsAnswer;
 
 function browserEnv() {
   return {
@@ -157,9 +224,25 @@ export class NarrationPacer {
    *   bus: the EventBus, for question:graded / minigame:solved / poe:prediction-submitted /
    *   cue:found / cue:game-solved.
    */
-  constructor(engine, sidecar, { audioBase = (p) => p, env = null, bus = null, voice = null, muted = false, presenter = false, focus = false, rate = 1 } = {}) {
+  constructor(engine, sidecar, { audioBase = (p) => p, env = null, bus = null, voice = null, muted = false, presenter = false, focus = false, rate = 1, auto = false, phrasing = null } = {}) {
     this.engine = engine;
     this.focus = !!focus;          // Q-105: Focus mode, no audio (see the file comment)
+    this.auto = this.focus && !!auto; // Focus pacing: false = learner-paced, true = autoplay
+    /** (seg) => focusSentences options ({ shortBeat, longSentence, tail }), or { whole: true }: how a Focus beat is stepped. */
+    this.phrasing = typeof phrasing === 'function' ? phrasing : null;
+    this._phrases = null;          // Focus: this beat's phrases as word ranges, or null (one unit)
+    this._phrase = 0;              // Focus: the phrase on screen
+    this._quietDone = false;       // Focus autoplay: a wordless beat has had its dwell
+    this._startAtLast = false;     // Focus Back into the previous beat: open on its last phrase
+    this._hidPaused = false;       // Focus: paused by a hidden tab, resumes when it shows again
+    this._explore = null;          // Focus autoplay explore pause: { held, since, offset, deadline, countdown }
+    this._exploreTimer = null;     // resume (or, while held, the lost-release failsafe)
+    this._exploreCdTimer = null;   // the countdown's start
+    this._minLeftMs = 0;           // after an explore pause: the resumed phrase runs at least this long
+    this._settle = null;           // Focus autoplay settle wait: { go, until, phase: 'busy' | 'look' } (its timer is this._timer)
+    this._busyBlocks = new Set();  // blocks whose scene last said busy (sim:busy; '' = no block id)
+    this._busyEndAt = new Map();   // block -> env.now() its scene last stopped
+    this._runEnd = null;           // beat ms the running timed read ends at (its phrase's end)
     this.sidecar = sidecar || { segments: [] };
     this.index = indexSegments(this.sidecar);
     this.voices = this.focus ? [] : sidecarVoices(this.sidecar);
@@ -173,7 +256,7 @@ export class NarrationPacer {
     this.rate = this.rates.includes(rate) ? rate : 1;
     this.muted = !!muted;         // Q-90: the clip plays silently; the timeline runs on
     this.presenter = !!presenter; // Q-90: hold at the end of every beat
-    this.waiting = null;          // null | 'answer' | 'interact' | 'continue' | 'beat' (presenter hold)
+    this.waiting = null;          // null | 'answer' | 'interact' | 'continue' | 'beat' (presenter hold) | 'phrase' (Focus, a held phrase)
     this.blocked = false;         // the browser refused to start audio
     this.ended = false;           // the lesson finished under narration
     this._key = null;             // `${blockIndex}:${step}` of the loaded beat
@@ -204,7 +287,20 @@ export class NarrationPacer {
     this._audioSrc = '';
 
     const doc = this.env.doc;
-    this._onVisibility = () => { if (doc?.hidden && this.playing) this.pause(); };
+    this._onVisibility = () => {
+      if (doc?.hidden) {
+        // Exploring: the countdown stops (a lost release is forgotten); it starts afresh on return.
+        if (this._explore) { this._clearExploreTimers(); this._explore.held = false; this._explore.countdown = false; this._hidPaused = true; return; }
+        if (this.playing) { this.pause(); this._hidPaused = true; }
+        return;
+      }
+      // Focus has no pause button: a tab shown again goes on by itself.
+      if (this._hidPaused) {
+        this._hidPaused = false;
+        if (this._explore) { this._armExplore(true); return; }
+        if (this.focus && this.narrated && !this.playing && !this.ended) this.play();
+      }
+    };
     doc?.addEventListener?.('visibilitychange', this._onVisibility);
 
     this._onGraded = (p = {}) => {
@@ -216,7 +312,14 @@ export class NarrationPacer {
     // mini-game@1 announces a win as minigame:solved, never question:graded:
     // it answers the beat's 'answer' wait like a right answer.
     this._onGameSolved = () => this._onAnswer(true);
+    // An ask beat (Q-135a) has no right answer: a tap answers its wait.
+    this._onAsk = () => this._onAnswer(true);
+    this._onSimActivity = (p) => this._simActivity(p);
+    this._onSimBusy = (p) => this._simBusy(p);
     if (this.bus) {
+      this.bus.on(SIM_ACTIVITY, this._onSimActivity);
+      this.bus.on(SIM_BUSY, this._onSimBusy);
+      this.bus.on('ask:answered', this._onAsk);
       this.bus.on('question:graded', this._onGraded);
       this.bus.on('minigame:solved', this._onGameSolved);
       this.bus.on('poe:prediction-submitted', this._onPredict);
@@ -256,9 +359,21 @@ export class NarrationPacer {
       muted: this.muted,
       presenter: this.presenter,
       focus: this.focus,
+      auto: this.auto,
+      // Focus: the beat's phrases (word ranges; null = the beat is one unit) and the one on screen
+      phrases: this.focus ? this._phrases : null,
+      phrase: this.focus ? this._phrase : -1,
+      // Explore pause (Focus autoplay): held = a pointer is down in the scene;
+      // leftMs = until it resumes (null while held); countdown = its last EXPLORE_COUNTDOWN_MS.
+      exploring: !!this._explore,
+      exploreHeld: !!this._explore?.held,
+      exploreLeftMs: this._explore && this._explore.deadline != null ? Math.max(0, this._explore.deadline - this.env.now()) : null,
+      exploreCountdown: !!this._explore?.countdown,
+      settling: !!this._settle,
       rates: this.rates,
       // Focus (Q-105): a card shown with no caption, and the beat's heading
-      quiet: !!seg?.quiet,
+      // (a show card's captionless beat counts: its cues run, no caption shows)
+      quiet: !!(seg?.quiet || seg?.captionless),
       kicker: this.focus ? (seg?.heading || '') : '',
       segment: seg,
       timed: !!seg?.timed,
@@ -279,11 +394,21 @@ export class NarrationPacer {
     this._applyPromptHold(s);
     // The spoken word, for a block that lights it in its own prose (a text slide).
     const hlSeg = this.narrated ? s.segment : null;
-    const hlWi = hlSeg ? s.wordIndex : -1;
+    // A captionless beat (a show card) still hands over its cues, never a lit
+    // word; silent Focus never lights a word either (pilot 2026-11-26).
+    const hlWi = hlSeg && !hlSeg.captionless && !this.focus ? s.wordIndex : -1;
     if (hlSeg !== this._hlSeg || hlWi !== this._hlWi) {
       this._hlSeg = hlSeg;
       this._hlWi = hlWi;
       try { this.engine.narrationWord?.(hlSeg, hlWi); } catch (e) { console.error('narration word', e); }
+    }
+    // Silent Focus: the step shown, for a block that shows its own words step by step (the comic Lens).
+    const fSeg = this.focus && this.narrated ? s.segment : null;
+    const fk = fSeg ? Math.max(0, this._phrase) : -1;
+    if (fSeg !== this._fSeg || fk !== this._fk) {
+      this._fSeg = fSeg;
+      this._fk = fk;
+      try { this.engine.narrationPhrase?.(fSeg, fk); } catch (e) { console.error('narration phrase', e); }
     }
     for (const fn of this._listeners) {
       try { fn(s); } catch (e) { console.error('narration listener', e); }
@@ -325,6 +450,7 @@ export class NarrationPacer {
       this.play();
     } else {
       this.pause();
+      this._clearExplore();
       this.narrated = false;
       this.waiting = null;
       this._clearAfter();
@@ -339,6 +465,7 @@ export class NarrationPacer {
   play() {
     if (!this.narrated) { this.setNarrated(true); return; }
     if (this.ended) return;
+    if (this._explore) { this._resumeExplore(); return; }
     this.playing = true;
     this.blocked = false;
     if (!this._seg) this._sync(this.engine.narrationPosition?.());
@@ -349,6 +476,7 @@ export class NarrationPacer {
   pause() {
     if (!this.playing) return;
     this._offset = this._mediaMs();
+    this._clearExplore(); // the Flag sheet, the blank key: a plain pause from here
     this._breathUntil = 0; // resuming speaks at once
     this.playing = false;
     this._stopRun();
@@ -357,14 +485,16 @@ export class NarrationPacer {
   }
 
   toggle() {
+    if (this.waiting === 'phrase') { this._nextPhrase(); return; }
     if (this.waiting === 'interact' || this.waiting === 'continue' || this.waiting === 'beat') { this.continueFromWait(); return; }
+    if (this._explore) { this._resumeExplore(); return; }
     if (this.playing) this.pause(); else this.play();
   }
 
   setRate(r) {
     const next = this.rates.includes(r) ? r : 1;
     if (next === this.rate) return;
-    const wasRunning = this.playing && !this.waiting;
+    const wasRunning = this.playing && !this.waiting && !this._explore;
     if (wasRunning) { this._offset = this._mediaMs(); this._stopRun(); }
     this.rate = next;
     if (this._audio) this._audio.playbackRate = next;
@@ -392,6 +522,48 @@ export class NarrationPacer {
   }
 
   /**
+   * Focus pacing (pilot 2026-11-26): autoplay on goes on from where the
+   * learner is (a held phrase or beat moves on at once, unless it is a card);
+   * off stops where it is (the running phrase ends, then holds for Next).
+   */
+  setAuto(on) {
+    on = !!on;
+    if (!this.focus || on === this.auto) return;
+    this.auto = on;
+    // Off while exploring: held where it is, as autoplay off holds (Next goes on).
+    if (!on && this._explore) {
+      this._clearExplore();
+      this.waiting = this._lastPhrase() ? 'beat' : 'phrase';
+    }
+    // Off while waiting for the scene to settle: holds there, as learner-paced Focus does.
+    if (!on && this._settle) {
+      const kind = this._settle.kind;
+      this._stopRun();
+      if (kind === 'finish' && isHeading(this._seg)) { this._advance(); return; }
+      this.waiting = kind === 'phrase' ? 'phrase' : 'beat';
+      if (kind !== 'phrase') this._seekScene(this._offset);
+    }
+    if (on && this.narrated && !this.ended) {
+      if (this.waiting === 'phrase') { this._nextPhrase(); return; }
+      if (this.waiting === 'beat' && !isCard(this._pos) && !isHeading(this._seg)) { this.continueFromWait(); return; }
+      if (!this.playing) { this.play(); return; }
+    }
+    this._emit();
+  }
+
+  /** Focus: the view's phrasing changed (Full text, a rotated phone): split
+   *  the beat again, keeping the first word on screen in view. */
+  rephrase() {
+    if (!this.focus || !this._seg) return;
+    const old = this._phrases;
+    const first = old ? old[Math.min(this._phrase, old.length - 1)]?.[0] ?? 0 : 0;
+    this._phrases = this._computePhrases(this._seg);
+    const ph = this._phrases;
+    this._phrase = ph ? Math.max(0, ph.findIndex(([a, b]) => first >= a && first <= b)) : 0;
+    this._emit();
+  }
+
+  /**
    * Presenter Next (Q-90). Returns what the caller still has to do:
    * - 'navigate': the beat is finished (remaining cues fired, scene at the
    *   beat's end); move the cursor on (LessonSession's own Next, so a page
@@ -405,6 +577,8 @@ export class NarrationPacer {
   presenterNext() {
     if (!this.narrated || this.ended) return 'navigate';
     if (this.waiting === 'answer') return 'none';
+    // Focus: a held phrase shows the next one.
+    if (this.waiting === 'phrase') { this._nextPhrase(); return 'handled'; }
     if (this.waiting) { this.continueFromWait(); return 'handled'; }
     if (this._breathing) {
       this._stopRun();
@@ -417,6 +591,8 @@ export class NarrationPacer {
     if (!seg) { this.playing = true; return 'navigate'; }
     const needAnswer = (seg.await === 'answer' || this._pos?.needsAnswer) && !this._answered
       && this.engine.hasUnansweredQuestion?.() !== false;
+    // Focus: mid-beat, Next shows the next phrase (this one's cues fire first).
+    if (this.focus && !needAnswer && this._nextPhrase()) return 'handled';
     this.playing = true;
     if (needAnswer) { this._finish(); return 'handled'; }
     this._completeBeat();
@@ -432,6 +608,11 @@ export class NarrationPacer {
   presenterPrev({ canBack = true } = {}) {
     if (!this.narrated || this.ended) return 'navigate';
     if (this.waiting === 'answer' || this.waiting === 'continue') { this.playing = true; return 'navigate'; }
+    // Focus: back a phrase; from the first phrase, the previous beat (on its last phrase).
+    if (this.focus) {
+      if (this._prevPhrase()) return 'handled';
+      if (canBack) { this._startAtLast = true; this.playing = true; return 'navigate'; }
+    }
     if (this._mediaMs() > PREV_RESTART_MS || !canBack) {
       this._clearAck();
       this._clearAfter();
@@ -451,6 +632,7 @@ export class NarrationPacer {
    *  beat's end time, the clip stops. No wait, no advance. */
   _completeBeat() {
     const seg = this._seg;
+    this._clearExplore();
     this._stopRun();
     this._breathUntil = 0;
     this._offset = seg?.durationMs || this._offset;
@@ -472,6 +654,7 @@ export class NarrationPacer {
   /** Back to the start of the current beat. */
   restartBeat() {
     this._offset = 0;
+    this._phrase = 0;
     this._fired = new Set();
     this._sceneFloor = 0;
     if (this.playing && !this.waiting) { this._stopRun(); this._run(); } else this._emit();
@@ -517,9 +700,11 @@ export class NarrationPacer {
   /** The lesson finished (engine onComplete): narration stops there. */
   onComplete() {
     this._breathFrom = null;
+    this._startAtLast = false;
     this.ended = true;
     this.playing = false;
     this.waiting = null;
+    this._clearExplore();
     this._stopRun();
     this._clearAfter();
     this._clearAck();
@@ -532,7 +717,7 @@ export class NarrationPacer {
     const key = `${pos.blockIndex}:${pos.step}`;
     // Focus: a scene that turns out to be a game card once its class loads
     // (an arcade cabinet) drops its caption on the same beat.
-    const becameCard = this.focus && key === this._key && isCard(pos) && this._seg && !this._seg.quiet;
+    const becameCard = this.focus && key === this._key && isCard(pos) && this._seg && !this._seg.quiet && !this._seg.captionless;
     if (key === this._key && !becameCard) { this._pos = pos; return; }
     if (becameCard) { this._key = null; this._promptBlock = null; }
     // A question is one beat: revealing its staged stem (or an answer that
@@ -550,6 +735,9 @@ export class NarrationPacer {
   }
 
   _load(pos) {
+    // A new beat (Next, Back, the scrubber) while exploring: it runs as it would have.
+    if (this._explore) { this._clearExplore(); this.playing = true; }
+    this._minLeftMs = 0;
     this._stopRun();
     this._clearAfter();
     this.waiting = null;
@@ -568,7 +756,21 @@ export class NarrationPacer {
     this._baseSeg = seg || null;
     if (this.focus) this._seg = this._focusSeg(pos, seg);
     else this._seg = seg ? segmentForVoice(seg, this.voice) : timedSegment(pos.text || '', { block: pos.blockId, step: beatStepId(pos) });
-    this._promptBlock = (pos.needsAnswer || seg?.step === 'prompt' || (this.focus && isCard(pos))) ? blockKey(pos) : null;
+    // Focus pacing: the beat's phrases; Back from the next beat opens on the last one.
+    this._phrases = this._computePhrases(this._seg);
+    this._phrase = 0;
+    this._quietDone = false;
+    if (this._startAtLast && this._phrases) {
+      this._phrase = this._phrases.length - 1;
+      this._offset = this._phraseStart(this._phrase);
+    }
+    this._startAtLast = false;
+    // Focus: a show card whose prose or script carries cues steps beat by
+    // beat like a text slide (each beat's cues on time); any other card is one beat.
+    const showCues = this.focus && isShowCard(pos) && this._showCardCues(pos);
+    // An ask beat (a tap question inside a slide, pos.ask) is one beat of the
+    // slide, never the whole block: the slide's later beats load as usual (P-094).
+    this._promptBlock = !pos.ask && (pos.needsAnswer || seg?.step === 'prompt' || (this.focus && isCard(pos) && !showCues)) ? blockKey(pos) : null;
     // Prompt hold (spec W1 D29n, Q-77): while a question, predict, exercise or
     // game prompt is spoken the card stays hidden (the caption carries the
     // phrase); it shows from the start of the prompt's last phrase.
@@ -585,19 +787,32 @@ export class NarrationPacer {
     // A question's stem may itself be staged; narrated, its whole card shows
     // at once. A predict shows its options when the prompt has been spoken.
     if (pos.needsAnswer && this.narrated && !isPredict(pos)) this.engine.revealAllSteps?.();
-    if (this.focus && isCard(pos) && this.narrated) this.engine.revealAllSteps?.();
+    if (this.focus && isCard(pos) && !showCues && this.narrated) this.engine.revealAllSteps?.();
+  }
+
+  /** A show card that has cues anywhere: in its prose (pos.showCues, every
+   *  beat's CUE anchors) or in the sidecar's segments for its block. */
+  _showCardCues(pos) {
+    if (pos.showCues === true) return true;
+    return (this.index.byBlock.get(pos.blockId) || []).some((s) => s && s.step !== 'prompt' && s.cues?.length);
   }
 
   /**
    * Focus mode's segment for a beat (Q-105). A card is quiet (no caption, no
-   * timer: straight to its wait). A beat the sidecar narrates keeps that
+   * timer: straight to its wait), except a show card's beat with cues (E-F1):
+   * timed at reading pace so its cues fire on time, `captionless` (the card
+   * keeps its own prose in sight), holding at its end. A beat the sidecar narrates keeps that
    * segment's words and cues, never its audio. Any other beat reads its own
    * markdown at reading pace; a beat with no words (a picture, a heading
    * alone) is quiet too and simply holds for Next.
    */
   _focusSeg(pos, seg) {
     const base = { block: pos.blockId, step: beatStepId(pos), heading: pos.heading || '' };
-    if (isCard(pos)) return { ...base, text: '', words: [], cues: [], durationMs: 0, timed: true, focus: true, quiet: true };
+    if (isCard(pos)) {
+      const show = isShowCard(pos) ? this._showSeg(pos, seg, base) : null;
+      if (show) return show;
+      return { ...base, text: '', words: [], cues: [], durationMs: 0, timed: true, focus: true, quiet: true };
+    }
     if (seg && !isHeading(seg) && seg.step !== 'prompt') {
       const { audio, voices, ...rest } = seg; // eslint-disable-line no-unused-vars
       return { ...rest, heading: base.heading, focus: true };
@@ -607,13 +822,113 @@ export class NarrationPacer {
     return f;
   }
 
+  /** A show card's beat (E-F1): the sidecar segment, else the beat's own
+   *  markdown, timed with its cues and no caption; null when it has no cues.
+   *  No await: it holds for Next as the quiet card did. */
+  _showSeg(pos, seg, base) {
+    if (seg && !isHeading(seg) && seg.step !== 'prompt') {
+      if (!seg.cues?.length) return null;
+      const { audio, voices, await: _a, closed, free, hint, ...rest } = seg; // eslint-disable-line no-unused-vars
+      return { ...rest, heading: base.heading, timed: true, focus: true, captionless: true };
+    }
+    const f = focusSegment(pos.md || pos.text || '', { ...base, wps: FOCUS_WORDS_PER_SEC });
+    return f.cues.length ? { ...f, captionless: true } : null;
+  }
+
+  // ── Focus phrases (pilot 2026-11-26) ───────────────────────────────────
+
+  /** A Focus beat's phrases as word ranges, as the view shows them; null
+   *  for a beat that is one unit (no words, quiet or captionless). */
+  _computePhrases(seg) {
+    const n = seg?.words?.length || 0;
+    if (!this.focus || !n || seg.quiet || seg.captionless) return null;
+    let opts;
+    try { opts = this.phrasing?.(seg); } catch (e) { console.error('focus phrasing', e); }
+    if (opts?.whole) return [[0, n - 1]];
+    // The view's own steps (the comic Lens shows a beat paragraph by paragraph).
+    if (Array.isArray(opts?.ranges) && opts.ranges.length && opts.ranges[opts.ranges.length - 1][1] === n - 1) return opts.ranges.map((r) => [r[0], r[1]]);
+    // Silent Focus steps by sentence (a learner taps), not by karaoke phrase.
+    const ph = focusSentences(seg, opts || undefined);
+    return ph.length ? ph : [[0, n - 1]];
+  }
+
+  /** Beat time (ms) where phrase k starts (the beat's start for the first). */
+  _phraseStart(k) {
+    const ph = this._phrases;
+    if (!ph || k <= 0) return 0;
+    return this._seg?.words?.[ph[k][0]]?.[0] ?? 0;
+  }
+
+  /** Beat time (ms) where phrase k ends: the next phrase's start, or the beat's end. */
+  _phraseEnd(k) {
+    const ph = this._phrases;
+    const d = this._seg?.durationMs || 0;
+    if (!ph || k >= ph.length - 1) return d;
+    return this._seg?.words?.[ph[k + 1][0]]?.[0] ?? d;
+  }
+
+  _lastPhrase() {
+    return !this._phrases || this._phrase >= this._phrases.length - 1;
+  }
+
+  /** Fires every cue of this beat timed before ms that has not fired yet. */
+  _fireCuesBefore(ms) {
+    for (const id of dueCues(this._seg?.cues, ms - 0.5, this._fired)) {
+      this._fired.add(id);
+      this.engine.fireSceneCue?.(id);
+    }
+  }
+
+  /** The running phrase's time is up: autoplay shows the next, else hold for Next. */
+  _phraseDone() {
+    const end = this._phraseEnd(this._phrase);
+    this._stopRun();
+    this._offset = end;
+    this._fireCuesBefore(end);
+    this._seekScene(Math.max(0, end - 1));
+    if (this.auto && this.playing) { this._settleThen('phrase', () => this._nextPhrase()); return; }
+    this.waiting = 'phrase';
+    this._emit();
+  }
+
+  /** Shows the next phrase of this beat (false on the last): the current
+   *  phrase's remaining cues fire at once, the next one's timeline starts. */
+  _nextPhrase() {
+    if (!this.focus || this._lastPhrase()) return false;
+    this._stopRun();
+    this._fireCuesBefore(this._phraseEnd(this._phrase));
+    this._phrase++;
+    this._offset = this._phraseStart(this._phrase);
+    this.waiting = null;
+    this._breathUntil = 0;
+    this.playing = true;
+    this._run();
+    return true;
+  }
+
+  /** Back to the previous phrase of this beat (false on the first); its cues may play again. */
+  _prevPhrase() {
+    if (!this.focus || !this._phrases || this._phrase <= 0) return false;
+    this._stopRun();
+    this._clearAfter();
+    this._phrase--;
+    this._offset = this._phraseStart(this._phrase);
+    for (const c of this._seg?.cues || []) if (c && Number.isFinite(c.t) && c.t >= this._offset) this._fired.delete(c.id);
+    this._sceneFloor = 0;
+    this.waiting = null;
+    this._breathUntil = 0;
+    this.playing = true;
+    this._run();
+    return true;
+  }
+
   // ── running a beat ─────────────────────────────────────────────────────
 
   _mediaMs() {
     if (!this._seg) return 0;
-    if (!this.playing || this.waiting || this._breathing) return this._offset;
+    if (!this.playing || this.waiting || this._breathing || this._explore || this._settle) return this._offset;
     if (this._seg.timed || !this._audio) {
-      return Math.min(this._seg.durationMs || 0, this._offset + (this.env.now() - this._startedAt) * this.rate);
+      return Math.min(this._runEnd ?? (this._seg.durationMs || 0), this._offset + (this.env.now() - this._startedAt) * this.rate);
     }
     return (this._audio.currentTime || 0) * 1000;
   }
@@ -621,7 +936,14 @@ export class NarrationPacer {
   _run() {
     const seg = this._seg;
     if (!seg) return;
+    this._clearExplore();
     this._stopRun();
+    // Focus autoplay: a beat with no words (a picture) shows a while, then goes on.
+    if (this.focus && this.auto && seg.quiet && !this._quietDone && !isCard(this._pos) && !isHeading(seg)) {
+      this._timer = this.env.setTimeout(() => { this._timer = null; this._quietDone = true; this._finish(); }, AUTO_QUIET_MS / this.rate);
+      this._emit();
+      return;
+    }
     if (this.needsWaitBeforeStart() || isHeading(seg) || seg.quiet) { this._finish(); return; }
     const breath = this._breathUntil - this.env.now();
     if (breath > 0 && this._offset === 0) {
@@ -637,6 +959,8 @@ export class NarrationPacer {
       return;
     }
     this._breathUntil = 0;
+    // Focus: a phrase opened mid-beat (Back into a beat's last phrase) catches up on earlier cues.
+    if (this.focus && this._offset > 0) this._fireCuesBefore(this._offset);
     this._seekScene(this._offset);
     if (!seg.timed && seg.audio) this._playAudio(seg);
     else this._playTimed(seg);
@@ -701,11 +1025,19 @@ export class NarrationPacer {
 
   _playTimed(seg) {
     this._startedAt = this.env.now();
-    const left = Math.max(0, (seg.durationMs || 0) - this._offset) / this.rate;
-    this._timer = this.env.setTimeout(() => { this._timer = null; this._finish(); }, left);
+    // Focus: runs to the end of the phrase on screen; the last one ends the beat.
+    const mid = this.focus && !this._lastPhrase();
+    const end = mid ? this._phraseEnd(this._phrase) : (seg.durationMs || 0);
+    // After an explore pause the phrase shows at least EXPLORE_MIN_REMAIN_MS more.
+    const left = Math.max(Math.max(0, end - this._offset) / this.rate, this._minLeftMs || 0);
+    this._minLeftMs = 0;
+    this._runEnd = end;
+    this._timer = this.env.setTimeout(() => { this._timer = null; if (mid) this._phraseDone(); else this._finish(); }, left);
   }
 
   _stopRun() {
+    this._settle = null; // its timer is this._timer
+    this._runEnd = null;
     if (this._timer != null) { this.env.clearTimeout(this._timer); this._timer = null; }
     if (this._tick != null) { this.env.clearInterval(this._tick); this._tick = null; }
     this._breathing = false;
@@ -741,14 +1073,14 @@ export class NarrationPacer {
       // not done yet, or done so recently that the result still wants a look
       this.waiting = 'interact';
       if (this._interacted) this._startAck(this._ackUntil - this.env.now());
-    } else if ((this.presenter || this.focus) && !isHeading(this._seg)) {
+    } else if ((this.presenter || (this.focus && (!this.auto || isCard(this._pos)))) && !isHeading(this._seg)) {
       // Presenter (Q-90), and Focus (Q-105): hold on the beat's end state until Next or Play.
+      // Focus autoplay goes on by itself, except on a card (worked or shown).
       this.waiting = 'beat';
       this._seekScene(this._offset);
     } else {
       this.waiting = null;
-      this._emit();
-      this._advance();
+      this._settleThen('finish', () => { this._emit(); this._advance(); });
       return;
     }
     this._emit();
@@ -825,6 +1157,7 @@ export class NarrationPacer {
    *  the hold on an answer's feedback ends. A question still unanswered must
    *  be answered (or skipped with the lesson's own Next). */
   continueFromWait() {
+    if (this.waiting === 'phrase') { this._nextPhrase(); return; }
     if (this.waiting === 'interact') this._interacted = true;
     else if (this.waiting !== 'continue' && this.waiting !== 'beat') return;
     this._clearAfter();
@@ -839,16 +1172,166 @@ export class NarrationPacer {
     if (this._afterTimer != null) { this.env.clearTimeout(this._afterTimer); this._afterTimer = null; }
   }
 
+  // ── settle wait (Focus autoplay: the scene's result gets a look) ───────
+
+  _blockKeyOf(id) { return id || ''; }
+
+  /** The current slide's scene is moving (its last sim:busy said so). */
+  _sceneBusy() {
+    const b = this._busyBlocks;
+    return b.has('') || (!!this._pos?.blockId && b.has(this._pos.blockId));
+  }
+
+  /** env.now() the current slide's scene last stopped moving, or -Infinity. */
+  _sceneStoppedAt() {
+    const m = this._busyEndAt;
+    const id = this._pos?.blockId;
+    return Math.max(m.get('') ?? -Infinity, (id ? m.get(id) : undefined) ?? -Infinity);
+  }
+
+  _settleLookMs() { return SETTLE_LOOK_MS / (this.rate || 1); }
+
+  /**
+   * A phrase's time is up and autoplay would move on (go). Focus autoplay
+   * only: while the slide's scene is still busy, hold until it stops, then
+   * let the result show SETTLE_LOOK_MS (a scene that stopped just now gets
+   * what is left of that look); never more than SETTLE_MAX_MS in all. Any
+   * other mode, or a scene at rest, goes on at once as before.
+   */
+  _settleThen(kind, go) {
+    if (!this.focus || !this.auto || this.presenter || !this.narrated || !this.playing || this._explore) { go(); return; }
+    const now = this.env.now();
+    const busy = this._sceneBusy();
+    const lookLeft = this._sceneStoppedAt() + this._settleLookMs() - now;
+    if (!busy && !(lookLeft > 0)) { go(); return; }
+    this._settle = { kind, go, until: now + SETTLE_MAX_MS, phase: busy ? 'busy' : 'look' };
+    this._armSettle(busy ? SETTLE_MAX_MS : lookLeft);
+    this._emit();
+  }
+
+  _armSettle(ms) {
+    const s = this._settle;
+    if (this._timer != null) { this.env.clearTimeout(this._timer); this._timer = null; }
+    const left = Math.max(0, Math.min(ms, s.until - this.env.now()));
+    this._timer = this.env.setTimeout(() => {
+      this._timer = null;
+      if (this._settle !== s) return;
+      this._settle = null;
+      if (!this.playing || !this.auto || this.waiting || this._explore) { this._emit(); return; }
+      s.go();
+    }, left);
+  }
+
+  /** The scene host relays its scene's busy() changes ({ busy, blockId }). */
+  _simBusy(p = {}) {
+    const key = this._blockKeyOf(p?.blockId);
+    const busy = !!p?.busy;
+    if (busy) this._busyBlocks.add(key);
+    else if (this._busyBlocks.delete(key)) this._busyEndAt.set(key, this.env.now());
+    const s = this._settle;
+    if (!s) return;
+    if (p?.blockId && this._pos?.blockId && p.blockId !== this._pos.blockId) return; // a scene not on this slide
+    const nowBusy = this._sceneBusy();
+    if (s.phase === 'busy' && !nowBusy) { s.phase = 'look'; this._armSettle(this._settleLookMs()); }
+    else if (s.phase === 'look' && nowBusy) { s.phase = 'busy'; this._armSettle(SETTLE_MAX_MS); }
+  }
+
+  // ── explore pause (Focus autoplay; see the file comment) ───────────────
+
+  /** The scene host saw the learner working the scene ({ held, blockId }). */
+  _simActivity(p = {}) {
+    if (p?.blockId && this._pos?.blockId && p.blockId !== this._pos.blockId) return; // a scene not on this slide
+    const held = !!p?.held;
+    if (this._explore) {
+      const was = this._explore.held;
+      this._explore.held = held;
+      this._armExplore(was !== held);
+      return;
+    }
+    // Only a running autoplay phrase pauses (a wait already holds; learner-paced never moves on).
+    if (!this.focus || !this.auto || !this.narrated || this.ended || !this.playing || this.waiting || this._hidPaused) return;
+    this._offset = this._mediaMs();
+    this._stopRun();
+    this._breathUntil = 0;
+    this._explore = { held, since: this.env.now(), offset: this._offset, deadline: null, countdown: false };
+    this._armExplore(true);
+  }
+
+  /** (Re)starts the wait to resume: EXPLORE_IDLE_MS from now, none while held. */
+  _armExplore(emit = false) {
+    const x = this._explore;
+    if (!x) return;
+    this._clearExploreTimers();
+    const cd = x.countdown;
+    x.countdown = false;
+    if (x.held) {
+      x.deadline = null;
+      // a release that never arrived: counts as let go after a long still hold
+      this._exploreTimer = this.env.setTimeout(() => {
+        this._exploreTimer = null;
+        if (this._explore !== x || !x.held) return;
+        x.held = false;
+        this._armExplore(true);
+      }, EXPLORE_HELD_MAX_MS);
+    } else {
+      x.deadline = this.env.now() + EXPLORE_IDLE_MS;
+      this._exploreCdTimer = this.env.setTimeout(() => {
+        this._exploreCdTimer = null;
+        if (this._explore !== x) return;
+        x.countdown = true;
+        this._emit();
+      }, EXPLORE_IDLE_MS - EXPLORE_COUNTDOWN_MS);
+      this._exploreTimer = this.env.setTimeout(() => {
+        this._exploreTimer = null;
+        if (this._explore === x) this._resumeExplore();
+      }, EXPLORE_IDLE_MS);
+    }
+    if (emit || cd !== x.countdown) this._emit();
+  }
+
+  /** The view's resume tap: go on at once (also while a pointer is held). */
+  resumeExplore() { this._resumeExplore(); }
+
+  /** Ends the explore pause: the paused time counts as reading time (its
+   *  cues fire now), and the phrase shows at least EXPLORE_MIN_REMAIN_MS more. */
+  _resumeExplore() {
+    const x = this._explore;
+    if (!x) return;
+    this._clearExplore();
+    if (!this.narrated || !this.playing || this.waiting || this.ended) { this._emit(); return; }
+    const seg = this._seg;
+    const end = this.focus && !this._lastPhrase() ? this._phraseEnd(this._phrase) : (seg?.durationMs || 0);
+    const read = Math.max(0, this.env.now() - x.since) * this.rate;
+    const cap = Math.max(x.offset, end - EXPLORE_MIN_REMAIN_MS * this.rate);
+    this._offset = Math.min(x.offset + read, cap);
+    this._minLeftMs = seg && !seg.quiet ? EXPLORE_MIN_REMAIN_MS : 0;
+    this._run(); // fires the cues before the new offset first (Focus catch-up)
+  }
+
+  _clearExploreTimers() {
+    if (this._exploreTimer != null) { this.env.clearTimeout(this._exploreTimer); this._exploreTimer = null; }
+    if (this._exploreCdTimer != null) { this.env.clearTimeout(this._exploreCdTimer); this._exploreCdTimer = null; }
+  }
+
+  _clearExplore() {
+    this._clearExploreTimers();
+    this._explore = null;
+  }
+
   destroy() {
     try { this.engine.narrationWord?.(null, -1); } catch { /* ignore */ }
     this._stopRun();
     this._clearAfter();
     this._clearAck();
+    this._clearExplore();
     this.env.doc?.removeEventListener?.('visibilitychange', this._onVisibility);
     if (this.bus) {
+      this.bus.off(SIM_ACTIVITY, this._onSimActivity);
+      this.bus.off(SIM_BUSY, this._onSimBusy);
       this.bus.off('question:graded', this._onGraded);
       this.bus.off('minigame:solved', this._onGameSolved);
       this.bus.off('poe:prediction-submitted', this._onPredict);
+      this.bus.off('ask:answered', this._onAsk);
       this.bus.off('cue:found', this._onInteract);
       this.bus.off('cue:game-solved', this._onInteract);
     }

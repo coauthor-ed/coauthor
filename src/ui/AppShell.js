@@ -12,10 +12,11 @@ import { GamificationService } from '../core/GamificationService.js';
 import { EventBus } from '../core/EventBus.js';
 import { btn3dStyles } from './sharedStyles.js';
 import { iconHome, iconBack, iconPrev, iconNext, iconSubmit, iconAutoplay } from './icons/navIcons.js';
-import { iconSun, iconMoon, iconBookClosed, iconBookOpen, iconSearch, iconGuide } from './icons/uiIcons.js';
+import { iconSun, iconMoon, iconBookClosed, iconBookOpen, iconSearch, iconGuide, iconTeach } from './icons/uiIcons.js';
 import { LessonModeManager } from '../core/LessonModeManager.js';
 import { LookManager } from '../core/LookManager.js';
 import { SimViewPrefs } from '../core/SimViewPrefs.js';
+import { ScreenAwake } from '../core/ScreenAwake.js';
 import { changePage } from './pageChange.js';
 import './components/ToastZone.js';
 import './components/LookSlots.js';
@@ -30,6 +31,13 @@ import { needsNudge, markDiscoverSeen } from '../core/discoverNudge.js';
 const BROWSE_ROUTES = new Set(['home', 'module-dashboard', 'course-dashboard']);
 const ENGINE_WARM_DELAY_MS = 1500;
 const MANIFEST_REFRESH_DELAY_MS = 3000; // Q-109: course manifest re-read, after the first screen
+// A parent's console (parent-device design sec 6.2) owns no learner: only
+// these routes open there (plus the landing page's embedded preview); every
+// other one (home, lessons, tests, practice, module and course pages) goes
+// to the parent area. This is the one place the device role steers routing.
+const CONSOLE_ROUTES = new Set(['parent-dashboard', 'guides-index', 'guide-view', 'discover-view', 'add-course', 'landing-view', 'approve-link', 'teach-view', 'assignment-view', 'slip-intake']);
+// With no child yet, a console shows the pairing screen except on these.
+const CONSOLE_FREE_ROUTES = new Set(['guides-index', 'guide-view', 'landing-view', 'content-preview', 'approve-link', 'teach-view', 'assignment-view', 'slip-intake']);
 
 const FIREFLIES = Array.from({ length: 9 }, () => html`<i style="${[
   `left:${(Math.random() * 100).toFixed(1)}%`,
@@ -374,7 +382,7 @@ export class AppShell extends LitElement {
       nav a.nudge::after { animation: none; }
     }
     @media (max-width: 350px) {
-      .theme-btn { display: none; }
+      :host(:not([data-console])) .theme-btn { display: none; }
     }
     /* Short landscape while viewing lesson content specifically
        ([data-lesson-nav], set only while a lesson session is mounted —
@@ -423,7 +431,9 @@ export class AppShell extends LitElement {
     // keeps their place. { slug, h } or null.
     _sheet: { type: Object, state: true },
     // A content preview inside another page's iframe (?embed=1): no app bar.
-    _embed: { type: Boolean, state: true }
+    _embed: { type: Boolean, state: true },
+    // A parent's console: the bar links to the parent area, with no learner menu.
+    _console: { type: Boolean, state: true }
   };
 
   constructor() {
@@ -557,10 +567,15 @@ export class AppShell extends LitElement {
     // Listen for route changes
     // Moving between pages, the look shows the change (src/ui/pageChange.js;
     // Quill turns the page); _routeTurnDir() decides when, and which way.
+    // A console's first child arrived (Follow, on the pairing screen): the
+    // same route again, now with a child.
+    EventBus.on('console:children-changed', () => { if (this._lastRoute) this._applyRoute({ detail: this._lastRoute }); });
+
     window.addEventListener('route-changed', (e) => {
       const dir = this._routeTurnDir(e.detail);
       if (!dir) { this._applyRoute(e); return; }
-      changePage(async () => { await this._applyRoute(e); await this.updateComplete; }, { dir });
+      // A test is sober: the page may turn, but no one cheers on question 1.
+      changePage(async () => { await this._applyRoute(e); await this.updateComplete; }, { dir, sober: e.detail?.route === 'test-session' });
     });
   }
 
@@ -582,13 +597,34 @@ export class AppShell extends LitElement {
     return dir;
   }
 
+  /**
+   * A console's "X asks to open the parent area. Allow?" (parent-device
+   * sec 6.4): one prompt for the whole shell, outside the routed view, so
+   * it shows on every console route and outlives route changes. Same
+   * position in both layouts, so Lit keeps the one element.
+   */
+  _askPrompt() {
+    if (!this._console) return '';
+    import('./components/ConsoleAskPrompt.js');
+    return html`<console-ask-prompt></console-ask-prompt>`;
+  }
+
   async _applyRoute(e) {
     const { route, params } = e.detail;
+    this._lastRoute = e.detail;
     this._route = route;
     this._sheet = null;
     const user = await AuthService.getCurrentUser();
     this.currentUser = user;
     const activeProfileId = user?.profileId || user?.id || 'default_student';
+    // Parent's console: one route guard, here (parent-device design sec 5 item 3).
+    const isConsole = await AuthService.isConsole();
+    this._console = isConsole;
+    this.toggleAttribute('data-console', isConsole);
+    if (isConsole && !CONSOLE_ROUTES.has(route) && !(route === 'content-preview' && params?.embed === '1')) {
+      window.location.replace('#/parent');
+      return;
+    }
     
     const isDirectContentRoute = ['lesson-session', 'module-dashboard', 'course-dashboard', 'test-session', 'content-preview'].includes(route);
     // Only a module or a lesson can belong to a story-only module; both
@@ -629,6 +665,9 @@ export class AppShell extends LitElement {
     // An embedded preview (the landing page's iframe) shows the slide alone.
     this._embed = route === 'content-preview' && params?.embed === '1';
     this.toggleAttribute('data-embed', this._embed);
+    // Keep the phone screen on in a lesson, test, check or practice run: Focus
+    // mode narrates with no taps, and the OS idle timer would blank and lock it.
+    ScreenAwake.want(!this._embed && ['lesson-session', 'test-session', 'content-preview', 'practice-view', 'check-view'].includes(route));
     const isPreview = window.location.search.includes('preview=true') || params?.preview === 'true';
 
     // Site routes (the landing page, the guides, profile setup) draw their
@@ -637,9 +676,31 @@ export class AppShell extends LitElement {
     // add-course (#/add, Q-53b) is one too: a first-time visitor from a shared
     // link sees the course before any profile exists; it sends them through
     // onboarding itself when they say yes, then resumes.
-    const SITE_ROUTES = ['landing-view', 'guides-index', 'guide-view', 'onboarding-flow', 'add-course'];
+    // approve-link (#/approve, a child's "Open here" link) too: it is opened
+    // from WhatsApp on any device, and only says what to do on most of them.
+    // assignment-view (#/a, a teacher's homework link) and slip-intake (#/slip,
+    // a slip QR) too: both open from WhatsApp or a camera with no profile (P-141 WP2).
+    const SITE_ROUTES = ['landing-view', 'guides-index', 'guide-view', 'onboarding-flow', 'add-course', 'approve-link', 'assignment-view', 'slip-intake', 'taste-view'];
     const onboardingComplete = await ProgressStore.get('meta', 'onboarding_complete');
-    const onboarded = !!onboardingComplete?.value;
+    // A console was set up by its own onboarding path (or the Settings switch).
+    const onboarded = isConsole || !!onboardingComplete?.value;
+    // Landing revamp: a device that opened a lesson for real (meta
+    // learning_started, set by the first screen's Continue or below) is a
+    // learner too: home is the shelf and app pages open without onboarding.
+    // #/start still redirects only once onboarding itself is complete.
+    const learningStarted = !onboarded && !!(await ProgressStore.get('meta', 'learning_started'))?.value;
+    const learner = onboarded || learningStarted;
+    // A console with no child yet: "Pair with your child's device".
+    if (isConsole && !user && !CONSOLE_FREE_ROUTES.has(route)) {
+      this._site = false;
+      this.isOnboarding = false;
+      this._setImmersive(false);
+      await import('./views/ConsolePairView.js');
+      const pair = new URLSearchParams(window.location.hash.split('?')[1] || '').get('pair');
+      this.currentView = html`<console-pair-view .pairCode=${pair || ''}></console-pair-view>`;
+      this.requestUpdate();
+      return;
+    }
     // "Start learning" always points at #/start; someone who already has a
     // profile goes straight home.
     if (route === 'onboarding-flow' && onboarded) {
@@ -649,20 +710,66 @@ export class AppShell extends LitElement {
     // First run: home is the landing page, and any other app page (Discover,
     // Parent area, ...) asks for a profile first. Direct content links and
     // previews keep bypassing both, as before.
+    // Teach (P-141, A10) needs no child profile: it opens before onboarding,
+    // and a phone set up only for teaching ("I teach or tutor") opens it as home.
+    // teach_mode wins over learning_started (an opened lesson link) until real onboarding.
+    const teachMode = !onboarded && !!(await ProgressStore.get('meta', 'teach_mode'))?.value;
+    if (teachMode && route === 'home' && !isPreview) {
+      window.location.replace('#/teach');
+      return;
+    }
+    // A new visitor's home is the first screen (src/ui/first/FirstScreen.js,
+    // the same element src/app.js boots without the shell); #/welcome keeps
+    // the tour (landing-view).
+    if (!learner && route === 'home' && !isPreview) {
+      this._site = true;
+      this.isOnboarding = false;
+      this._setImmersive(false);
+      await import('./first/FirstScreen.js');
+      this.currentView = html`<first-screen></first-screen>`;
+      this.requestUpdate();
+      return;
+    }
+    // Opening a real lesson (not the showcase) marks learning started.
+    if (!learner && !teachMode && route === 'lesson-session' && !isPreview && !String(params?.id || '').includes('coauthor-showcase')) {
+      import('./first/firstVisit.js').then((m) => m.markLearningStarted()).catch(() => {});
+    }
     let view = route;
-    if (!onboarded && !isDirectContentRoute && !isPreview && !SITE_ROUTES.includes(route)) {
+    if (!learner && !isDirectContentRoute && !isPreview && !SITE_ROUTES.includes(route) && route !== 'teach-view' && route !== 'discover-view') {
       view = route === 'home' ? 'landing-view' : 'onboarding-flow';
+    }
+    // A device that started learning without onboarding (unnamed auto
+    // profile): the parent area asks for the name on the onboarding page,
+    // which also offers sync from another device, then returns to #/parent.
+    if (view === 'parent-dashboard' && !onboarded && !isPreview && (await AuthService.unnamedProfile().catch(() => null))) {
+      view = 'onboarding-flow';
     }
     this._site = SITE_ROUTES.includes(view);
     this.isOnboarding = view === 'onboarding-flow';
     if (this.isOnboarding) {
       await import('./views/OnboardingFlow.js');
-      this.currentView = html`<onboarding-flow></onboarding-flow>`;
+      // A sync QR scanned on a device with no profile yet (#/parent?pair=CODE)
+      // opens onboarding's "another device" path with the code (Q-133).
+      // Router passes no query params for #/parent (ParentDashboard reads the hash itself).
+      const pair = route === 'parent-dashboard' ? new URLSearchParams(window.location.hash.split('?')[1] || '').get('pair') : '';
+      this.currentView = html`<onboarding-flow .pairCode=${pair || ''} .hasShelf=${learningStarted}></onboarding-flow>`;
       this.requestUpdate();
       return;
     }
     if (this._site) {
-      if (view === 'add-course') {
+      if (view === 'assignment-view') {
+        await import('./views/AssignmentView.js');
+        this.currentView = html`<assignment-view .z=${params.z || ''} .asgId=${params.id || ''} .again=${params.again || ''} .onboarded=${onboarded}></assignment-view>`;
+      } else if (view === 'slip-intake') {
+        await import('./views/SlipIntakeView.js');
+        this.currentView = html`<slip-intake-view .s=${params.s || ''}></slip-intake-view>`;
+      } else if (view === 'approve-link') {
+        await import('./views/ApproveLinkView.js');
+        this.currentView = html`<approve-link-view .params=${{ d: params.d, r: params.r, c: params.c }}></approve-link-view>`;
+      } else if (view === 'taste-view') {
+        await import('./views/TasteView.js');
+        this.currentView = html`<taste-view .src=${params.src || ''} .moduleId=${params.module || ''} .lessonId=${params.lesson || ''} .onboarded=${onboarded}></taste-view>`;
+      } else if (view === 'add-course') {
         await import('./views/AddCourseView.js');
         this.currentView = html`<add-course-view .src=${params.src || ''} .moduleId=${params.module || ''} .onboarded=${onboarded}></add-course-view>`;
       } else if (view === 'landing-view') {
@@ -707,6 +814,9 @@ export class AppShell extends LitElement {
         .itemIndex="${params.item != null ? Number(params.item) : undefined}"
         .reviewMode="${params.review === '1'}"
       ></test-session>`;
+    } else if (route === 'check-view') {
+      await import('./views/CheckView.js');
+      this.currentView = html`<check-view .bundleId="${params.bundleId}" .chapterId="${params.chapterId}" .profileId="${activeProfileId}"></check-view>`;
     } else if (route === 'content-preview') {
       await import('./views/ContentPreview.js');
       this.currentView = html`<content-preview
@@ -729,6 +839,9 @@ export class AppShell extends LitElement {
       // Daily review (plain). The view picks by LookManager itself.
       await import('./views/practice/PracticeView.js');
       this.currentView = html`<practice-view .profileId="${activeProfileId}" .screen="${params.screen || ''}" .query="${params.query || {}}"></practice-view>`;
+    } else if (route === 'teach-view') {
+      await import('./views/TeachView.js');
+      this.currentView = html`<teach-view .screen="${params.screen || ''}" .assignmentId="${params.id || ''}"></teach-view>`;
     } else if (route === 'discover-view') {
       await import('./views/DiscoverView.js');
       this.currentView = html`<discover-view .profileId="${activeProfileId}" .sub="${params.id || ''}"></discover-view>`;
@@ -875,6 +988,8 @@ export class AppShell extends LitElement {
    * real post-render layout.
    */
   updated(changedProperties) {
+    // The first screen's hand-off loader (app.js showNavLoader) waits for a drawn page.
+    if (changedProperties.has('currentView') && this.currentView) EventBus.emit('view:shown', {});
     if (changedProperties.has('_headerNav')) this._updateAppbarOffset();
   }
 
@@ -906,6 +1021,7 @@ export class AppShell extends LitElement {
           ${this.currentView}
         </main>
         <update-toast></update-toast>
+        ${this._askPrompt()}
       `;
     }
     
@@ -965,13 +1081,18 @@ export class AppShell extends LitElement {
               `}
             </div>
           ` : ''}
-          <a href="#/" aria-label="Home" title="Home">${iconHome}<span class="nav-label">Home</span></a>
-          <a class="in-menu-narrow ${this._discoverNudge ? 'nudge' : ''}" href="#/discover" aria-label="${this._discoverNudge ? 'Discover: find your first course' : 'Discover'}" title="Discover courses">${iconSearch}<span class="nav-label">Discover</span></a>
-          <a class="in-menu-narrow" href="#/guides" aria-label="Guides" title="Guides">${iconGuide}<span class="nav-label">Guides</span></a>
+          ${this._console
+            ? html`<a href="#/parent" aria-label="Parent area" title="Parent area">${iconHome}<span class="nav-label">Parent area</span></a>`
+            : html`<a href="#/" aria-label="Home" title="Home">${iconHome}<span class="nav-label">Home</span></a>`}
+          <a class="${this._console ? '' : 'in-menu-narrow'} ${this._discoverNudge ? 'nudge' : ''}" href="#/discover" aria-label="${this._discoverNudge ? 'Discover: find your first course' : 'Discover'}" title="Discover courses">${iconSearch}<span class="nav-label">Discover</span></a>
+          <a class="${this._console ? '' : 'in-menu-narrow'}" href="#/guides" aria-label="Guides" title="Guides">${iconGuide}<span class="nav-label">Guides</span></a>
+          <!-- Teach (P-141, A10) on every device: here on a console or a phone
+               with no learner; in the student menu (ProfileSwitcher) otherwise. -->
+          ${this._console || !this.currentUser ? html`<a href="#/teach" aria-label="Teach" title="Teach: make homework for a class" aria-current="${this._route === 'teach-view' ? 'page' : 'false'}">${iconTeach}<span class="nav-label">Teach</span></a>` : ''}
           <!-- The student menu (name pill) carries the Parent area link for
                every role, so there is no separate header link to duplicate it. -->
-          <profile-switcher .nudge=${!!this._discoverNudge}></profile-switcher>
-          ${this._modeForced ? '' : html`
+          ${this._console ? '' : html`<profile-switcher .nudge=${!!this._discoverNudge}></profile-switcher>`}
+          ${this._modeForced || this._console ? '' : html`
             <button
               class="icon-btn"
               @click="${this.toggleLessonMode}"
@@ -993,6 +1114,7 @@ export class AppShell extends LitElement {
         ${this.currentView}
       </main>
       <update-toast></update-toast>
+      ${this._askPrompt()}
       <!-- Mounted exactly once, here: anything anywhere in the app raises a
            toast with EventBus.emit('ui:toast', {icon, text}) rather than
            reaching into this shadow root (invariant 4). -->

@@ -31,6 +31,8 @@ export class PracticeTodayCard extends LitElement {
   static properties = {
     profileId: { type: String },
     _s: { state: true },
+    // C2: due surprise cards (core/metacog/surprise.js), for the one line under the card
+    _due: { state: true },
   };
 
   static styles = [btn3dStyles, css`
@@ -105,6 +107,8 @@ export class PracticeTodayCard extends LitElement {
       gap: var(--space-2);
     }
     .quiet a { color: var(--primary-text); font-weight: var(--fw-heavy); }
+    .surprise-line { margin: calc(-1 * var(--space-3)) 0 var(--space-6); color: var(--text-soft); font-weight: var(--fw-strong); }
+    .surprise-line .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-gold) 30%, transparent); }
     @media (max-width: 600px) {
       .today { grid-template-columns: auto minmax(0, 1fr); padding: var(--space-4); }
       .tile { width: 44px; height: 44px; }
@@ -120,6 +124,7 @@ export class PracticeTodayCard extends LitElement {
     super();
     this.profileId = '';
     this._s = ZERO;
+    this._due = 0;
     this._onLook = () => this._load();
   }
 
@@ -157,6 +162,7 @@ export class PracticeTodayCard extends LitElement {
     const pid = this.profileId;
     if (!pid) { this._s = { state: 'off' }; return; }
     const seq = (this._seq = (this._seq || 0) + 1);
+    this._loadDue(pid, seq);
     try {
       const setting = await ProgressStore.get('meta', `parent_settings_${pid}`).catch(() => null);
       if (setting?.value?.practice === false) { this._s = { state: 'off' }; return; }
@@ -191,20 +197,42 @@ export class PracticeTodayCard extends LitElement {
         if (seq === this._seq) this._s = { state: 'review', plan: daily, labels, resume: resumeDaily };
         return;
       }
-      const labels = daily.empty ? [] : await this._labels(daily).catch(() => []);
+      // Owner 2026-11-19: once today's practice is done, the big trail card leaves the shelf.
+      // One quiet line keeps the trail map reachable (it has no other way in). On a Sunday the
+      // fog walk card stays until the weekly walk is done too.
+      const fogDone = store.isFogDay() ? store.weeklyDone() : true;
+      if (done && fogDone) { this._s = { state: 'trail-done' }; return; }
+      const labels = daily.empty || done ? [] : await this._labels(daily).catch(() => []);
       let fog = '';
-      if (store.isFogDay()) {
-        const fogDone = store.weeklyDone();
-        const weekly = fogDone ? null : await store.loadPlan('weekly');
+      if (!fogDone) {
+        const weekly = await store.loadPlan('weekly');
         fog = home.fogCardMarkup({ weekly, fogDone, resume: resumeWeekly });
       }
       if (seq !== this._seq) return;
-      const markup = `<div class="cards">${fog}${home.practiceCardMarkup({ plan: daily, labels, resume: resumeDaily })}</div>`;
+      const markup = `<div class="cards">${fog}${done ? '' : home.practiceCardMarkup({ plan: daily, labels, resume: resumeDaily })}</div>`;
       this._s = { state: 'trail', markup, paint: seq };
     } catch (e) {
       console.warn('[practice] Today card could not build a plan:', e);
       if (seq === this._seq) this._s = { state: 'off' };
     }
+  }
+
+  /** C2: how many surprise cards are due now (counts only). */
+  async _loadDue(pid, seq) {
+    try {
+      const [{ Calibration }, { jar }] = await Promise.all([import('../../core/metacog/calibration.js'), import('../../core/metacog/surprise.js')]);
+      const events = await Calibration.list(pid, { kind: 'surprise' });
+      if (seq === this._seq) this._due = jar(events).due.length;
+    } catch { if (seq === this._seq) this._due = 0; }
+  }
+
+  /** "2 surprises are ready to open." under the card; opens the jar on the practice home. */
+  _surpriseLine() {
+    const n = this._due || 0;
+    if (!n) return '';
+    return html`<p class="quiet surprise-line"><span class="dot" aria-hidden="true"></span>
+      <span>${trn('surprise.today', n, '1 surprise is ready to open.', '{n} surprises are ready to open.')}</span>
+      <a href="#/practice/">${tr('surprise.today.open', 'Open the jar')}</a></p>`;
   }
 
   /** Chapter names (core courseManifest.js chapterLabels: curriculum.json,
@@ -228,9 +256,18 @@ export class PracticeTodayCard extends LitElement {
   render() {
     const s = this._s;
     if (s.state === 'loading' || s.state === 'off') return '';
+    return html`${this._renderCard()}${this._surpriseLine()}`;
+  }
+
+  _renderCard() {
+    const s = this._s;
     if (s.state === 'trail') return html`<div class="trail-host"></div>`;
     if (s.state === 'empty') {
       return html`<p class="quiet">${tr('practice.empty', 'Finish a lesson to unlock practice.')}</p>`;
+    }
+    if (s.state === 'trail-done') {
+      return html`<p class="quiet">${tr('practice.trail_done', "Today's practice is done.")}
+        <a href="#/practice/map">${tr('practice.see_trail', 'See the trail')}</a></p>`;
     }
     if (s.state === 'review-done') {
       return html`<p class="quiet">${tr('practice.review_done', "Today's review is done.")}

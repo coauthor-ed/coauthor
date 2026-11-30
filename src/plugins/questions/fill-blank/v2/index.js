@@ -2,6 +2,7 @@ import { html, css } from 'lit';
 import { QuestionBase } from '../../../../core/components/QuestionBase.js';
 import { EventBus } from '../../../../core/EventBus.js';
 import { resolveTagName } from '../../../../core/resolveTagName.js';
+import { I18N } from '../../../../core/schemaParts.js';
 import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 
@@ -126,15 +127,17 @@ export class FillBlankQuestionV2 extends QuestionBase {
     properties: {
       id: { type: "string" },
       type: { const: "fill-blank@2" },
-      template: { type: "object" }, // { en: "The capital of France is {b1}." }
+      template: I18N, // { en: "The capital of France is {b1}." }
+      explanation: I18N, // optional worked-solution prose
       blanks: {
         type: "array",
+        minItems: 1,
         items: {
           type: "object",
           required: ["id", "expected"],
           properties: {
             id: { type: "string" },
-            expected: { type: "array", items: { type: "string" } }, // accepted answers
+            expected: { type: "array", minItems: 1, items: { type: "string" } }, // accepted answers
             ignoreCase: { type: "boolean", default: true },
             // When present, this blank renders as a fixed multiple-choice
             // select instead of a free-text input. `value` is matched
@@ -146,7 +149,7 @@ export class FillBlankQuestionV2 extends QuestionBase {
                 required: ["value", "label"],
                 properties: {
                   value: { type: "string" },
-                  label: { type: "object" },
+                  label: I18N,
                 },
               },
             },
@@ -154,6 +157,20 @@ export class FillBlankQuestionV2 extends QuestionBase {
         },
       },
     },
+  };
+
+  // Teacher-made questions (assignment spec 4.1, 4.4): data only, read by core/assignment/build.js.
+  static editor = {
+    v: 1,
+    forms: [{
+      id: 'blanks', label: { en: 'Fill in the blank' }, help: { en: 'Write the sentence and put each answer in curly brackets. Use | between accepted spellings.' },
+      fields: [
+        { key: 'sentence', widget: 'blanks', to: { template: 'template', blanks: 'blanks' }, label: { en: 'Sentence' }, min: 1, max: 6, lines: 3, each: 80, maxText: 600, required: true },
+        { key: 'why', widget: 'text', to: 'explanation', label: { en: 'Why (shown at the end)' }, lines: 3, max: 600 },
+      ],
+      fixed: {}, perBlank: { ignoreCase: true }, marks: { default: 1, max: 5 },
+      example: { sentence: 'Plants make food by {photosynthesis|photo-synthesis} using sunlight.', why: 'Photosynthesis turns light, water and carbon dioxide into food.' },
+    }],
   };
 
   constructor() {
@@ -240,12 +257,14 @@ export class FillBlankQuestionV2 extends QuestionBase {
           if (match) {
             const blankId = match[1];
             const blankConfig = this._data.blanks?.find(b => b.id === blankId);
+            // Accepted answers can come from a teacher's link (assignment build keeps them raw for
+            // scoring): show them as a Lit text binding, never through markdown or maths.
             const expectedStr = blankConfig ? blankConfig.expected.join(' OR ') : '';
             return html`
               <span class="fb-blank-wrap">
                 ${this._renderBlankControl(blankId, blankConfig)}
                 ${this._isRevealed ? html`
-                  <span class="fb-blank-answer">Correct: <markdown-renderer inline .content=${expectedStr}></markdown-renderer></span>
+                  <span class="fb-blank-answer">Correct: ${expectedStr}</span>
                 ` : ''}
               </span>
             `;

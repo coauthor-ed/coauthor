@@ -8,7 +8,9 @@ import { showConfirm } from './dialogs.js';
 import { btn3dStyles } from '../sharedStyles.js';
 import { STAGGER_MS } from '../../config/syncRelays.js';
 import { codeChars, formatCodeInput, CODE_LENGTH } from '../../core/sync/syncKeys.js';
+import { formatRecovery } from '../../core/parentLock.js';
 import { iconShare, iconCheck, iconClose, iconTrash, iconBookClosed } from '../icons/uiIcons.js';
+import { TEACHER_STORES } from '../../core/migrations/015-teacher-assignments.js';
 
 /**
  * <sync-devices-panel>: "Sync with another device" (Q-104 step 3), next to
@@ -22,7 +24,9 @@ import { iconShare, iconCheck, iconClose, iconTrash, iconBookClosed } from '../i
  *   joining   this device typed a code, looking for the one showing it
  *   waiting   paired, looking for the other devices (progress)
  *   connected / merged   N devices, what changed
- *   choose    "which child is which" for a device seen the first time
+ *   choose    "which child is which" for a device seen the first time; on a
+ *             parent's console (state.console) instead Follow / Not mine per
+ *             child: each child is added as itself, never mapped onto another
  * Paired views also show the courses that came from the other devices
  * (D61: added by themselves, "Added from ...") and the ones still waiting
  * (an address this device cannot open, e.g. localhost on the other one).
@@ -33,9 +37,14 @@ import { iconShare, iconCheck, iconClose, iconTrash, iconBookClosed } from '../i
  * demoState (property) replaces the live state, for screenshots only.
  */
 const NAMES = [
-  ['lessonProgress', 'lesson', 'lessons'], ['questionAttempts', 'answer', 'answers'],
+  ['lessonProgress', 'lesson', 'lessons'], ['questionAttempts', 'answer', 'answers'], ['calibrationEvents', 'thinking note', 'thinking notes'],
   ['testAttempts', 'test or practice walk', 'tests and practice walks'], ['xpEvents', 'XP award', 'XP awards'],
   ['courseNotes', 'saved note', 'saved notes'], ['enrollments', 'course choice', 'course choices'],
+  ['practiceTests', 'practice test change', 'practice test changes'],
+  ['parentSettings', 'settings change', 'settings changes'],
+  ['deletedAttempts', 'attempt replaced by a retake', 'attempts replaced by a retake'],
+  ['answerSummaries', 'summary of older answers', 'summaries of older answers'], ['answerDays', 'day of older answers', 'days of older answers'],
+  ['answersBefore', 'older-answers cutoff', 'older-answers cutoffs'],
   ['profiles', 'new child', 'new children'],
 ];
 const QUIET = 4;
@@ -173,6 +182,12 @@ export class SyncDevicesPanel extends LitElement {
     .banner.warn { background: var(--warn-bg); color: var(--warn-text); }
 
     label.pick { display: grid; gap: var(--space-1); font-size: 0.9rem; font-weight: var(--fw-strong); }
+    .dev-code b { font-family: var(--font-mono, monospace); letter-spacing: 0.08em; color: var(--text-main); }
+    ul.follow { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+    ul.follow li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-color); }
+    ul.follow li:first-child { border-top: 0; }
+    ul.follow .f-name { font-weight: var(--fw-heavy); overflow-wrap: anywhere; min-width: 0; }
+    ul.follow .btns { margin: 0; }
     select {
       min-height: 44px; padding: 0 var(--space-3); font: inherit; font-weight: normal;
       color: var(--text-main); background: var(--bg-surface);
@@ -279,7 +294,8 @@ export class SyncDevicesPanel extends LitElement {
     if (!(await SyncFileService.firstMerge())) return;
     const db = await ProgressStore.getDB();
     const stores = {};
-    for (const name of db.objectStoreNames) stores[name] = await db.getAll(name);
+    // Teach's stores are teacher data, never in a family backup (P-141, A11).
+    for (const name of db.objectStoreNames) if (!TEACHER_STORES.includes(name)) stores[name] = await db.getAll(name);
     // The group secret never goes into a file (as in the Backup export).
     if (stores.meta) stores.meta = stores.meta.filter((r) => r?.key !== 'sync_pairing');
     const blob = new Blob([JSON.stringify({ app: 'CoAuthor', schemaVersion: db.version, exportedAt: new Date().toISOString(), stores })], { type: 'application/json' });
@@ -425,8 +441,9 @@ export class SyncDevicesPanel extends LitElement {
         ${members.map((m) => html`
           <li>
             <span class="live ${m.online ? 'on' : ''}" aria-hidden="true"></span>
-            <span class="dev-name">${m.name}${members.filter((o) => o.name === m.name).length > 1 ? ` (${m.deviceId.slice(-4)})` : ''}${m.self ? ' (this device)' : ''}
-              <span class="dev-meta">${m.self ? 'Here' : m.online ? 'Connected now' : m.lastSeen ? `Last seen ${new Date(m.lastSeen).toLocaleDateString()}` : 'Not seen yet'}</span></span>
+            <span class="dev-name">${m.name}${members.filter((o) => o.name === m.name).length > 1 ? ` (${m.deviceId.slice(-4)})` : ''}${m.console ? ' (parent)' : ''}${m.self ? ' (this device)' : ''}
+              <span class="dev-meta">${m.self ? 'Here' : m.online ? 'Connected now' : m.lastSeen ? `Last seen ${new Date(m.lastSeen).toLocaleDateString()}` : 'Not seen yet'}</span>
+              ${m.lockCode ? html`<span class="dev-meta dev-code" data-lock-code>Parent area recovery code: <b>${formatRecovery(m.lockCode)}</b></span>` : ''}</span>
             ${m.self ? '' : html`<button class="icon-btn" aria-label="Forget ${m.name}" title="Forget this device" ?disabled=${this._busy} @click=${() => this._forget(m)}>${iconTrash}</button>`}
           </li>`)}
       </ul>`;
@@ -502,7 +519,27 @@ export class SyncDevicesPanel extends LitElement {
       <div class="btns end"><button class="btn-3d btn-secondary btn-sm" @click=${() => this._run((p) => p.cancelPairing())}>Cancel</button></div>`;
   }
 
+  /** One child at a time on a console: Follow adds it as itself, Not mine stores skip. */
+  _followView(s) {
+    const c = s.choose;
+    const label = (p) => `${p.avatar ? `${p.avatar} ` : ''}${p.name || 'Unnamed'}`;
+    return html`
+      <p class="main">New on ${c.deviceName}</p>
+      <p>Follow a child to see their progress here. "Not mine" is remembered, and nothing of that child comes to this device.</p>
+      <ul class="follow">
+        ${c.matches.map((m) => html`
+          <li>
+            <span class="f-name">${label(m.remote)}</span>
+            <span class="btns">
+              <button class="btn-3d btn-primary btn-sm" ?disabled=${this._busy} @click=${() => this._run((p) => p.choose({ [m.remote.profileId]: 'new' }))}>${iconCheck} Follow</button>
+              <button class="btn-3d btn-secondary btn-sm" ?disabled=${this._busy} @click=${() => this._run((p) => p.choose({ [m.remote.profileId]: 'skip' }))}>Not mine</button>
+            </span>
+          </li>`)}
+      </ul>`;
+  }
+
   _chooseView(s) {
+    if (s.console) return this._followView(s);
     const c = s.choose;
     const label = (p) => `${p.avatar ? `${p.avatar} ` : ''}${p.name || 'Unnamed'}`;
     return html`

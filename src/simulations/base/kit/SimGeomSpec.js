@@ -104,3 +104,30 @@ export function areaModel(o = {}) {
   m.verify();
   return m;
 }
+
+// -- Lines and circles on plain points ({ x, y }, stage px) --------------------------------------
+/** Foot of the perpendicular from P to the line AB: { x, y, t } (t = 0 at A, 1 at B; may lie outside 0..1). */
+export function footOf(P, A, B) {
+  const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy || 1;
+  const t = ((P.x - A.x) * dx + (P.y - A.y) * dy) / L2;
+  return { x: A.x + dx * t, y: A.y + dy * t, t };
+}
+/** Distance from P to the infinite line AB. */
+export function distToLine(P, A, B) {
+  const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+  return Math.abs((P.x - A.x) * dy - (P.y - A.y) * dx) / L;
+}
+/** Distance from P to the segment AB. */
+export function distToSeg(P, A, B) {
+  const f = footOf(P, A, B), t = Math.max(0, Math.min(1, f.t));
+  return Math.hypot(P.x - (A.x + (B.x - A.x) * t), P.y - (A.y + (B.y - A.y) * t));
+}
+/** The line through A and B clipped to circle c { x, y, r }: [P0, P1] (P0 on A's side), or null if it misses. */
+export function lineCircle(A, B, c) {
+  const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy;
+  if (L2 < 1e-9) return null;
+  const F = footOf(c, A, B), k = c.r * c.r - ((F.x - c.x) ** 2 + (F.y - c.y) ** 2);
+  if (k <= 0) return null;
+  const s = Math.sqrt(k / L2);
+  return [{ x: F.x - s * dx, y: F.y - s * dy }, { x: F.x + s * dx, y: F.y + s * dy }];
+}

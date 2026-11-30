@@ -42,6 +42,8 @@ export class ChainedBlankBuilder extends LitElement {
      *  clicks doesn't belong there. See index.js's _renderFullAnswerMode(). */
     staticReveal: { type: Boolean },
     thresholds: { attribute: false },
+    /** Optional capped verdicts { <pointId>: verdict } (v2 mustNot rules); falls back to classify(). */
+    verdicts: { attribute: false },
     embed: { attribute: false },
     _started: { state: true },
     _stage: { state: true },
@@ -184,14 +186,14 @@ export class ChainedBlankBuilder extends LitElement {
     // gets re-quizzed — auto-fill it and move on.
     const alreadyNailed = hasBlank
       && this.evaluated
-      && classify(this.answerSims[seg.rubricId] ?? -1, this.thresholds) === 'addressed'
+      && (this.verdicts?.[seg.rubricId] ?? classify(this.answerSims[seg.rubricId] ?? -1, this.thresholds)) === 'addressed'
       && !this._resolved[seg.rubricId];
     if (alreadyNailed) {
       const rubric = this._rubricById(seg.rubricId);
       this._resolved = { ...this._resolved, [seg.rubricId]: true };
       this._resolvedText = { ...this._resolvedText, [seg.rubricId]: rubric.accepted[0] };
       this._auto = { ...this._auto, [seg.rubricId]: true };
-      A11yAnnouncer.announce(`${rubric.label} already nailed — filled in automatically: ${rubric.accepted[0]}.`);
+      A11yAnnouncer.announce(`${rubric.label} already nailed, filled in for you: ${rubric.accepted[0]}.`);
       this.dispatchEvent(new CustomEvent('sd-tier3-resolved', {
         detail: { rubricId: seg.rubricId, resolvedText: rubric.accepted[0], gaveUp: false, auto: true, hintLevelsUsed: 0, timeToResolveMs: 0 },
         bubbles: true, composed: true,
@@ -323,7 +325,7 @@ export class ChainedBlankBuilder extends LitElement {
     // substituted into anything, reading as a duplicated trailing word.
     if (!seg.rubricId || !seg.text.includes('___')) return html`<markdown-renderer inline .content=${seg.text}></markdown-renderer>`;
     const rubric = this._rubricById(seg.rubricId);
-    const alreadyNailed = this.evaluated && classify(this.answerSims[seg.rubricId] ?? -1, this.thresholds) === 'addressed';
+    const alreadyNailed = this.evaluated && (this.verdicts?.[seg.rubricId] ?? classify(this.answerSims[seg.rubricId] ?? -1, this.thresholds)) === 'addressed';
     const value = rubric?.accepted?.[0] ?? '';
     // See _renderLineBody()'s identical branch — a blank inside a $...$ span
     // needs the value substituted in and the whole equation rendered as one
@@ -353,7 +355,7 @@ export class ChainedBlankBuilder extends LitElement {
     const allDone = this._started && this._stage >= this.level3.length;
     return html`
       <div class="sd-level3-title">🏗️ Build the full answer</div>
-      <div class="sd-level3-sub">Points you already nailed get filled in automatically — you only fill in what's missing.</div>
+      <div class="sd-level3-sub">Points you already nailed are filled in for you. You only fill in what is missing.</div>
       ${!this._started ? html`
         <button class="sd-btn3d sd-btn-emerald sd-btn-wide" @click=${() => this.start()}>Start the Build 🚀</button>
       ` : html`

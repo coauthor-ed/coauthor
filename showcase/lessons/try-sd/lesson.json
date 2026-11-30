@@ -1,0 +1,21 @@
+{
+  "id": "try-sd",
+  "type": "lesson",
+  "subject": "science",
+  "grade": 9,
+  "title": {
+    "en": "What does the cell theory say?"
+  },
+  "_comment": "Showcase mini-lesson (first screen v2, D48): opened from the poster wall, never enrolled. Slides copied from the approved source lesson; the core item is the shared showcase item.",
+  "blocks": [
+    {
+      "blockRef": "lessons/try-sd/blocks/L09/blk-l09-s03a.json"
+    },
+    {
+      "blockRef": "questions/landing-sd.json"
+    },
+    {
+      "blockRef": "lessons/try-sd/blocks/L09/blk-l09-s03.json"
+    }
+  ]
+}

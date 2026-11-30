@@ -1,4 +1,5 @@
 import { loadMathlive } from 'core/mathliveConfig.js';
+import { extendDigitExponents } from './digitExponent.js';
 /**
  * field.js - creates MathLive <math-field> elements imperatively.
  *
@@ -9,6 +10,33 @@ import { loadMathlive } from 'core/mathliveConfig.js';
 
 let mathlivePromise = null;
 
+/** MathLive's field runs a virtual-keyboard command (show/hide/toggle) and then queues a requestAnimationFrame that
+ *  reads the field's value for the keyboard. On a touch screen the field can be disposed before that frame (the
+ *  item is scored and re-rendered), and the frame throws "Cannot read properties of undefined (reading 'options')"
+ *  (P-081, 390px only). The call is internal to MathLive, so the one frame queued right after the keyboard's
+ *  executeCommand is wrapped, and only that exact error from a disposed field is swallowed. */
+function guardVkCommands() {
+  const vk = window.mathVirtualKeyboard;
+  if (!vk || vk.__mwGuard || typeof vk.executeCommand !== 'function') return;
+  vk.__mwGuard = true;
+  const orig = vk.executeCommand;
+  vk.executeCommand = function (...args) {
+    const out = orig.apply(this, args);
+    const raf = window.requestAnimationFrame;
+    let armed = true;
+    window.requestAnimationFrame = (cb) => {
+      if (!armed) return raf.call(window, cb);
+      armed = false;
+      window.requestAnimationFrame = raf;
+      return raf.call(window, (t) => {
+        try { cb(t); } catch (e) { if (!/reading 'options'/.test(String(e?.message))) throw e; }
+      });
+    };
+    queueMicrotask(() => { armed = false; if (window.requestAnimationFrame !== raf) window.requestAnimationFrame = raf; });
+    return out;
+  };
+}
+
 export function loadMathLive() {
   if (!mathlivePromise) {
     mathlivePromise = loadMathlive().then((m) => {
@@ -18,6 +46,7 @@ export function loadMathLive() {
         m.MathfieldElement.soundsDirectory = null;
         m.MathfieldElement.plonkSound = null;
       } catch { /* older builds */ }
+      guardVkCommands();
       return m;
     });
   }
@@ -69,11 +98,14 @@ export function createField(o = {}) {
       o.onCommit?.(v, 'blur');
     }, 40);
   });
+  extendDigitExponents(mf);
   mf.addEventListener('focus', () => o.onFocus?.(mf));
   mf.addEventListener('focusin', () => o.onFocus?.(mf));
-  try { mf.menuItems = []; } catch { /* set after upgrade below */ }
+  // Only on an upgraded element: set before upgrade it becomes an own property that hides
+  // MathLive's setter (the field may now render before MathLive lands).
+  if (customElements.get('math-field')) { try { mf.menuItems = []; } catch { /* ignore */ } }
   customElements.whenDefined('math-field').then(() => {
-    try { mf.menuItems = []; } catch { /* ignore */ }
+    try { customElements.upgrade(mf); if (Object.prototype.hasOwnProperty.call(mf, 'menuItems')) delete mf.menuItems; mf.menuItems = []; } catch { /* ignore */ }
   });
   mf.setValueQuiet = (latex) => {
     lastCommitted = latex || '';
@@ -97,6 +129,7 @@ const PLAIN = { '\\infty': '\u221e', '-\\infty': '-\u221e', '\\pi': '\u03c0', '=
 function plainOf(latex) {
   if (PLAIN[latex] !== undefined) return PLAIN[latex];
   if (/^[-0-9.,()[\]<>a-z]$/i.test(latex)) return latex;
+  if (/^ [a-z]+ $/i.test(latex)) return latex;   // a word key (' or ')
   return null;
 }
 
@@ -124,13 +157,29 @@ function insertIntoInput(el, latex) {
   el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 }
 
+/** A word key ('#word:or'): its word, else null. It inserts \text{ <word> } and leaves the cursor after it in
+ *  maths mode, so the next key types maths, not more of the word (a plain \text insert left the cursor inside). */
+export function keyWord(latex) {
+  const m = /^#word:([A-Za-z ]{1,20})$/.exec(String(latex ?? ''));
+  return m ? m[1].trim() : null;
+}
+
+/** The LaTeX a word key puts in the field. */
+export const wordLatex = (word) => `\\text{ ${word} }`;
+
 /** Insert from the keypad into a field, keeping focus in it. */
 export function insertInto(mf, latex) {
   if (!mf) return;
   try {
-    if (mf instanceof HTMLInputElement) { insertIntoInput(mf, latex); return; }
+    if (mf instanceof HTMLInputElement) { insertIntoInput(mf, keyWord(latex) ? ` ${keyWord(latex)} ` : latex); return; }
     mf.focus();
-    if (latex === '#backspace') mf.executeCommand('deleteBackward');
+    const word = keyWord(latex);
+    if (word) {
+      mf.insert(wordLatex(word), { focus: true, scrollIntoView: true, format: 'latex' });
+      // out of the text run: maths mode at the cursor, after the word
+      try { mf.executeCommand(['switchMode', 'math']); } catch { /* older MathLive */ }
+      if ('mode' in mf && mf.mode !== 'math') { try { mf.mode = 'math'; } catch { /* read-only */ } }
+    } else if (latex === '#backspace') mf.executeCommand('deleteBackward');
     else if (latex === '#left') mf.executeCommand('moveToPreviousChar');
     else if (latex === '#right') mf.executeCommand('moveToNextChar');
     else if (latex === '#undo') mf.executeCommand('undo');

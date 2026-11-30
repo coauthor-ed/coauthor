@@ -227,6 +227,272 @@ export function captionPhrases(seg, { maxWords = 14, maxChars = 96 } = {}) {
   return out;
 }
 
+/**
+ * Steps for silent Focus (pilot 2026-11-26): whole sentences, not karaoke
+ * phrases. A beat of shortBeat words or fewer is one step. A sentence longer
+ * than longSentence words splits only at clause marks (, ; : or a dash),
+ * packing clauses up to that length. A step of tail words or fewer joins the
+ * step before it (the next one, if it is first). Returns [first, last] word
+ * index pairs.
+ */
+export function focusSentences(seg, { shortBeat = 30, longSentence = 25, tail = 3 } = {}) {
+  const words = seg?.words || [];
+  const n = words.length;
+  if (!n) return [];
+  // List items (owner r7, from focusSegment's rich words): each item steps
+  // on its own, a long one by its sentences; never two items in one step.
+  const rich = Array.isArray(seg?.rich) && seg.rich.length === n ? seg.rich : null;
+  const grp = (i) => (rich?.[i]?.li ?? -1);
+  const lists = !!rich?.some((w) => w.li != null);
+  const cutAt = (i) => lists && i + 1 < n && (grp(i + 1) !== grp(i) || !!rich[i + 1].item);
+  if (n <= shortBeat && !lists) return [[0, n - 1]];
+  const spans = wordSpans(seg?.text, words);
+  const text = String(seg?.text ?? '');
+  const tok = (i) => (spans[i] ? text.slice(spans[i][0], spans[i][1]) : String(words[i]?.[2] ?? ''));
+  const ends = (i) => /[.!?]["'’”)]*$/.test(tok(i));
+  const dash = (i) => /^[-–—]+$/.test(tok(i + 1) || '') || /[–—]$/.test(tok(i));
+  const clause = (i) => /[,;:]["'’”)]*$/.test(tok(i)) || dash(i);
+  const out = [];
+  let first = 0;
+  for (let i = 0; i < n; i++) {
+    if (!ends(i) && i !== n - 1 && !cutAt(i)) continue;
+    // one sentence: words first..i
+    if (i - first + 1 <= longSentence) out.push([first, i]);
+    else {
+      let a = first;
+      let cut = -1; // the last clause mark inside the chunk so far
+      for (let k = first; k <= i; k++) {
+        if (k - a + 1 > longSentence && cut >= a) { out.push([a, cut]); a = cut + 1; cut = -1; }
+        if (k < i && clause(k)) cut = k;
+      }
+      out.push([a, i]);
+    }
+    first = i + 1;
+  }
+  // A beat of lists: a step per item (and per prose run), cut by sentences only past shortBeat.
+  if (lists) {
+    const runs = [];
+    for (const r of out) {
+      const prev = runs[runs.length - 1];
+      if (prev && !cutAt(prev[prev.length - 1][1])) prev.push(r); else runs.push([r]);
+    }
+    const steps = [];
+    for (const run of runs) {
+      const a = run[0][0];
+      const b = run[run.length - 1][1];
+      if (b - a + 1 <= shortBeat) steps.push([a, b]); else steps.push(...run);
+    }
+    // a short step joins its own item's (or prose run's) neighbour only
+    for (let k = 1; k < steps.length;) {
+      if (steps[k][1] - steps[k][0] + 1 <= tail && !cutAt(steps[k - 1][1])) { steps[k - 1][1] = steps[k][1]; steps.splice(k, 1); } else k++;
+    }
+    return steps;
+  }
+  // short steps join a neighbour
+  for (let k = 0; k < out.length && out.length > 1;) {
+    if (out[k][1] - out[k][0] + 1 > tail) { k++; continue; }
+    if (k > 0) { out[k - 1][1] = out[k][1]; out.splice(k, 1); }
+    else { out[1][0] = out[0][0]; out.splice(0, 1); }
+  }
+  return out;
+}
+
+const PART_SAY_RE = /^\s*<!--\s*SAY\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s+([A-Za-z][A-Za-z0-9_-]*))?(?:\s+([Ss][Hh][Oo][Uu][Tt]))?\s*-->[ \t]*(?:\r?\n)?/;
+const focusWordCount = (md) => focusParse(md).words.length;
+
+/**
+ * A beat's Focus steps as pieces of its own markdown (pilot 2026-11-26), for a
+ * view that shows each step as it is written (the comic Lens): one paragraph
+ * per step, a `<!-- SAY who [mood] [shout] -->` paragraph as that speaker's
+ * line; a paragraph longer than shortBeat words packs its sentences up to
+ * longSentence words a step; a step of tail words or fewer joins the one
+ * before (never across a speaker). Each part: { kind: 'cap'|'say', who, mood,
+ * shout, md, first, last } (word indices as focusSegment counts them).
+ * Null when the pieces do not add up to the beat's words.
+ */
+// Phrase steps (owner r5, comic look on a phone): where a phrase may end, and
+// what it may never cut through.
+const PHRASE_CONJ = new Set(['and', 'but', 'so', 'because', 'which', 'that', 'where', 'when', 'until', 'while', 'then']);
+const PHRASE_KEEP_RE = /\$\$[\s\S]*?\$\$|\$[^$\n]+\$|`[^`\n]*`|\*\*[\s\S]*?\*\*|__[\s\S]*?__|(?<![\p{L}\p{N}*])\*[^*\s][^*\n]*?\*|(?<![\p{L}\p{N}_])_[^_\s][^_\n]*?_(?![\p{L}\p{N}])|\[\[[^\]\n]*\]\]|!?\[[^\]\n]*\]\([^)\n]*\)|<!--[\s\S]*?-->|<([a-zA-Z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>|<[^>\n]+>|\d+(?:[.,]\d+)*[ \t]+[^\s,;:!?]+/gu;
+const phraseBare = (t) => t.replace(/^[*_("'\u2018\u201c[]+/, '').replace(/[*_)\]"'\u2019\u201d]+$/, '');
+
+/**
+ * One paragraph of markdown cut into phrase steps (owner r5): sentence ends
+ * first; a sentence over `max` words then splits at its clause marks (, ; :
+ * or a dash), and a clause still over `conjOver` words before a joining word
+ * (and, but, because, which, ...), always as near the middle as it can with
+ * at least 6 words each side (`minSide`, 4, past conjOver), so a cut never
+ * strands a word. Bold,
+ * italic, math, code, links, cue marks, the `keep` terms (multi-word glossary
+ * forms) and a number with its next word are never cut. A step of `tail`
+ * words or fewer joins the one before (the first joins the next). Returns
+ * the pieces as slices of `md`.
+ */
+export function phrasePieces(md, { max = 14, conjOver = 16, minSide = 4, tail = 3, keep = [] } = {}) {
+  // A bold run of several sentences: one bold run per sentence, so it can step.
+  const src = String(md ?? '').replace(/\*\*([^*\n]+?)\*\*/g, (_, t) => `**${t.replace(/([.!?]["'\u2019\u201d)]*)[ \t]+(?=\S)/g, '$1** **')}**`);
+  const prot = new Uint8Array(src.length);
+  const mark = (re) => { for (const m of src.matchAll(re)) prot.fill(1, m.index, m.index + m[0].length); };
+  mark(PHRASE_KEEP_RE);
+  const forms = keep.filter((f) => typeof f === 'string' && /\s/.test(f.trim()));
+  if (forms.length) mark(new RegExp(forms.map((f) => f.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|'), 'giu'));
+  // units: whitespace-separated runs, a protected stretch kept whole
+  const units = [];
+  let st = -1;
+  for (let i = 0; i <= src.length; i++) {
+    const sp = i === src.length || (/\s/.test(src[i]) && !prot[i]);
+    if (sp) { if (st >= 0) { units.push({ a: st, b: i }); st = -1; } }
+    else if (st < 0) st = i;
+  }
+  if (!units.length) return [src];
+  for (const u of units) {
+    u.t = src.slice(u.a, u.b);
+    u.n = focusWordCount(u.t);
+    const bare = phraseBare(u.t);
+    u.end = /[.!?]$/.test(bare) && u.n > 0;
+    u.dash = /^[-\u2013\u2014]+$/.test(bare);
+    u.clause = /[,;:\u2013\u2014]$/.test(bare);
+    u.conj = PHRASE_CONJ.has(bare.toLowerCase());
+  }
+  const words = (a, b) => { let n = 0; for (let k = a; k <= b; k++) n += units[k].n; return n; };
+  const split = (a, b) => {
+    const W = words(a, b);
+    if (W <= max) return [[a, b]];
+    const pick = (ok, side) => {
+      let best = -1, score = Infinity, left = 0;
+      for (let c = a; c < b; c++) {
+        left += units[c].n;
+        if (!ok(c) || left < side || W - left < side) continue;
+        const d = Math.abs(left - W / 2);
+        if (d < score) { score = d; best = c; }
+      }
+      return best;
+    };
+    // a clause mark with a fair phrase each side; past conjOver words, a
+    // joining word, then the same two with shorter sides
+    const clause = (k) => units[k].clause || units[k + 1].dash;
+    const conj = (k) => units[k + 1].conj && !units[k].dash;
+    const fair = Math.max(minSide, 6);
+    let c = pick(clause, fair);
+    if (c < 0 && W > conjOver) c = pick(conj, fair);
+    if (c < 0 && W > conjOver) c = pick(clause, minSide);
+    if (c < 0 && W > conjOver) c = pick(conj, minSide);
+    return c < 0 ? [[a, b]] : [...split(a, c), ...split(c + 1, b)];
+  };
+  const out = [];
+  let first = 0;
+  for (let i = 0; i < units.length; i++) {
+    if (!units[i].end && i !== units.length - 1) continue;
+    out.push(...split(first, i));
+    first = i + 1;
+  }
+  for (let k = 0; k < out.length && out.length > 1;) {
+    if (words(out[k][0], out[k][1]) > tail) { k++; continue; }
+    if (k > 0) { out[k - 1][1] = out[k][1]; out.splice(k, 1); }
+    else { out[1][0] = out[0][0]; out.splice(0, 1); }
+  }
+  // first piece keeps any lead-in, last keeps the trailing text
+  return out.map(([a, b], k) => src.slice(k ? units[a].a : 0, k === out.length - 1 ? src.length : units[b].b));
+}
+
+export function focusParts(md, { shortBeat = 30, longSentence = 25, tail = 3, phrases = null } = {}) {
+  const src = String(md ?? '');
+  const total = focusWordCount(src);
+  if (!total) return null;
+  const parts = [];
+  let pending = '';
+  let wi = 0;
+  const push = (kind, m, body, item = false) => {
+    const n = focusWordCount(body);
+    if (!n) { pending += `${body}\n\n`; return; }
+    parts.push({ kind, who: m?.[1] ?? null, mood: m?.[2] ? m[2].toLowerCase() : null, shout: !!m?.[3], md: pending + body, first: wi, last: wi + n - 1, ...(item ? { item: true } : {}) });
+    pending = '';
+    wi += n;
+  };
+  // Prose by sentences (a long paragraph packs them; math or code stays whole).
+  const sentences = (body) => {
+    if (focusWordCount(body) <= shortBeat || /\$|`/.test(body)) return [body];
+    const out = [];
+    let chunk = '';
+    for (const sent of body.split(/(?<=[.!?]["'’”)*_]*)\s+(?=\S)/)) {
+      const next = chunk ? `${chunk} ${sent}` : sent;
+      if (chunk && focusWordCount(next) > longSentence) { out.push(chunk); chunk = sent; }
+      else chunk = next;
+    }
+    if (chunk) out.push(chunk);
+    return out;
+  };
+  const pieces = (t) => (phrases ? phrasePieces(t, phrases) : sentences(t));
+  // A beat that opens with a SAY is that speaker's line throughout (as the
+  // comic draws it), until another SAY.
+  let say = null;
+  let firstPara = true;
+  for (const para of src.split(/\r?\n[ \t]*\r?\n/)) {
+    const m0 = PART_SAY_RE.exec(para);
+    if (m0 && (firstPara || say)) say = m0;
+    const m = m0 || say;
+    if (para.trim()) firstPara = false;
+    const body = m0 ? para.slice(m0[0].length) : para;
+    const kind = m ? 'say' : 'cap';
+    const quote = /^[ \t]*>/.test(body) && body.split('\n').every((l) => /^[ \t]*>/.test(l) || !l.trim());
+    const plain = quote ? body.replace(/^[ \t]*>[ \t]?/gm, '') : body;
+    const q = (t) => (quote ? t.split('\n').map((l) => `> ${l}`).join('\n') : t);
+    // A table steps whole: its rows mean nothing apart from the grid.
+    if (/^[ \t]*\|/m.test(plain) || (/\|/.test(plain) && /^[ \t]*:?-{3,}/m.test(plain))) { push(kind, m, body); continue; }
+    // Lists and headings (owner r7): the lead-in line is a step, each list
+    // item its own step (a long one cut as prose is), shown with its marker;
+    // a heading reads as a bold step of its own.
+    if (/^[ \t]*(?:[-*+]|\d{1,3}[.)]|#{1,6})[ \t]/m.test(plain)) {
+      for (const u of focusUnits(plain)) {
+        if (u.head) { push(kind, m, q(`**${u.text}**`)); continue; }
+        for (const piece of pieces(u.text)) push(kind, m, q(u.marker ? `${u.marker} ${piece.trim()}` : piece), !!u.marker);
+      }
+      continue;
+    }
+    if (phrases && !/\|/.test(plain)) {
+      for (const piece of phrasePieces(plain, phrases)) push(kind, m, quote ? `> ${piece.trim()}` : piece);
+      continue;
+    }
+    if (/\|/.test(body)) { push(kind, m, body); continue; }
+    for (const piece of sentences(body)) push(kind, m, piece);
+  }
+  if (pending && parts.length) parts[parts.length - 1].md += `\n\n${pending.trim()}`;
+  // short steps join the step before, same speaker only, never a list item's
+  for (let k = 1; k < parts.length;) {
+    const a = parts[k - 1];
+    const b = parts[k];
+    if (b.last - b.first + 1 <= tail && a.kind === b.kind && a.who === b.who && !a.item && !b.item) {
+      a.md = `${a.md}${b.kind === 'cap' && !/\n$/.test(a.md) ? ' ' : '\n\n'}${b.md}`;
+      a.last = b.last;
+      parts.splice(k, 1);
+    } else k++;
+  }
+  return wi === total ? parts : null;
+}
+
+/**
+ * One paragraph's lines as Focus units (owner r7): a heading, a list item
+ * (marker kept: "-" or "3." as written, so a lone item still reads as a list
+ * point or keeps its number) or the prose around them. An indented or lazy
+ * line continues the item above it.
+ */
+function focusUnits(text) {
+  const out = [];
+  let cur = null;
+  for (const line of String(text).split('\n')) {
+    const h = /^[ \t]{0,3}#{1,6}[ \t]+(.*)$/.exec(line);
+    const li = /^([ \t]*)([-*+]|\d{1,3}[.)])[ \t]+(.*)$/.exec(line);
+    if (h) { cur = null; out.push({ head: true, text: h[1].replace(/[ \t]+#+[ \t]*$/, '').trim() }); continue; }
+    if (li) { cur = { marker: /\d/.test(li[2]) ? li[2] : '-', text: li[3] }; out.push(cur); continue; }
+    if (!line.trim()) continue;
+    if (cur?.marker) { cur.text += `\n${line.trim()}`; continue; }
+    if (cur) { cur.text += `\n${line}`; continue; }
+    cur = { marker: null, text: line };
+    out.push(cur);
+  }
+  return out.filter((u) => u.text.trim());
+}
+
 /** Which phrase holds word `wi` (the first one before any word is spoken). */
 export function phraseAt(phrases, wi) {
   if (!phrases?.length) return -1;
@@ -370,9 +636,11 @@ const CUE_MARK_RE = /^\uE000(\d+)\uE001/;
  */
 function focusParse(md) {
   const cueIds = [];
+  const marks0 = [];
   let src = String(md ?? '')
     .replace(FOCUS_CUE_RE, (_, id) => ` \uE000${cueIds.push(id) - 1}\uE001 `)
-    .replace(/<!--[\s\S]*?-->/g, ' ');
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\n[ \t]*\n/g, '\n\uE004\n');
   const masked = maskMath(src, { inline: true });
   const math = masked.blocks;
   src = masked.text
@@ -383,7 +651,7 @@ function focusParse(md) {
     .replace(/^[ \t]*```[^\n]*$/gm, ' ')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
     .replace(/^[ \t]*>[ \t]?/gm, '')
-    .replace(/^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+/gm, '')
+    .replace(/^[ \t]*([-*+]|\d{1,3}[.)])[ \t]+/gm, (_, mk) => ` \uE002${marks0.push(/\d/.test(mk) ? mk : '\u2022') - 1}\uE003 `)
     .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gm, ' ')
     .replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gm, ' ')
     .replace(/\|/g, ' ')
@@ -392,8 +660,16 @@ function focusParse(md) {
   const marks = [];
   const st = { b: false, i: false, c: false };
   const alnum = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  // List items (owner r7): the item's marker on its first word (`item`), its
+  // number on every word of it (`li`), so Focus can step item by item.
+  let li = -1;
+  let nItems = 0;
+  let mk = null;
   for (const tok of src.split(/\s+/)) {
     if (!tok) continue;
+    if (tok === '\uE004') { li = -1; mk = null; continue; }
+    const im = /^\uE002(\d+)\uE003$/.exec(tok);
+    if (im) { li = nItems++; mk = marks0[Number(im[1])]; continue; }
     const parts = [];
     let buf = '';
     const flush = () => { if (buf) { parts.push({ t: 'x', v: buf, b: st.b, i: st.i, c: st.c }); buf = ''; } };
@@ -433,7 +709,9 @@ function focusParse(md) {
     if (!parts.length) continue;
     const plain = parts.map((p) => (p.t === 'm' ? mathPlain(p.v) : p.v)).join('');
     if (!plain.trim() && !parts.some((p) => p.t === 'm')) continue;
-    out.push({ plain: plain || '=', parts });
+    const w = { plain: plain || '=', parts };
+    if (li >= 0) { w.li = li; if (mk) { w.item = mk; mk = null; } }
+    out.push(w);
   }
   for (const mk of marks) if (mk.at > out.length) mk.at = out.length;
   return { words: out, marks };

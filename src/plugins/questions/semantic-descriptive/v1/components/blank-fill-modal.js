@@ -181,13 +181,13 @@ export class BlankFillModal extends LitElement {
       ({ sim, exact } = await scoreBlank(this.embed, val, this.accepted));
     } catch (err) {
       this._checking = false;
-      this._feedback = { state: 'retry', message: 'Something went wrong checking that — please try again.' };
+      this._feedback = { state: 'retry', message: 'Something went wrong checking that. Please try again.' };
       ErrorReporter.reportError(err, { source: 'semantic-descriptive@1', phase: 'tier3-modal-check' });
       return;
     }
     this._checking = false;
     if (sim >= this.thresholds.blank) {
-      this._feedback = { state: 'pass', message: exact ? '✓ Correct!' : `✓ Correct (similarity ${sim.toFixed(2)})` };
+      this._feedback = { state: 'pass', message: '✓ Correct!' };
       A11yAnnouncer.announce(`Correct. ${this.rubricLabel} resolved.`);
       setTimeout(() => {
         this.dispatchEvent(new CustomEvent('sd-modal-resolved', {
@@ -196,7 +196,7 @@ export class BlankFillModal extends LitElement {
         }));
       }, 500);
     } else {
-      this._feedback = { state: 'retry', message: `Not quite (${sim.toFixed(2)}) — try a hint` };
+      this._feedback = { state: 'retry', message: 'Not quite. Try a hint.' };
       this._shake = true;
       setTimeout(() => { this._shake = false; }, 350);
     }

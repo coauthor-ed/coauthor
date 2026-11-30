@@ -18,13 +18,14 @@
  * }
  * Aim for a mix: about half true, half false, so "always false" never wins.
  * Keyboard: Right arrow or T calls TRUE, Left arrow or F calls FALSE.
+ * Set-piece hook (a course's own world, ArcadeScene header): drawDoor(ctx, c, o) on the doors skin.
  */
 import { lookOf } from './lookProfile.js';
 import { ArcadeScene, drawIgloo } from './ArcadeScene.js';
 import { W, rr, font, mix, alpha, lighten, darken, drawFloor, drawBadge } from './SimLook.js';
 
 const HOW = {
-  cards: 'Swipe the card right if it is true, left if it is false - or tap the buttons.',
+  cards: 'Swipe the card right if it is true and left if it is false, or tap the buttons.',
   doors: 'Open the TRUE door or the FALSE door before the candle burns down.',
 };
 const CARD = { x: W / 2, y: 250, w: 420, h: 220 };
@@ -143,7 +144,7 @@ export class ArcadeJudgeScene extends ArcadeScene {
     const s = cur.s;
     if (said === s.truth) {
       this.right(x, y - 60, s);
-      if (!s.truth && s.myth) { pl.badge = 1.4; this.floatText('MYTH BUSTED', W / 2, CARD.y - 140, { bg: this.colors.s4, size: 20 }); }
+      if (!s.truth && s.myth) { pl.badge = 1.4; this.floatText('MYTH BUSTED', W / 2, CARD.y - 140, { bg: this.colors.s4, size: 20, slot: 'badge' }); }
       pl.out = { t: 0, dir: said ? 1 : -1, s, dx: cur.dx };
       if (this.cfg.skin === 'doors') pl.doorOpen = this._doorFor(said);
     } else {
@@ -266,6 +267,21 @@ export class ArcadeJudgeScene extends ArcadeScene {
     this.hit('call', { x, y, w, h: h + 6 }, truth);
   }
 
+  /**
+   * One door in the arcade world (doors skin): o = { x, base, truth, col, open 0..1, side, t }. Draws the door
+   * and its TRUE / FALSE word; returns the tap box { x, y, w, h }. Default: an igloo, the called one's doorway lit warm.
+   */
+  drawDoor(ctx, c, o) {
+    const iw = 210, ih = 140, { x, base, open } = o;
+    drawIgloo(ctx, c, { x, base: base - 6 * open, w: iw, h: ih, col: o.col, glow: open });
+    ctx.font = font(c, 800, 24, true);
+    ctx.fillStyle = c.label;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(o.truth ? 'TRUE' : 'FALSE', x, base - ih - 22);
+    return { x: x - iw / 2, y: base - ih - 44, w: iw, h: ih + 44 };
+  }
+
   _drawDoors(ctx, c, t) {
     const pl = this.play;
     if (!this.arcadeWorld()) drawFloor(ctx, c, 470, { col: mix(c.bgSurface, c.s2, 0.25), seams: true });
@@ -276,15 +292,9 @@ export class ArcadeJudgeScene extends ArcadeScene {
       const col = truth ? c.good : c.s6;
       const dx = side === 0 ? 150 : W - 150, dy = 372, dw = 150, dh = 186;
       const open = pl.doorOpen === side ? Math.min(1, (pl.out?.t ?? 1) * 1.6) : 0;
-      if (this.arcadeWorld()) {   // an igloo each: the called one's doorway lights up warm
-        const iw = 210, ih = 140, base = dy + dh / 2;
-        drawIgloo(ctx, c, { x: dx, base: base - 6 * open, w: iw, h: ih, col, glow: open });
-        ctx.font = font(c, 800, 24, true);
-        ctx.fillStyle = c.label;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truth ? 'TRUE' : 'FALSE', dx, base - ih - 22);
-        this.hit('door', { x: dx - iw / 2, y: base - ih - 44, w: iw, h: ih + 44 }, truth);
+      if (this.arcadeWorld()) {
+        const box = this.drawDoor(ctx, c, { x: dx, base: dy + dh / 2, truth, col, open, side, t });
+        this.hit('door', box, truth);
         continue;
       }
       ctx.fillStyle = darken(col, 0.55);

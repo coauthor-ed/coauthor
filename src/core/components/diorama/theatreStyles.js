@@ -162,6 +162,22 @@ export const theatreStyles = css`
   .th-win:has(.th-ctrls:not(.tray):not(.side)) .th-stage { border-radius: 0; box-shadow: none; }
   .th-ctrls:not(.tray):not(.side) { display: contents; }
 
+  /* The world lever on a phone (P-053): its own row of the window, between the
+     strip and the scene, so it is on screen whenever the scene is and never in
+     the tray. StoryTheatre counts its height wherever it counts the strip's. */
+  .th-lever {
+    flex: none;
+    position: relative;
+    z-index: 1;
+    border-inline: var(--th-rule) solid var(--border-color);
+  }
+  .th-win.floating.mini .th-lever { display: none; }
+  .th.max .th-lever { border-inline: 0; }
+  /* Focus held sideways leaves the slot's align-items at flex-start (_fit): in full view the window still fills it. */
+  .th.max .th-win.has-lever { align-self: stretch; }
+  .th.rail .th-lever { border-top: 0; }
+  .th[data-tray='over'] .th-win.has-lever .th-ctrls.tray.open { top: var(--th-tray-top, 50px); }
+
   /* scene controls in a column beside the scene (a wide box where the scene
      is limited by height, so the spare width is free); --ctrl-w set by the controller */
   .th-win.ctrl-side { display: grid; grid-template-columns: minmax(0, 1fr) var(--ctrl-w, 240px); grid-template-rows: auto auto; }
@@ -182,9 +198,26 @@ export const theatreStyles = css`
     border-radius: 0 0 var(--th-r) 0;
   }
   .th-win.ctrl-side { box-shadow: var(--card-shadow); border-radius: 0 0 var(--th-r) var(--th-r); }
+  /* Controls outside the frame (a host's choice, r11). Placed (data-ctrl-out):
+     a card of their own, right of the panel (beside) or at the top of the
+     column right of the window (col). Not placed: a list under the scene. */
+  .th-ctrls.out { grid-column: auto; grid-row: auto; border-left-style: solid; border-top: 0; border-radius: 0 0 var(--th-r) var(--th-r); overflow: visible; }
+  .th-win[data-ctrl-out] > .th-ctrls.out {
+    position: absolute; z-index: 5; box-sizing: border-box;
+    left: var(--ctrl-out-l, calc(100% + 10px)); top: var(--ctrl-out-t, 0px); width: var(--ctrl-out-w, 240px);
+    max-height: calc(100% - var(--ctrl-out-t, 0px)); overflow-y: auto;
+    padding: 8px 10px; border: var(--th-rule) solid var(--border-color); border-radius: var(--th-r); box-shadow: var(--card-shadow);
+  }
+  .th-ctrls.out .cb-sim-controls { flex-direction: column; align-items: stretch; }
+  .th-ctrls.out .cb-sim-controls > * { max-width: 100%; }
+  .th-ctrls.out .cb-sim-btn { align-self: flex-start; }
   .th.max .th-win.ctrl-side { grid-template-rows: auto minmax(0, 1fr); box-shadow: none; border-radius: 0; }
   .th.max .th-win.ctrl-side > .th-stage, .th.max .th-ctrls.side { border-radius: 0; border-bottom: 0; }
   .th.max .th-ctrls.side { border-right: 0; }
+  .th-win.ctrl-side.has-lever { grid-template-rows: auto auto auto; }
+  .th.max .th-win.ctrl-side.has-lever { grid-template-rows: auto auto minmax(0, 1fr); }
+  .th-win.ctrl-side.has-lever > .th-lever { grid-column: 1 / -1; grid-row: 2; }
+  .th-win.ctrl-side.has-lever > .th-stage, .th-win.ctrl-side.has-lever > .th-ctrls.side { grid-row: 3; }
   /* an invisible copy of the bar, measured by the controller to decide where it goes */
   .th-probe { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; z-index: -1; }
 
@@ -512,6 +545,8 @@ export const theatreStyles = css`
      gets the strip's height back. The window keeps only the strip's top
      rule; the rail sits in the window's right padding. ── */
   .th.rail { --th-rail: 40px; }
+  .th.rail.fold { --th-rail: 0px; }
+  .th.rail.fold .th-win { padding-right: 0; }
   .th.rail .th-win { padding-right: var(--th-rail); border-top: var(--th-rule) solid; }
   .th.rail .th-win > .cb-stage-head {
     position: absolute;

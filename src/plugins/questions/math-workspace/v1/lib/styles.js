@@ -43,6 +43,8 @@ export const mwBaseStyles = css`
     --prompt-background-color: var(--primary-light);
   }
   math-field::part(menu-toggle) { display: none; }
+  /* MathLive's empty-field prompt is a fixed light grey (1.9:1); use the muted ink token. */
+  math-field::part(placeholder) { color: var(--text-muted); }
   /* The plugin's own keypad has a full-keyboard key, so the in-field toggle
      only costs width (MathLive still opens its keyboard on touch). */
   math-field::part(virtual-keyboard-toggle) { display: none; }
@@ -91,6 +93,8 @@ export const mwBaseStyles = css`
   .chip:active:not(:disabled) { transform: translateY(3px); box-shadow: none; }
   .chip:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
   .chip:disabled { opacity: 0.5; cursor: default; }
+  /* A verdict chip (the learner's locked pick) stays fully legible; only the unpicked ones fade. */
+  .chip.ok:disabled, .chip.bad:disabled { opacity: 1; }
   .chip.primary { background: var(--primary-color); border-color: var(--primary-hover); color: var(--on-primary); box-shadow: 0 3px 0 var(--primary-hover); }
   .chip.ok { background: var(--mw-ok-fill); border-color: var(--mw-ok-lip); color: var(--mw-on-fill); box-shadow: 0 3px 0 var(--mw-ok-lip); }
   .chip.bad { background: var(--mw-bad-fill); border-color: var(--mw-bad-lip); color: var(--mw-on-fill); box-shadow: 0 3px 0 var(--mw-bad-lip); }
@@ -119,6 +123,11 @@ export const mwBaseStyles = css`
   .icon-btn svg { width: 18px; height: 18px; }
   .icon-btn.go { color: var(--mw-on-fill); background: var(--mw-ok-fill); border-color: var(--mw-ok-lip); box-shadow: 0 2px 0 var(--mw-ok-lip); }
   .icon-btn.del:hover { color: var(--mw-bad-fill); border-color: var(--mw-bad-fill); }
+  /* Touch: every tap target at least 44 px (chips, small chips, icon buttons). */
+  @media (max-width: 520px), (pointer: coarse) {
+    .chip, .chip.sm { min-height: 44px; }
+    .icon-btn { width: 44px; height: 44px; }
+  }
 
   /* ---- speech-ish feedback bubbles -------------------------------- */
   .bubble {
@@ -351,8 +360,19 @@ export const mwTrailStyles = css`
     border-color: var(--primary-hover);
     box-shadow: 0 4px 0 var(--primary-hover);
     color: var(--on-primary);
-    font-size: 0.72rem;
-    letter-spacing: 0.04em;
+    /* START/LHS/RHS is a word, not a numeral: it takes the body face and
+       grows into a pill rather than spill out of the 40px box. A look's
+       display face can be far wider (story mode's Dela Gothic One sets
+       START at 54px); centred with translate so mw-pop's transform stays free. */
+    font-family: var(--font-family);
+    font-size: max(12px, 0.66rem);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    width: auto;
+    min-width: var(--mw-node);
+    padding: 0 4px;
+    left: 50%;
+    translate: -50% 0;
   }
   .node.active {
     border-color: var(--primary-color);
@@ -487,7 +507,7 @@ export const mwTrailStyles = css`
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
   .tools .spacer { flex: 1 1 auto; }
   .fork { margin-top: 10px; padding: 12px; }
-  .fork-title { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .fork-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 10px; }
   .fork-chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .fork-chips .chip { font-family: var(--font-family); font-weight: var(--fw-strong); }
   .ghost-branch {
@@ -524,12 +544,20 @@ export const mwTrailStyles = css`
   .cy-val.t { color: var(--success-text); }
   .cy-val.f { color: var(--error-text); }
 
+  /* A line being edited lets its two buttons drop under the field rather
+     than squeezing the equation out of sight. Looks only. */
+  @media (max-width: 520px) {
+    .line-top { flex-wrap: wrap; justify-content: flex-end; }
+    .line-top .mf-wrap, .line-top .preview { flex: 1 1 150px; min-width: 0; }
+  }
+
   @media (max-width: 520px) {
     :host { --mw-rail: 40px; --mw-node: 34px; --mw-gap: 12px; }
     .board { padding: 14px 8px 12px; border-radius: var(--radius-md); }
     math-field, .line .preview { font-size: 1.15rem; }
     .start-card { font-size: 1.12rem; }
     .node { font-size: 0.85rem; border-width: 3px; }
+    .node.start { font-size: max(12px, 0.6rem); letter-spacing: 0; padding: 0 3px; }
     .node svg { width: 18px; height: 18px; }
   }
 

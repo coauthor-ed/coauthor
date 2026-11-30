@@ -1,14 +1,14 @@
-import { AppShell } from './ui/AppShell.js';
-import { Router } from './ui/Router.js';
-import { CourseSourceManager } from './core/CourseSourceManager.js';
-import { UpdateManager } from './core/UpdateManager.js';
-import { EventBus } from './core/EventBus.js';
 import { appUrl } from './core/basePath.js';
-import { registerShowcaseSource } from './core/ShowcaseService.js';
 import { InstallPrompt } from './core/InstallPrompt.js';
+import { isHomeHash, hasDatabase, isReturning, landingConfig, prefetchCard, firstWarmSettled } from './ui/first/firstVisit.js';
 
-// Define custom elements
-customElements.define('app-shell', AppShell);
+// Two boots (landing revamp):
+// a new visitor on the home route gets <first-screen> WITHOUT AppShell (fast
+// first card), and the full app boots the moment they leave home (Show me
+// around, Continue in the actual lesson, any link). Everyone else (a
+// returning learner, a console, a teaching phone, any deep link or preview)
+// boots the full app at once, exactly as before. AppShell, Router and
+// UpdateManager are dynamic imports inside bootFull() for that reason.
 
 // preview=true is checked ahead of the SW registration below (not just by
 // ContentLoader/LessonEngine/TestEngine, which each check it independently
@@ -21,8 +21,8 @@ customElements.define('app-shell', AppShell);
 // the file that's on disk right now, not a cached copy from before the fix.
 const isPreviewSession = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
 
-if ('serviceWorker' in navigator) {
-  if (isPreviewSession) {
+if ('serviceWorker' in navigator && isPreviewSession) {
+  {
     // Deliberately does NOT call reg.unregister() here (an earlier version
     // of this file did). That relied on unregister() leaving an
     // already-loading page's SW control alone per spec — a nuance that
@@ -66,41 +66,82 @@ if ('serviceWorker' in navigator) {
         keys.filter((k) => k.startsWith('coauthor-') && k !== 'coauthor-bridge-v1').forEach((k) => caches.delete(k));
       });
     }
-  } else {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register(appUrl('sw.js'))
-        .then(registration => {
-          console.log('SW registered: ', registration);
-        })
-        .catch(registrationError => {
-          console.log('SW registration failed: ', registrationError);
-        });
+  }
+}
 
-      // Was dead code — defined but never called anywhere in src/ (only
-      // UpdateManager.applyUpdate() was, from UpdateToast.js). Without this,
-      // `sw.js`'s update-available broadcast and updatefound/statechange are
-      // never listened for, so a fix shipped after a student has already
-      // loaded the app can never reach them (cross-device-sync sprint,
-      // Stage 3 — promoted from housekeeping to blocking for exactly that
-      // reason once public hosting is the point of shipping at all).
-      UpdateManager.init();
+// The real (non-preview) SW registration, update listener and persistent
+// storage request. On a new visitor's first screen it waits until the first
+// two poster cards are deep-warmed (D55), so the precache never competes
+// with them and a second visit is fast and offline.
+// Also called once from bootFirst() (D55), at idle after the first two deep
+// warm-ups; the flag keeps a later bootFull() from registering twice.
+let swRegistered = false;
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator) || isPreviewSession || swRegistered) return;
+  swRegistered = true;
+  const run = () => {
+    navigator.serviceWorker.register(appUrl('sw.js'))
+      .then(registration => {
+        console.log('SW registered: ', registration);
+      })
+      .catch(registrationError => {
+        console.log('SW registration failed: ', registrationError);
+      });
 
-      // Request persistent storage
-      if (navigator.storage && navigator.storage.persist) {
-        navigator.storage.persist().then(isPersisted => {
-          console.log(`Storage persisted: ${isPersisted}`);
-          // A refusal used to be visible only in devtools — the difference
-          // between durable storage and silent eviction under storage
-          // pressure was invisible to parent and student alike.
-          if (!isPersisted) {
-            EventBus.emit('ui:toast', {
-              icon: '⚠️',
-              text: 'This device may clear saved progress under low storage. Consider freeing up space.',
-            });
-          }
-        });
+    // Was dead code — defined but never called anywhere in src/ (only
+    // UpdateManager.applyUpdate() was, from UpdateToast.js). Without this,
+    // `sw.js`'s update-available broadcast and updatefound/statechange are
+    // never listened for, so a fix shipped after a student has already
+    // loaded the app can never reach them (cross-device-sync sprint,
+    // Stage 3 — promoted from housekeeping to blocking for exactly that
+    // reason once public hosting is the point of shipping at all).
+    import('./core/UpdateManager.js').then(({ UpdateManager }) => UpdateManager.init()).catch((e) => console.warn('[boot] UpdateManager:', e));
+
+    askPersistWhenCommitted();
+  };
+  if (document.readyState === 'complete') run();
+  else window.addEventListener('load', run, { once: true });
+}
+
+// Persistent storage (D59, 15-audit #5): not on the first screen and not in
+// a try lesson. There the profile is an unnamed auto one, Firefox opens a
+// permission prompt on the first tap, and a refusal toast covers slide 1.
+// Ask once the visitor goes somewhere that keeps real progress: a real
+// lesson (Continue), the shelf of the full app, Discover or the parent area.
+const TRY_LESSON_RE = /coauthor-showcase\/lessons\/try-/;
+let persistAsked = false;
+function persistMomentNow() {
+  const h = String(window.location.hash || '');
+  if (TRY_LESSON_RE.test(h) || /^#\/try\//.test(h)) return false;
+  if (isHomeHash(h)) return !firstBooted;
+  return true;
+}
+function askPersistWhenCommitted() {
+  if (persistAsked) return;
+  if (persistMomentNow()) { requestPersistentStorage(); return; }
+  const onHash = () => {
+    if (!persistMomentNow()) return;
+    window.removeEventListener('hashchange', onHash);
+    requestPersistentStorage();
+  };
+  window.addEventListener('hashchange', onHash);
+}
+function requestPersistentStorage() {
+  if (persistAsked) return;
+  persistAsked = true;
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().then(isPersisted => {
+      console.log(`Storage persisted: ${isPersisted}`);
+      // A refusal used to be visible only in devtools — the difference
+      // between durable storage and silent eviction under storage
+      // pressure was invisible to parent and student alike.
+      if (!isPersisted) {
+        import('./core/EventBus.js').then(({ EventBus }) => EventBus.emit('ui:toast', {
+          icon: '⚠️',
+          text: 'This device may clear saved progress under low storage. Consider freeing up space.',
+        }));
       }
-    });
+    }).catch(() => {});
   }
 }
 
@@ -117,6 +158,7 @@ async function bootstrapEphemeralPreviewSource() {
   const remoteManifestUrl = new URLSearchParams(window.location.search).get('remoteManifestUrl');
   if (!remoteManifestUrl) return;
   try {
+    const { CourseSourceManager } = await import('./core/CourseSourceManager.js');
     await CourseSourceManager.registerEphemeralFromManifestUrl(remoteManifestUrl);
   } catch (e) {
     console.error('[preview] Could not register remote preview source:', e);
@@ -135,14 +177,117 @@ async function bootstrapEphemeralPreviewSource() {
 
 // Chrome offers the install once, early: keep it for the add-course page (Q-53b).
 InstallPrompt.start();
+// Dynamic, not static: ShowcaseService pulls CourseSourceManager -> ProgressStore -> 16 migrations -> idb,
+// six import levels that a static import made every boot path wait on before any code ran (02f).
+const showcaseReady = import('./core/ShowcaseService.js').then((m) => m.registerShowcaseSource())
+  .catch((e) => console.warn('[boot] showcase source not registered:', e?.message));
 
-// Initialize Router
-registerShowcaseSource();
-await bootstrapEphemeralPreviewSource();
-const router = new Router();
-router.init();
+let fullBooted = false;
+async function bootFull() {
+  if (fullBooted) return;
+  fullBooted = true;
+  const [{ AppShell }, { Router }] = await Promise.all([import('./ui/AppShell.js'), import('./ui/Router.js')]);
+  if (!customElements.get('app-shell')) customElements.define('app-shell', AppShell);
+  registerServiceWorker();
+  await showcaseReady;
+  await bootstrapEphemeralPreviewSource();
+  const router = new Router();
+  router.init();
+  const appContainer = document.getElementById('app');
+  appContainer.replaceChildren(document.createElement('app-shell'));
+}
 
-// Mount AppShell
-const appContainer = document.getElementById('app');
-const appShell = document.createElement('app-shell');
-appContainer.appendChild(appShell);
+// Leaving the first screen loads the full app shell and a heavier page
+// (#/welcome, Discover, onboarding): Quill waits on screen from the tap
+// until AppShell says the page is drawn ('view:shown'), capped at 20 s.
+function navLoaderLabel(hash = window.location.hash) {
+  if (/^#\/welcome/.test(hash)) return 'Getting the tour ready';
+  if (/^#\/discover/.test(hash)) return 'Opening the course library';
+  if (/^#\/(start|parent)/.test(hash)) return 'Getting set up';
+  return 'Loading';
+}
+function showNavLoader() {
+  if (document.getElementById('nav-loader')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'nav-loader';
+  wrap.setAttribute('role', 'status');
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--bg-base);color:var(--text-muted);';
+  const loader = document.createElement('quill-loader');
+  loader.setAttribute('size', '96');
+  loader.setAttribute('label', navLoaderLabel() + '...');
+  wrap.appendChild(loader);
+  document.body.appendChild(wrap);
+  import('./ui/components/QuillLoader.js').catch(() => {});
+  let done = false;
+  const hide = () => {
+    if (done) return;
+    done = true;
+    wrap.remove();
+  };
+  setTimeout(hide, 20000);
+  import('./core/EventBus.js').then(({ EventBus }) => {
+    const off = () => { hide(); EventBus.off('view:shown', off); };
+    EventBus.on('view:shown', off);
+  }).catch(hide);
+}
+
+let firstBooted = false;
+async function bootFirst() {
+  firstBooted = true;
+  // v2 poster wall (D48): nothing heavy before a tap; FirstScreen warms the try lessons at idle.
+  await Promise.all([import('./ui/first/FirstScreen.js'), showcaseReady]);
+  document.getElementById('app').replaceChildren(document.createElement('first-screen'));
+  firstWarmSettled().then(() => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(registerServiceWorker, { timeout: 3000 });
+    else setTimeout(registerServiceWorker, 200);
+  });
+  const onHash = () => {
+    if (isHomeHash()) return;
+    window.removeEventListener('hashchange', onHash);
+    showNavLoader();
+    bootFull();
+  };
+  window.addEventListener('hashchange', onHash);
+}
+
+async function isNewVisitor() {
+  if (isPreviewSession || !isHomeHash()) return false;
+  if (new URLSearchParams(window.location.search).has('remoteManifestUrl')) return false;
+  // A device with a database is probably returning: start fetching the shell now.
+  if ((await hasDatabase()) !== false) import('./ui/AppShell.js').catch(() => {});
+  try {
+    return !(await isReturning());
+  } catch (e) {
+    console.warn('[boot] first-visit check failed, booting the full app:', e);
+    return false;
+  }
+}
+
+// Embed route #/try/<cardId> (org site iframe, brief 02e item 5): one first-screen card, slim
+// path like the first screen (no AppShell, no SW registration) for every device.
+function tryCardId(hash = window.location.hash) {
+  const m = /^#\/try\/([a-z0-9-]+)(?:\?|$)/i.exec(String(hash || ''));
+  return m ? m[1] : '';
+}
+
+async function bootTry(id) {
+  landingConfig().then((cfg) => prefetchCard((cfg.cards || []).find((c) => c?.id === id)?.item)).catch(() => {});
+  await Promise.all([import('./ui/first/TryCard.js'), showcaseReady]);
+  const el = document.createElement('try-card');
+  el.setAttribute('card-id', id);
+  document.getElementById('app').replaceChildren(el);
+  const onHash = () => {
+    if (tryCardId()) return;
+    window.removeEventListener('hashchange', onHash);
+    bootFull();
+  };
+  window.addEventListener('hashchange', onHash);
+}
+
+// The full app and the first screen have no try route: arriving at one from them reloads into the slim path.
+let tryBooted = false;
+window.addEventListener('hashchange', () => { if (!tryBooted && tryCardId() && !isPreviewSession) window.location.reload(); });
+
+if (tryCardId() && !isPreviewSession) { tryBooted = true; await bootTry(tryCardId()); }
+else if (await isNewVisitor()) await bootFirst();
+else await bootFull();

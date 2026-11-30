@@ -1,7 +1,8 @@
 /**
  * Cross-device merge engine (Q-104, serverless-sync-options sec 15.5 step 1).
  *
- * Pure: no DOM, no IndexedDB, no clock, no crypto. Every transport (file,
+ * Pure: no DOM, no IndexedDB, no crypto; the clock only through an optional
+ * `now` (default Date.now()) for the P-143 clock guard (metaRows.latestBound). Every transport (file,
  * link, QR, WebRTC) only moves a SNAPSHOT; this file decides how two
  * snapshots combine. Each per-store rule is a join: commutative,
  * associative and idempotent, so devices may merge in any order, through a
@@ -10,22 +11,32 @@
  *
  * A snapshot is plain data:
  *   { profiles: [...], lessonProgress: [...], testAttempts: [...],
- *     questionAttempts: [...], xpEvents: [...], courseNotes: [...],
- *     enrollments: [...] }
+ *     questionAttempts: [...], calibrationEvents: [...], xpEvents: [...], courseNotes: [...],
+ *     enrollments: [...], practiceTests: [...],
+ *     answerSummaries: [...], answerDays: [...],
+ *     parentSettings: [...], deletedAttempts: [...], answersBefore: [...] }
+ *     (the last three: meta rows, metaRows.js)
  * Every row carries profileId, so profiles never mix (keys include it).
  *
- * Rules (the table in untracked/november-impl/Q-104/NOTES.md):
+ * Rules:
  *   lessonProgress    completion is OR with the earliest completedAt; the
  *                     resume pointer and every other field come whole from
  *                     one row (highest lastUpdated, then canonical JSON);
  *                     lastUpdated / lastAccessedAt take the max.
  *   testAttempts      union; for one attemptId a submitted row beats an
  *                     in-progress one, then lastUpdated, then canonical.
- *                     lastAccessedAt takes the max. Nothing is deleted.
+ *                     lastAccessedAt takes the max. Nothing is deleted,
+ *                     except an attempt with a deletedAttempts row.
  *                     Two in-progress copies (D55): every answer kept, the
  *                     later answeredAt per position; resume at the first
  *                     unanswered position (joinOpenAttempt).
- *   questionAttempts  union (append-only, unique attemptKey).
+ *   questionAttempts  union (append-only, unique attemptKey), minus the rows
+ *                     the merged folds cover (P-143, below).
+ *   answerSummaries   one fold per question (practice/history.js): rank
+ *                     [before, n, canonical], the max wins whole.
+ *   answerDays        one fold per local day: rank [n, run fact count, canonical], max wins.
+ *   answersBefore     the watermark (meta answers_before_<pid>): max day.
+ *   calibrationEvents union (append-only, unique eventKey), same join.
  *   xpEvents          union by [profileId, sourceKey] (old rows without one:
  *                     reason + time + points); the earliest award wins
  *                     (derive.js pickRow). The local autoincrement id never
@@ -35,14 +46,38 @@
  *                     concurrent edit is never lost.
  *   enrollments       last writer wins by rev, updatedAt, deviceId; enrolledAt
  *                     takes the min, lastAccessedAt the max.
+ *   practiceTests     newest wins (updatedAt, else createdAt, then canonical);
+ *                     a deleted one (deletedAt: a tombstone, no questions)
+ *                     beats any live copy whatever the clocks say, so a
+ *                     delete never comes back (P-055).
+ *   parentSettings    per field, the newest change wins (P-056,
+ *                     parentSettings.js joinSettings).
+ *   deletedAttempts   union, the earliest delete. The testAttempts row it
+ *                     names is removed from the merge and from the device,
+ *                     whatever the clocks say: a retake's delete is final.
  *   profiles          union by profileId; personIds union. Applying never
  *                     overwrites a local profile row (name, avatar, look stay).
+ * Covered rows (P-143, docs/practice-record-cleanup.md step 3): a
+ * questionAttempts row whose day < max(its question's merged summary.before,
+ * the merged watermark) is already inside a fold. mergeSnapshots and
+ * planMerge drop it, buildSnapshot and rowsToSend never send it, so it is
+ * never written back (an older app keeps resending such rows: they stop
+ * here). The bound is the max of both, not history.isCovered's "summary
+ * else watermark": the filter must only grow as the joins grow, or the merge
+ * order would matter. Rows between the two bounds stay readable locally
+ * until the next compaction folds them (history.splitHistory).
  * Derived values (streak, flasks, XP total, level, lamps, badges) are never
  * merged: they are recomputed from the merged rows (practice/derive.js).
  */
 import { canonical, pickRow, xpKeyOf, toRun, localDay } from '../practice/derive.js';
+import { joinSettings } from '../parentSettings.js';
+import { META_STORES, cleanMetaRow, okBound } from './metaRows.js';
+import { answerDay, splitHistory, SUMMARY_FIELDS, DAY_FIELDS, ANSWER_STORES, watermarkKey } from '../practice/history.js';
 
-export const SYNC_STORES = ['lessonProgress', 'testAttempts', 'questionAttempts', 'xpEvents', 'courseNotes', 'enrollments'];
+/** The object stores that travel as they are. */
+export const IDB_SYNC_STORES = ['lessonProgress', 'testAttempts', 'questionAttempts', 'xpEvents', 'courseNotes', 'enrollments', 'calibrationEvents', 'practiceTests', 'answerSummaries', 'answerDays'];
+/** Every list in a snapshot: those stores, then the meta rows that travel. */
+export const SYNC_STORES = [...IDB_SYNC_STORES, ...META_STORES];
 export const NOTE_KEEP = 5;
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -85,14 +120,22 @@ export const KEY_OF = {
   lessonProgress: (r) => `${r.profileId}|${r.lessonId}`,
   testAttempts: (r) => `${r.profileId}|${r.attemptId}`,
   questionAttempts: (r) => `${r.profileId}|${r.attemptKey}`,
+  calibrationEvents: (r) => `${r.profileId}|${r.eventKey}`,
   xpEvents: (r) => (r.sourceKey ? xpKeyOf(r) : `${r.profileId}|${r.reason}:${r.timestamp ?? r.at}:${Math.round(r.points) || 0}`),
   courseNotes: (r) => `${r.profileId}|${r.bundleId}|${r.noteKey}`,
   enrollments: (r) => `${r.profileId}|${r.courseId}`,
+  practiceTests: (r) => `${r.profileId}|${r.practiceTestId}`,
+  parentSettings: (r) => String(r.profileId),
+  deletedAttempts: (r) => `${r.profileId}|${r.attemptId}`,
+  answerSummaries: (r) => `${r.profileId}|${r.questionKey}`,
+  answerDays: (r) => `${r.profileId}|${r.day}`,
+  answersBefore: (r) => String(r.profileId),
 };
 
 /* ------------------------------------------------------------ joins */
 
-const LP_LATTICE = ['completed', 'completedAt', 'lastUpdated', 'lastAccessedAt'];
+const LP_SETS = ['seenDetours', 'compressed', 'expanded', 'forksTaken']; // Q-135a: grow-only id lists, merged by union
+const LP_LATTICE = ['completed', 'completedAt', 'lastUpdated', 'lastAccessedAt', ...LP_SETS];
 function joinLessonProgress(a, b) {
   const rank = (r) => [num(r.lastUpdated) ?? -Infinity, canonical(omit(r, LP_LATTICE))];
   const w = cmpRank(rank(a), rank(b)) >= 0 ? a : b;
@@ -102,6 +145,10 @@ function joinLessonProgress(a, b) {
   setIf(out, 'completedAt', minOf(a.completedAt, b.completedAt));
   setIf(out, 'lastUpdated', maxOf(a.lastUpdated, b.lastUpdated));
   setIf(out, 'lastAccessedAt', maxOf(a.lastAccessedAt, b.lastAccessedAt));
+  for (const k of LP_SETS) {
+    const u = [...new Set([...(Array.isArray(a[k]) ? a[k] : []), ...(Array.isArray(b[k]) ? b[k] : [])])].sort();
+    if (u.length) out[k] = u; else delete out[k];
+  }
   return out;
 }
 
@@ -190,6 +237,15 @@ function joinEnrollment(a, b) {
   return out;
 }
 
+/**
+ * practiceTests (P-055). A test is written once and never edited in place, so
+ * a delete is final: the tombstone wins even from a device with a slow clock.
+ */
+function joinPracticeTest(a, b) {
+  const rank = (r) => [r.deletedAt ? 1 : 0, num(r.updatedAt) ?? num(r.createdAt) ?? -Infinity, canonical(r)];
+  return cmpRank(rank(a), rank(b)) >= 0 ? a : b;
+}
+
 function noteVersions(r) {
   const v = [{ text: String(r.text ?? ''), savedAt: num(r.savedAt) ?? 0 }];
   (Array.isArray(r.otherVersions) ? r.otherVersions : []).forEach((o) => {
@@ -219,15 +275,78 @@ function joinProfile(a, b) {
   return { ...w, personIds: ids };
 }
 
+const runCount = (r) => (r.runs && typeof r.runs === 'object' ? Object.keys(r.runs).length : 0);
+const dayRank = (r) => [num(r.n) ?? -1, runCount(r), canonical(r)];
 export const JOIN = {
   profiles: joinProfile,
   lessonProgress: joinLessonProgress,
   testAttempts: joinTestAttempt,
   questionAttempts: (a, b) => pickRow('attempts', a, b),
+  calibrationEvents: (a, b) => pickRow('attempts', a, b),
   xpEvents: (a, b) => pickRow('xp', a, b),
   courseNotes: joinNote,
   enrollments: joinEnrollment,
+  practiceTests: joinPracticeTest,
+  parentSettings: (a, b) => ({ profileId: a.profileId, ...joinSettings(a, b) }),
+  deletedAttempts: (a, b) => (cmpRank([num(a.deletedAt) ?? Infinity, canonical(a)], [num(b.deletedAt) ?? Infinity, canonical(b)]) <= 0 ? a : b),
+  answerSummaries: (a, b) => (cmpRank([String(a.before), num(a.n) ?? -1, canonical(a)], [String(b.before), num(b.n) ?? -1, canonical(b)]) >= 0 ? a : b),
+  // Rank [n, run facts, canonical]: compaction may add a run fact to an existing day row with the same n (D14e).
+  answerDays: (a, b) => (cmpRank(dayRank(a), dayRank(b)) >= 0 ? a : b),
+  answersBefore: (a, b) => (String(a.before) >= String(b.before) ? a : b),
 };
+
+/* ---------------------------------------------- covered rows (P-143) */
+
+/** One child's fold bounds: { q: Map questionKey -> before, before: watermark|null }. */
+function childBounds(summaries = [], marks = [], now = Date.now()) {
+  const q = new Map();
+  let before = null;
+  // A bound later than metaRows.latestBound(now) covers nothing (clock guard, D14a).
+  for (const s of summaries) {
+    if (!s || !s.questionKey || !okBound(s.before, now)) continue;
+    const o = q.get(s.questionKey);
+    if (!o || s.before > o) q.set(s.questionKey, s.before);
+  }
+  for (const m of marks) if (m && okBound(m.before, now) && (!before || m.before > before)) before = m.before;
+  return { q, before };
+}
+
+/** Join of two childBounds (max per question, max watermark). */
+export function joinBounds(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const q = new Map(a.q);
+  b.q.forEach((v, k) => { if (!q.has(k) || v > q.get(k)) q.set(k, v); });
+  return { q, before: !a.before ? b.before : !b.before || a.before >= b.before ? a.before : b.before };
+}
+
+/** Map profileId -> childBounds, from a snapshot's answerSummaries + answersBefore. */
+export function answerBounds(snap = {}, now = Date.now()) {
+  const by = new Map();
+  const get = (pid) => by.get(pid) || by.set(pid, { s: [], m: [] }).get(pid);
+  (snap.answerSummaries || []).forEach((r) => r && get(r.profileId).s.push(r));
+  (snap.answersBefore || []).forEach((r) => r && get(r.profileId).m.push(r));
+  return new Map([...by.entries()].map(([pid, x]) => [pid, childBounds(x.s, x.m, now)]));
+}
+
+/** childBounds of one child's rows (rowsByStore of one profile). */
+export const boundsOf = (rowsByStore = {}, now = Date.now()) => childBounds(rowsByStore.answerSummaries, rowsByStore.answersBefore, now);
+
+/** True when b (childBounds) covers the questionAttempts row: day < max(summary.before, watermark). */
+export function coveredBy(b, row) {
+  if (!b || !row || !row.questionKey) return false;
+  const day = answerDay(row);
+  if (!day) return false;
+  const s = b.q.get(row.questionKey);
+  const bound = s && (!b.before || s > b.before) ? s : b.before;
+  return !!bound && day < bound;
+}
+
+/** questionAttempts rows not covered; bounds: Map profileId -> childBounds. */
+export function dropCovered(rows = [], bounds = new Map()) {
+  if (!bounds.size) return rows;
+  return rows.filter((r) => !coveredBy(bounds.get(r?.profileId), r));
+}
 
 /* ----------------------------------------------------------- merges */
 
@@ -249,10 +368,19 @@ export function mergeStore(store, a = [], b = []) {
   return [...m.entries()].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map((e) => e[1]);
 }
 
+/** testAttempts rows without the ones a retake deleted (P-056). */
+export function liveAttempts(attempts = [], deleted = []) {
+  if (!deleted.length) return attempts;
+  const gone = new Set(deleted.map(KEY_OF.deletedAttempts));
+  return attempts.filter((r) => !gone.has(KEY_OF.testAttempts(r)));
+}
+
 /** merge(a, b): commutative, associative, idempotent. */
-export function mergeSnapshots(a = {}, b = {}) {
+export function mergeSnapshots(a = {}, b = {}, { now = Date.now() } = {}) {
   const out = { profiles: mergeStore('profiles', a.profiles, b.profiles) };
   for (const s of SYNC_STORES) out[s] = mergeStore(s, a[s], b[s]);
+  out.testAttempts = liveAttempts(out.testAttempts, out.deletedAttempts);
+  out.questionAttempts = dropCovered(out.questionAttempts, answerBounds(out, now));
   return out;
 }
 
@@ -312,12 +440,14 @@ export function matchProfiles(incoming = [], local = [], links = {}) {
 
 /**
  * What applying `incoming` (already remapped) to `local` writes.
- * Returns { puts: { store: rows }, counts: { store: n }, total }.
- * Never deletes. A local profile row is never overwritten; only a profile
+ * Returns { puts: { store: rows }, dels: { testAttempts: rows }, counts: { store: n }, total }.
+ * questionAttempts rows the merged folds cover are left out (P-143).
+ * The only deletes are finished or stale attempts named by a deletedAttempts
+ * row; that row is what gets counted. A local profile row is never overwritten; only a profile
  * new to this device is added. xpEvents puts keep the local autoincrement
  * id of the row they replace. Applying the same file twice plans 0 writes.
  */
-export function planMerge(local, incoming) {
+export function planMerge(local, incoming, { now = Date.now() } = {}) {
   const puts = {}, counts = {};
   let total = 0;
   const localProfiles = new Set((local.profiles || []).map((p) => p.profileId));
@@ -328,11 +458,23 @@ export function planMerge(local, incoming) {
   });
   if (newProfiles.length) { puts.profiles = newProfiles; counts.profiles = newProfiles.length; total += newProfiles.length; }
 
+  const gone = mergeStore('deletedAttempts', local.deletedAttempts, incoming.deletedAttempts);
+  const dels = { testAttempts: [] };
+  if (gone.length) {
+    const live = new Set(liveAttempts(local.testAttempts, gone));
+    dels.testAttempts = (local.testAttempts || []).filter((r) => !live.has(r));
+  }
+  const bounds = answerBounds({
+    answerSummaries: mergeStore('answerSummaries', local.answerSummaries, incoming.answerSummaries),
+    answersBefore: mergeStore('answersBefore', local.answersBefore, incoming.answersBefore),
+  }, now);
   for (const s of SYNC_STORES) {
     const keyOf = KEY_OF[s];
     const before = new Map();
     (local[s] || []).forEach((r) => before.set(keyOf(portable(s, r)), r));
-    const merged = mergeStore(s, local[s], incoming[s]);
+    const all = mergeStore(s, local[s], incoming[s]);
+    // Covered rows are never put (a local one stays until compaction deletes it).
+    const merged = s === 'testAttempts' ? liveAttempts(all, gone) : s === 'questionAttempts' ? dropCovered(all, bounds) : all;
     const rows = [];
     for (const r of merged) {
       const k = keyOf(r);
@@ -342,25 +484,32 @@ export function planMerge(local, incoming) {
     }
     if (rows.length) { puts[s] = rows; counts[s] = rows.length; total += rows.length; }
   }
-  return { puts, counts, total };
+  return { puts, dels, counts, total };
 }
 
 /* ------------------------------------------ export-side and checking */
 
 /**
- * The rows that travel. Since D55 (owner, 2026-11-16) every row does,
+ * The rows that travel. Since D55 (owner, 2026-11-16) every attempt does,
  * in-progress test attempts and practice runs too, so a test or a practice
  * walk started on one device resumes on the other (joinOpenAttempt; the
  * TestEngine pointer: activePointers; the practice run: core/practice
- * resumableRun). Kept as a function so a later exception has one home.
+ * resumableRun). One exception (P-055): the old daily/weekly plan rows in
+ * practiceTests (criteria.auto). Two devices built those separately under one
+ * id, so joining them would put one device's answers on the other's questions.
  */
-export function travelling(_store, _row) {
+export function travelling(store, row) {
+  if (store !== 'practiceTests') return true;
+  if (row?.criteria?.auto) return false;
+  // P141 assignment: a teacher's own questions live only in the row, and a peer's
+  // cleanPracticeTest would reject the whole row for them. A refs-only one travels.
+  if (row?.criteria?.kind === 'assignment' && Array.isArray(row.questions) && row.questions.some((q) => q?._inline)) return false;
   return true;
 }
 
 /* ------------------------------------------------ resume pointers */
 
-const NO_POINTER = ['practice:', 'practice-run:'];
+const NO_POINTER = ['practice:auto-', 'practice-run:'];
 const answeredCount = (r) => (isObj(r.answers) ? Object.keys(r.answers).filter((k) => isAnswered(r.answers, r.answeredAt, k)).length : 0);
 
 /**
@@ -372,20 +521,27 @@ const answeredCount = (r) => (isObj(r.answers) ? Object.keys(r.answers).filter((
  *    one points at the best of them: most answers, then latest
  *    lastUpdated, then attemptId. Every device picks the same one.
  *  - A pointer whose attempt is now finished (finished on the other
- *    device) is removed, so the next open starts afresh, never reopens it.
- *  - Practice tests (practice:*, their definition stays on the device that
- *    built it) and practice runs (practice-run:*, no pointer) are left alone.
+ *    device) or deleted by a retake there (gone: deletedAttempts rows,
+ *    whose completedAt still counts as that test's finish) is removed, so
+ *    the next open starts afresh, never reopens it.
+ *  - Old plan tests (practice:auto-*, their definition stays on the device
+ *    that built it, see travelling) and practice runs (practice-run:*, no
+ *    pointer) are left alone. A parent's practice test resumes like any other.
  */
-export function activePointers(rows = [], current = new Map()) {
-  const byTest = new Map();
-  for (const r of rows) {
-    const t = String(r?.testId || '');
-    if (!t || NO_POINTER.some((p) => t.startsWith(p))) continue;
-    (byTest.get(t) || byTest.set(t, []).get(t)).push(r);
+export function activePointers(rows = [], current = new Map(), gone = []) {
+  const byTest = new Map(), goneByTest = new Map();
+  for (const [list, into] of [[rows, byTest], [gone, goneByTest]]) {
+    for (const r of list) {
+      const t = String(r?.testId || '');
+      if (!t || NO_POINTER.some((p) => t.startsWith(p))) continue;
+      (into.get(t) || into.set(t, []).get(t)).push(r);
+    }
   }
+  for (const t of goneByTest.keys()) if (!byTest.has(t)) byTest.set(t, []);
   const set = [], del = [];
   for (const [testId, list] of [...byTest.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
-    const lastDone = Math.max(-Infinity, ...list.filter((r) => r.completedAt).map((r) => num(r.completedAt) ?? 0));
+    const deleted = goneByTest.get(testId) || [];
+    const lastDone = Math.max(-Infinity, ...[...list, ...deleted].filter((r) => r.completedAt).map((r) => num(r.completedAt) ?? 0));
     const open = list.filter((r) => !r.completedAt && (num(r.lastUpdated) ?? 0) > lastDone);
     const best = open.reduce((x, y) => (!x || cmpRank(
       [answeredCount(y), num(y.lastUpdated) ?? -Infinity, String(y.attemptId)],
@@ -394,7 +550,7 @@ export function activePointers(rows = [], current = new Map()) {
     const cur = current.get(testId);
     if (best) { if (cur !== best.attemptId) set.push([testId, best.attemptId]); continue; }
     const pointed = cur ? list.find((r) => r.attemptId === cur) : null;
-    if (pointed && pointed.completedAt) del.push(testId);
+    if (pointed?.completedAt || deleted.some((r) => r.attemptId === cur)) del.push(testId);
   }
   return { set, del };
 }
@@ -582,18 +738,94 @@ export function retryDue(entry, now, triedThisSession = false) {
 }
 
 const KEY_FIELDS = {
-  lessonProgress: ['lessonId'], testAttempts: ['attemptId'], questionAttempts: ['attemptKey'],
+  lessonProgress: ['lessonId'], testAttempts: ['attemptId'], questionAttempts: ['attemptKey'], calibrationEvents: ['eventKey'],
   xpEvents: [], courseNotes: ['bundleId', 'noteKey'], enrollments: ['courseId'],
+  practiceTests: ['practiceTestId'],
+  parentSettings: [], deletedAttempts: ['attemptId', 'testId'],
+  answerSummaries: ['questionKey'], answerDays: ['day'], answersBefore: [],
 };
 export const MAX_ROWS = 200000;
+const WATERMARK_PREFIX = watermarkKey('');
+const MAX_TEST_QUESTIONS = 5000;
+/** What PracticeTestBuilder / plan.js write into a question descriptor. */
+const QUESTION_FIELDS = { weight: 'number', _qtype: 'string', chapterId: 'string', topicId: 'string' };
+
+/** A question path inside a course: no scheme, no host, no climbing out. */
+export function okQuestionRef(v) {
+  if (!okId(v) || /[:\\\u0000-\u001f]|%2e|%2f|%5c/i.test(v) || v !== v.trim()) return false;
+  if (v.startsWith('/') && !v.startsWith('/content/')) return false;
+  return !v.split(/[/?#]/).includes('..');
+}
+/** A bundleId (it may hold a slash) that cannot leave the courses folder. */
+function okBundleId(v) {
+  return okId(v) && !/[:\\%?#\u0000-\u001f]/.test(v) && v === v.trim() && v.split('/').every((p) => p && p !== '.' && p !== '..');
+}
+
+/**
+ * An incoming practiceTests row, or null. TestEngine fetches each descriptor's
+ * ref and lays the descriptor's own fields OVER the fetched question, so a
+ * peer's row may name questions inside a course and nothing else: unknown
+ * descriptor fields (simulation, image, ...) are stripped.
+ */
+function cleanPracticeTest(r) {
+  if (!/^[A-Za-z0-9._-]+$/.test(r.practiceTestId)) return null;
+  if (![r.createdAt, r.updatedAt].every((t) => t === undefined || num(t) != null)) return null;
+  if (r.deletedAt !== undefined) return num(r.deletedAt) > 0 && r.questions === undefined ? r : null;
+  const t = r.title;
+  if (t !== undefined && typeof t !== 'string' && !(isObj(t) && typeof t.en === 'string')) return null;
+  if (!Array.isArray(r.questions) || r.questions.length > MAX_TEST_QUESTIONS) return null;
+  const questions = [];
+  for (const q of r.questions) {
+    if (!isObj(q) || q.type !== 'fixed' || !okQuestionRef(q.ref) || !okBundleId(q.bundleId)) return null;
+    const out = { type: q.type, ref: q.ref, bundleId: q.bundleId };
+    for (const [k, type] of Object.entries(QUESTION_FIELDS)) if (typeof q[k] === type || q[k] === null) out[k] = q[k];
+    questions.push(out);
+  }
+  return { ...r, questions };
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const okDay = (v) => typeof v === 'string' && DAY_RE.test(v);
+const okNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const okCount = (v) => okNum(v) && v >= 0;
+const okStr = (v) => typeof v === 'string' && v.length <= 512;
+const okList = (v, each) => Array.isArray(v) && v.length <= MAX_ROWS && v.every(each);
+const pick = (r, fields) => { const o = {}; fields.forEach((k) => { if (r[k] !== undefined) o[k] = r[k]; }); return o; };
+/** Field checks of an answerSummaries row (practice/history.js shapes); a missing field is fine. */
+const SUMMARY_OK = {
+  n: okCount, box: (v) => okNum(v) && v >= 1 && v <= 5, practiceRight: okCount,
+  lastTryAt: (v) => v === null || okNum(v), lastAt: (v) => v === null || okNum(v),
+  seen: (v) => typeof v === 'boolean', lastCorrect: (v) => v === null || typeof v === 'boolean',
+  bundleId: (v) => v === null || okStr(v), chapterId: (v) => v === null || okStr(v),
+  missDay: (v) => v === null || okDay(v), learnedDay: (v) => v === null || okDay(v),
+  tailPlans: (v) => okList(v, okStr),
+  pft: (v) => okList(v, (x) => Array.isArray(x) && x.length === 2 && okNum(x[0]) && (x[1] === 0 || x[1] === 1)),
+  pch: (v) => okList(v, (x) => Array.isArray(x) && x.length === 2 && x.every((y) => y === null || okStr(y))),
+};
+/** An incoming answerSummaries row (known fields only), or null. */
+function cleanSummary(r, now = Date.now()) {
+  if (!okBound(r.before, now) || !okCount(r.n)) return null;
+  const out = pick(r, SUMMARY_FIELDS);
+  return Object.entries(SUMMARY_OK).every(([k, ok]) => out[k] === undefined || ok(out[k])) ? out : null;
+}
+/** An incoming answerDays row (known fields only), or null. */
+function cleanDay(r, now = Date.now()) {
+  if (!okBound(r.day, now) || !['n', 'right', 'firstTries', 'firstTryRight'].every((k) => r[k] === undefined || okCount(r[k]))) return null;
+  if (r.runs !== undefined && !(isObj(r.runs) && Object.values(r.runs).every((x) => okList(x, okNum) && x.length <= 3))) return null;
+  if (r.sources !== undefined && !(isObj(r.sources) && Object.values(r.sources).every((x) => okList(x, okStr)))) return null;
+  return pick(r, DAY_FIELDS);
+}
+const CLEAN = { practiceTests: cleanPracticeTest, answerSummaries: cleanSummary, answerDays: cleanDay };
 
 /**
  * Shape-check an incoming snapshot (untrusted: it arrives by file, link or
  * peer). Keeps only the allowlisted stores and rows whose key fields are
- * strings; never passes courseSources, meta or anything else through.
+ * strings; rejects a watermark, summary.before or answerDays.day later than
+ * metaRows.latestBound(now) (clock guard, D14a); never passes courseSources, meta (but for the two kinds in
+ * metaRows.js) or anything else through.
  * Returns { snap, dropped }.
  */
-export function sanitizeSnapshot(raw) {
+export function sanitizeSnapshot(raw, { now = Date.now() } = {}) {
   const snap = { profiles: [] };
   let dropped = 0;
   const isObj = (r) => r && typeof r === 'object' && !Array.isArray(r);
@@ -614,20 +846,58 @@ export function sanitizeSnapshot(raw) {
       if (s === 'xpEvents' && !(Number.isFinite(Number(r.points)))) { dropped++; continue; }
       if (s === 'courseNotes' && typeof r.text !== 'string') { dropped++; continue; }
       if (!travelling(s, r)) { dropped++; continue; }
-      snap[s].push(r);
+      const row = CLEAN[s] ? CLEAN[s](r, now) : META_STORES.includes(s) ? cleanMetaRow(s, r, now) : r;
+      if (!row) { dropped++; continue; }
+      snap[s].push(row);
       rows++;
     }
   }
   return { snap, dropped };
 }
 
-/** The records derive.js reads, for one profile of a snapshot (tests, previews). */
-export function recordsFromSnapshot(snap, profileId) {
+/**
+ * The records derive.js reads, for one profile of a snapshot (tests,
+ * previews): like practice/records.js, attempts are the uncovered raw rows
+ * (history.splitHistory), seeds a Map of summaries, days the answerDays rows.
+ */
+export function recordsFromSnapshot(snap, profileId, now = Date.now()) {
   const mine = (s) => (snap[s] || []).filter((r) => r.profileId === profileId);
+  const seeds = new Map(mine('answerSummaries').filter((r) => okBound(r.before, now)).map((r) => [r.questionKey, r]));
   return {
-    attempts: mine('questionAttempts'),
+    attempts: splitHistory(mine('questionAttempts'), seeds, null, now),
+    seeds,
+    days: mine('answerDays').sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
     runs: mine('testAttempts').map(toRun).filter(Boolean),
     xp: mine('xpEvents'),
     lessonDays: mine('lessonProgress').filter((l) => l.completed && l.completedAt).map((l) => localDay(l.completedAt)).filter(Boolean),
   };
+}
+
+/**
+ * Backup import (DataExportImportPanel) of one row of answerSummaries,
+ * answerDays or meta (D14d): the row to put, or null to leave the device's
+ * row as it is. The two answer lists and the meta watermark
+ * answers_before_<pid> are JOINed with the device's row (JOIN, same as
+ * sync) after the sync cleaners and clock guard, so an older backup never
+ * lowers the watermark or replaces a newer summary. Any other meta row
+ * comes back unchanged (plain put, as before). existing: the device's row
+ * under the same key, or null.
+ */
+export const JOINED_IMPORT_STORES = ['answerSummaries', 'answerDays', 'meta'];
+export function joinAnswerRow(store, row, existing = null, { now = Date.now() } = {}) {
+  if (store === 'meta') {
+    const key = row?.key;
+    if (typeof key !== 'string' || !key.startsWith(WATERMARK_PREFIX)) return row;
+    const pid = key.slice(WATERMARK_PREFIX.length);
+    const mine = cleanMetaRow('answersBefore', { profileId: pid, before: row.value }, now);
+    if (!mine) return null;
+    const old = existing && cleanMetaRow('answersBefore', { profileId: pid, before: existing.value }, now);
+    return old && JOIN.answersBefore(old, mine) === old ? null : { key, value: mine.before };
+  }
+  if (!CLEAN[store] || !ANSWER_STORES.includes(store)) return null;
+  if (!isObj(row) || !okId(row.profileId) || !KEY_FIELDS[store].every((f) => okId(row[f]))) return null;
+  const mine = CLEAN[store](row, now);
+  if (!mine) return null;
+  if (!existing) return mine;
+  return JOIN[store](existing, mine) === existing ? null : mine;
 }

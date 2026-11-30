@@ -1,11 +1,16 @@
 import { LitElement, html, css } from 'lit';
 import { LessonModeMixin } from '../../../core/mixins/LessonModeMixin.js';
 import { ProgressStore } from '../../../core/ProgressStore.js';
+import { EventBus } from '../../../core/EventBus.js';
+import { PARENT_SETTINGS_DEFAULTS, parentSettingsKey, editSettings } from '../../../core/parentSettings.js';
 import { CourseSourceManager } from '../../../core/CourseSourceManager.js';
 import { showConfirm } from '../dialogs.js';
 import { btn3dStyles } from '../../sharedStyles.js';
 import { parentStyles } from './parentStyles.js';
-import { iconClock, iconGlobe, iconBackup, iconClose, iconChevronRight, iconFlag, iconClipboard } from '../../icons/uiIcons.js';
+import { iconClock, iconGlobe, iconBackup, iconClose, iconChevronRight, iconFlag, iconClipboard, iconParent } from '../../icons/uiIcons.js';
+import { AuthService } from '../../../core/AuthService.js';
+import { SyncManager } from '../../../core/SyncManager.js';
+import { ParentLock, consoleMembers } from '../../../core/parentLock.js';
 import { tr, trn } from '../../../core/i18nProvider.js';
 import './FeedbackOutbox.js';
 import '../CourseSourcesPanel.js';
@@ -23,12 +28,15 @@ import '../DataExportImportPanel.js';
  *   Practice     the home "Today's practice" card on/off (same meta row,
  *                field `practice`, default on; read by PracticeTodayCard.js)
  *   Feedback     <feedback-outbox>: flagged slides to send to course authors
+ *   This device  a learner's device or a parent's console (parent-device
+ *                design sec 6.2, AuthService.setDeviceRole); on a console,
+ *                "Keep the hold gate on this device"
  *
  * The study goal used to live only in component memory and "Save" only showed
  * a toast. It is stored now (meta store, key/value, no schema change), but
- * nothing in the app enforces it yet; the dialog says so.
+ * nothing in the app enforces it yet; the dialog says so. Both travel in
+ * sync, newest change per field (P-056, core/parentSettings.js).
  */
-const DEFAULT_GOAL = { goalMins: 45, eyeRest: true, practice: true };
 
 export class ParentSettings extends LessonModeMixin(LitElement) {
   static properties = {
@@ -39,6 +47,13 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
     _open: { state: true },
     _practiceDraft: { state: true },
     _outboxWaiting: { state: true },
+    _role: { state: true },
+    _keepGate: { state: true },
+    _roleCheck: { state: true },
+    _roleBusy: { state: true },
+    _lock: { state: true },
+    _consoles: { state: true },
+    _lockMsg: { state: true },
     /** A dialog id to open once on arrival (ParentDashboard's ?open= deep link). */
     autoOpen: { type: String },
   };
@@ -104,6 +119,10 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
     .switch-row input { width: 22px; height: 22px; accent-color: var(--primary-color); flex: none; cursor: pointer; }
     .note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--info-bg); color: var(--info-text); font-size: 0.86rem; line-height: 1.45; }
     .prose { color: var(--text-soft); font-size: 0.92rem; line-height: 1.55; }
+    .note.warn { background: var(--warn-bg); color: var(--warn-text); }
+    .role-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
+    .sub-h { margin: var(--space-6) 0 var(--space-2); padding-top: var(--space-4); border-top: var(--rule-w) solid var(--border-color); font-size: 1rem; font-weight: var(--fw-heavy); }
+    .note.ok { background: var(--success-bg); color: var(--success-text); }
 
     @media (max-width: 600px) {
       .row .row-icon { width: 38px; height: 38px; }
@@ -118,17 +137,34 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
   constructor() {
     super();
     this.profile = null;
-    this._goal = { ...DEFAULT_GOAL };
+    this._goal = { ...PARENT_SETTINGS_DEFAULTS };
+    // What an open dialog started from (editSettings needs it).
+    this._shown = null;
+    this._onMerged = () => this._loadGoal();
     this._draft = null;
     this._sourceCount = null;
     this._open = '';
     this._practiceDraft = null;
     this._outboxWaiting = null;
+    this._role = null;
+    this._keepGate = false;
+    this._roleCheck = null;
+    this._roleBusy = false;
+    this._lock = null;
+    this._consoles = [];
+    this._lockMsg = null;
   }
 
   connectedCallback() {
     super.connectedCallback();
     this._loadSources();
+    this._loadRole();
+    EventBus.on('sync:merged', this._onMerged);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    EventBus.off('sync:merged', this._onMerged);
   }
 
   updated(changed) {
@@ -140,13 +176,13 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
     }
   }
 
-  get _goalKey() { return `parent_settings_${this.profile?.profileId || 'device'}`; }
+  get _goalKey() { return parentSettingsKey(this.profile?.profileId || 'device'); }
 
   async _loadGoal() {
     try {
       const rec = await ProgressStore.get('meta', this._goalKey);
-      this._goal = { ...DEFAULT_GOAL, ...(rec?.value || {}) };
-    } catch { this._goal = { ...DEFAULT_GOAL }; }
+      this._goal = { ...PARENT_SETTINGS_DEFAULTS, ...(rec?.value || {}) };
+    } catch { this._goal = { ...PARENT_SETTINGS_DEFAULTS }; }
   }
 
   async _loadOutboxCount() {
@@ -156,11 +192,16 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
     } catch { this._outboxWaiting = null; }
   }
 
-  /** Writes the whole settings value, so the goal and practice fields never
-   *  overwrite each other. */
+  /** Changes only the edited fields of the stored value, in one transaction:
+   *  a sync may have written the others while the dialog was open. */
   async _saveSettings(patch) {
-    const value = { ...this._goal, ...patch };
-    await ProgressStore.put('meta', { key: this._goalKey, value });
+    const key = this._goalKey;
+    const shown = this._shown || this._goal;
+    const tx = (await ProgressStore.getDB()).transaction('meta', 'readwrite');
+    const stored = (await tx.store.get(key))?.value;
+    const value = editSettings(stored, shown, patch, Date.now());
+    await tx.store.put({ key, value });
+    await tx.done;
     this._goal = value;
   }
 
@@ -175,6 +216,113 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
     }
   }
 
+  async _loadRole() {
+    try {
+      this._role = await AuthService.getDeviceRole();
+      this._keepGate = await AuthService.keepGate();
+      // Parent-area lock (sec 6.4): a child's device only, never an adult's.
+      const mode = await AuthService.parentAreaMode(await AuthService.getCurrentUser());
+      this._lock = mode.lock || { mode: 'none' };
+      this._consoles = consoleMembers(await SyncManager.getPairing());
+    } catch { this._role = 'learner'; }
+  }
+
+  async _setKeepGate(on) {
+    await AuthService.setKeepGate(on);
+    this._keepGate = !!on;
+    this._toast(on ? 'The hold gate stays on for this device.' : 'This device opens the parent area straight away.');
+  }
+
+  /** Learner to console: refused (with names and why) when a child's own work may live only here. */
+  async _toConsole() {
+    this._roleBusy = true;
+    try {
+      const check = await AuthService.consoleSwitchCheck();
+      this._roleCheck = check;
+      if (!check.ok) return;
+      const ok = await showConfirm(
+        'This device will show the parent area first, with no lessons or tests. The children on it stay and keep syncing. You can switch back here at any time.',
+        'Use this device as a parent\'s device?', 'Switch', 'Cancel');
+      if (!ok) return;
+      const res = await AuthService.setDeviceRole('console');
+      if (!res.ok) { this._roleCheck = res; return; }
+      history.replaceState(null, '', '#/parent');
+      window.location.reload();
+    } finally { this._roleBusy = false; }
+  }
+
+  async _toLearner() {
+    const ok = await showConfirm(
+      'Lessons and tests open again on this device, for the child chosen in the parent area. Nothing is removed.',
+      'Use this device for learning?', 'Switch', 'Cancel');
+    if (!ok) return;
+    await AuthService.setDeviceRole('learner');
+    history.replaceState(null, '', '#/');
+    window.location.reload();
+  }
+
+  async _lockOn(consoleId) {
+    this._roleBusy = true;
+    this._lockMsg = { text: 'Connecting...' };
+    try {
+      const res = await ParentLock.turnOn(await SyncManager.peer(), consoleId);
+      const name = res.consoleName || this._consoles.find((c) => c.deviceId === consoleId)?.name || 'the parent\'s device';
+      this._lockMsg = res.ok ? { tone: 'ok', text: `Done. The recovery code is on ${name}, under this device.` }
+        : { tone: 'err', text: res.reason === 'offline' ? `Open CoAuthor on ${name}, then try again.` : `${name} did not answer. Try again.` };
+      await this._loadRole();
+    } finally { this._roleBusy = false; }
+  }
+
+  async _lockOffHere() {
+    this._roleBusy = true;
+    try {
+      const peer = SyncManager.peerLoaded ? await SyncManager.peer().catch(() => null) : null;
+      await ParentLock.turnOff(peer);
+      this._lockMsg = { tone: 'ok', text: 'The hold gate is back on this device.' };
+      await this._loadRole();
+    } finally { this._roleBusy = false; }
+  }
+
+  _lockSection() {
+    const l = this._lock;
+    if (!l || l.mode === 'none') return '';
+    const msg = this._lockMsg ? html`<p class="note ${this._lockMsg.tone === 'err' ? 'warn' : ''}" role="status">${this._lockMsg.text}</p>` : '';
+    if (l.mode === 'elsewhere' || l.mode === 'fallback') {
+      return html`
+        <h3 class="sub-h">Parent area</h3>
+        <p class="prose">Kept on ${l.consoleName}: it opens here when ${l.consoleName} allows it, or with the recovery code shown there.${l.mode === 'fallback' ? ' It has not synced for 30 days, so the hold gate is back for now.' : ''}</p>
+        ${msg}
+        <div class="role-actions"><button class="btn-3d btn-secondary btn-sm" data-lock-off ?disabled="${this._roleBusy}" @click="${this._lockOffHere}">Use the hold gate again</button></div>`;
+    }
+    if (!this._consoles.length) return '';
+    return html`
+      <h3 class="sub-h">Parent area</h3>
+      <p class="prose">Keep the parent area only on your own device. It keeps it out of the way here: it opens when your device allows it, or with a recovery code shown there. It is not a lock a determined child cannot get past. Your device must be open and connected.</p>
+      ${msg}
+      <div class="role-actions">${this._consoles.map((c) => html`<button class="btn-3d btn-secondary btn-sm" data-lock-on ?disabled="${this._roleBusy}" @click="${() => this._lockOn(c.deviceId)}">Keep it only on ${c.name}</button>`)}</div>`;
+  }
+
+  _roleDialog() {
+    const c = this._roleCheck;
+    if (this._role === 'console') {
+      return this._dialog('device', 'This device', html`
+        <p class="prose">This is a parent's device. It shows your children's progress from their own devices and owns no learner: lessons and tests do not open here.</p>
+        <label class="switch-row">
+          <span>Keep the hold gate on this device<small>For a phone you sometimes hand to a younger child</small></span>
+          <input type="checkbox" .checked="${this._keepGate}" @change="${(e) => this._setKeepGate(e.target.checked)}">
+        </label>
+        <div class="role-actions"><button class="btn-3d btn-secondary btn-sm" ?disabled="${this._roleBusy}" @click="${this._toLearner}">Use this device for learning</button></div>
+      `);
+    }
+    return this._dialog('device', 'This device', html`
+      <p class="prose">This device is used for learning. If it is your own phone or laptop, it can become a parent's device instead: it opens on the parent area with no gate, and follows every child it syncs with.</p>
+      ${c && !c.ok ? html`<p class="note warn" role="alert">Not yet: ${c.blockers.join(', ')} ${c.blockers.length === 1 ? 'has' : 'have'} progress on this device that may not be on any other device. Pair this device with the device they learn on and sync first (Backup and restore, Sync with another device), or keep this device for learning.</p>` : ''}
+      ${c && c.ok && c.drop.length ? html`<p class="note">Empty learner profiles made on this device will be removed.</p>` : ''}
+      <div class="role-actions"><button class="btn-3d btn-primary btn-sm" ?disabled="${this._roleBusy}" @click="${this._toConsole}">Use as a parent's device</button></div>
+      ${this._lockSection()}
+    `);
+  }
+
   async _loadSources() {
     try { this._sourceCount = (await CourseSourceManager.listSources()).length; } catch { this._sourceCount = null; }
   }
@@ -184,6 +332,7 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
   }
 
   async _openDialog(id) {
+    if (id === 'goal' || id === 'practice') this._shown = { ...this._goal };
     if (id === 'goal') this._draft = { ...this._goal };
     if (id === 'practice') this._practiceDraft = this._goal.practice !== false;
     this._open = id;
@@ -200,6 +349,7 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
   _onClosed(id) {
     this._open = '';
     this._draft = null;
+    this._shown = null;
     this._practiceDraft = null;
     if (id === 'sources') this._loadSources();
     if (id === 'outbox') this._loadOutboxCount();
@@ -211,7 +361,8 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
    *  attachDirtyCheck behaviour, design-system section 4.1 step 4). */
   async _requestClose(id, e) {
     e?.preventDefault?.();
-    if (id === 'goal' && this._draft && (this._draft.goalMins !== this._goal.goalMins || this._draft.eyeRest !== this._goal.eyeRest)) {
+    const was = this._shown || this._goal;
+    if (id === 'goal' && this._draft && (this._draft.goalMins !== was.goalMins || this._draft.eyeRest !== was.eyeRest)) {
       const discard = await showConfirm('You have changes that are not saved.', 'Discard changes?', 'Discard', 'Keep editing');
       if (!discard) return;
     }
@@ -256,7 +407,7 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
         <span>Eye-rest break reminder<small>Every 25 minutes of screen time</small></span>
         <input type="checkbox" .checked="${d.eyeRest}" @change="${(e) => { this._draft = { ...d, eyeRest: e.target.checked }; }}">
       </label>
-      <p class="note">This is saved for ${name} on this device as a goal to talk about together. The app does not enforce it yet.</p>
+      <p class="note">This is saved for ${name} as a goal to talk about together, and goes to their other devices when you sync. The app does not enforce it yet.</p>
     `, html`
       <button class="btn-3d btn-secondary btn-sm" @click="${() => this._requestClose('goal')}">Cancel</button>
       <button class="btn-3d btn-primary btn-sm" @click="${this._saveGoal}">Save</button>
@@ -294,6 +445,11 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
             <div class="row-action"><button class="link-btn" data-opens="sources" @click="${() => this._openDialog('sources')}">Manage ${iconChevronRight}</button></div>
           </li>
           <li class="row">
+            <span class="row-icon primary">${iconParent}</span>
+            <div class="row-main"><div class="row-title">This device</div><div class="row-meta">${this._role === 'console' ? `A parent's device${this._keepGate ? ' · hold gate on' : ''}` : this._lock?.mode === 'elsewhere' ? `Used for learning · parent area on ${this._lock.consoleName}` : 'Used for learning'}</div></div>
+            <div class="row-action"><button class="link-btn" data-opens="device" @click="${() => { this._roleCheck = null; this._openDialog('device'); }}">Edit ${iconChevronRight}</button></div>
+          </li>
+          <li class="row">
             <span class="row-icon primary">${iconBackup}</span>
             <div class="row-main"><div class="row-title">Backup and restore</div><div class="row-meta">Progress lives only on this device. Keep a copy.</div></div>
             <div class="row-action"><button class="link-btn" data-opens="backup" @click="${() => this._openDialog('backup')}">Open ${iconChevronRight}</button></div>
@@ -302,6 +458,7 @@ export class ParentSettings extends LessonModeMixin(LitElement) {
       </section>
 
       ${this._open === 'goal' ? this._goalDialog() : ''}
+      ${this._open === 'device' ? this._roleDialog() : ''}
       ${this._open === 'practice' ? this._dialog('practice', tr('settings.practice', 'Daily practice'), html`
         <label class="switch-row">
           <span>${tr('settings.practice_switch', "Show today's practice")}<small>${tr('settings.practice_switch_sub', 'A 5 to 10 minute quiz on finished lessons, and a longer one on Sundays')}</small></span>

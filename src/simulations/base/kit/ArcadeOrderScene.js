@@ -16,6 +16,8 @@
  *   fuse?: 5 (seconds per piece at the start),
  * }
  * 3-6 pieces per sequence (the train fits 5).
+ * Set-piece hooks (a course's own world, ArcadeScene header): drawRail(ctx, c, t) the set the pieces go on
+ * (slots at _slotPos(i, n)); drawRailMount(ctx, c, slot, i) what holds a placed piece (the train's wheels).
  */
 import { ArcadeScene, itemName, shuffle, HUD_H } from './ArcadeScene.js';
 import { W, rr, font, mix, alpha, darken, drawFloor, drawMeter } from './SimLook.js';
@@ -134,7 +136,7 @@ export class ArcadeOrderScene extends ArcadeScene {
   drawPlay(ctx, c, t) {
     const pl = this.play;
     const train = this.cfg.skin === 'train';
-    if (train) this._drawTrainSet(ctx, c, t); else this._drawStackSet(ctx, c);
+    this.drawRail(ctx, c, t);
     if (!pl.seq && !pl.fly.length) return;
     const seq = pl.seq;
     if (seq) {
@@ -166,6 +168,20 @@ export class ArcadeOrderScene extends ArcadeScene {
       const x = f.x0 + 60 + (f.x1 - f.x0 - 60) * u, y = f.y0 + (f.y1 - f.y0) * u - Math.sin(u * Math.PI) * 50;
       this.drawToken(ctx, c, f.item, x, y, 196, 54, { t, tint: c.good, face: false, scale: 1 - 0.1 * u });
     }
+  }
+
+  /** The set the pieces go on: the stack's column, or the train's track and engine (default per skin). */
+  drawRail(ctx, c, t) {
+    if (this.cfg.skin === 'train') this._drawTrainSet(ctx, c, t); else this._drawStackSet(ctx, c);
+  }
+
+  /** What holds a placed piece in its slot s = { x, y, w, h }: the train's wheels and coupling; nothing on the stack. */
+  drawRailMount(ctx, c, s) {
+    if (this.cfg.skin !== 'train') return;
+    ctx.fillStyle = darken(c.stroke, 0.45);
+    for (const dx of [-32, 32]) { ctx.beginPath(); ctx.arc(s.x + dx, 488, 9, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = mix(c.stroke, c.label, 0.3);
+    ctx.fillRect(s.x - s.w / 2 - 6, s.y + 20, 8, 5);
   }
 
   _drawStackSet(ctx, c) {
@@ -211,13 +227,7 @@ export class ArcadeOrderScene extends ArcadeScene {
   }
 
   _drawPlaced(ctx, c, it, s, i, t) {
-    const train = this.cfg.skin === 'train';
-    if (train) {
-      ctx.fillStyle = darken(c.stroke, 0.45);
-      for (const dx of [-32, 32]) { ctx.beginPath(); ctx.arc(s.x + dx, 488, 9, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = mix(c.stroke, c.label, 0.3);
-      ctx.fillRect(s.x - s.w / 2 - 6, s.y + 20, 8, 5);
-    }
+    this.drawRailMount(ctx, c, s, i);
     this.drawToken(ctx, c, it, s.x, s.y, s.w, s.h, { t, tint: this.tone(i + 1), face: false });
   }
 }

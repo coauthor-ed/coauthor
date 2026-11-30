@@ -11,10 +11,13 @@ import { QuestionBase } from '../../../../core/components/QuestionBase.js';
 import { html, css, nothing } from 'lit';
 import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
+import { EventBus } from '../../../../core/EventBus.js';
+import { HOLD_EVENT, HOLD_ASK } from '../../../../core/components/QuestionExplanation.js';
+import { showsAnswerKey } from '../../../../core/metacog/mcqThinking.js';
 
 // Plugin UI text, keyed by locale the same way content strings are.
 const STRINGS = {
-  poolHint: { en: 'Available items — tap one, then tap a column, or drag it:' },
+  poolHint: { en: 'Available items: tap one, then tap a column, or drag it:' },
   poolDone: { en: 'Available items:' },
 };
 
@@ -125,8 +128,14 @@ export class MatchCategorize extends QuestionBase {
     }
   }
 
-  connectedCallback() { super.connectedCallback?.(); }
-  disconnectedCallback() { super.disconnectedCallback?.(); }
+  // P-138 item 3a: a fork retry holds the answer: no "(correct: X)" key until the retry.
+  connectedCallback() {
+    super.connectedCallback?.();
+    this._onHold ??= (p) => { this._held = !!p?.hold; this.requestUpdate(); };
+    EventBus.on(HOLD_EVENT, this._onHold);
+    EventBus.emit(HOLD_ASK, {});
+  }
+  disconnectedCallback() { super.disconnectedCallback?.(); EventBus.off(HOLD_EVENT, this._onHold); }
 
   reset() {
     this.init(this._data, this._prng, this._ctx);
@@ -195,6 +204,8 @@ export class MatchCategorize extends QuestionBase {
     this._dragChipId = null;
     this._selectedChipId = null;
     this.requestUpdate();
+    // P-142 S2-2: a placement by key, tap or drag tells the host (Check enables).
+    EventBus.emit('question:interaction', { id: this._data?.id });
   }
 
   /** Bank-preview: stem plus the categories/chips to sort, shown as plain
@@ -245,7 +256,7 @@ export class MatchCategorize extends QuestionBase {
                   this._toggleSelected(chip.id);
                 }
               }}
-            ><markdown-renderer inline .content=${chip.text?.en ?? chip.id}></markdown-renderer>${this._isRevealed ? html`<span class="chip-answer"> (correct: <markdown-renderer inline .content=${this._categoryLabel(chip.correctCategoryId)}></markdown-renderer>)</span>` : ''}</span>
+            ><markdown-renderer inline .content=${chip.text?.en ?? chip.id}></markdown-renderer>${showsAnswerKey({ verdict: this._isRevealed, held: !!this._held }) ? html`<span class="chip-answer"> (correct: <markdown-renderer inline .content=${this._categoryLabel(chip.correctCategoryId)}></markdown-renderer>)</span>` : ''}</span>
           `)}
         </div>
         <div class="categories">
@@ -276,7 +287,7 @@ export class MatchCategorize extends QuestionBase {
                   aria-label="Remove ${chip.text?.en ?? chip.id} from ${cat.label?.en ?? cat.id}"
                   @click=${() => { if (!selectedId) this._placeChip(chip.id, null); }}
                   @keydown=${e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this._placeChip(chip.id, null); }}}
-                ><markdown-renderer inline .content=${chip.text?.en ?? chip.id}></markdown-renderer>${this._isRevealed ? '' : html`<span class="chip-remove" aria-hidden="true" @click=${e => { e.stopPropagation(); this._placeChip(chip.id, null); }}>×</span>`}${this._isRevealed && !isCorrect ? html`<span class="chip-answer"> (correct: <markdown-renderer inline .content=${this._categoryLabel(chip.correctCategoryId)}></markdown-renderer>)</span>` : ''}</span>
+                ><markdown-renderer inline .content=${chip.text?.en ?? chip.id}></markdown-renderer>${this._isRevealed ? '' : html`<span class="chip-remove" aria-hidden="true" @click=${e => { e.stopPropagation(); this._placeChip(chip.id, null); }}>×</span>`}${showsAnswerKey({ verdict: this._isRevealed, held: !!this._held }) && !isCorrect ? html`<span class="chip-answer"> (correct: <markdown-renderer inline .content=${this._categoryLabel(chip.correctCategoryId)}></markdown-renderer>)</span>` : ''}</span>
               `;})}
             </div>
           `)}

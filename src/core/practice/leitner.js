@@ -58,8 +58,16 @@ export function isFirstTryRow(r) {
  * merge in any order gives the same answer). Rows with no planId (lessons,
  * tests) all count.
  */
-export function countedFirstTries(rows) {
+export function countedFirstTries(rows, seeds = null) {
   const out = [];
+  // P-143: a seed (answerSummaries row, core/practice/history.js) lists the
+  // plans whose first try was folded in its last days (tailPlans): a raw
+  // try-1 row of such a plan is a replay and does not count again.
+  const tailOf = (r) => {
+    if (!seeds || !r.planId) return null;
+    const s = seeds instanceof Map ? seeds.get(r.questionKey) : seeds;
+    return s && Array.isArray(s.tailPlans) ? s.tailPlans : null;
+  };
   const best = new Map();
   const earlier = (a, b) => {
     const ta = String(a.at ?? ''), tb = String(b.at ?? '');
@@ -69,6 +77,7 @@ export function countedFirstTries(rows) {
   for (const r of rows || []) {
     if (!isFirstTryRow(r)) continue;
     if (!r.planId) { out.push(r); continue; }
+    if (tailOf(r)?.includes(r.planId)) continue;
     const k = `${r.profileId ?? ''}|${r.planId}|${r.questionKey ?? `${r.bundleId}::${r.questionRef}`}`;
     const cur = best.get(k);
     if (!cur || earlier(r, cur)) best.set(k, r);
@@ -76,19 +85,25 @@ export function countedFirstTries(rows) {
   return out.concat([...best.values()]);
 }
 
-export function leitnerState(rows) {
-  const sorted = countedFirstTries(rows)
+/**
+ * seed (optional): the question's answerSummaries row (P-143). The fold of
+ * the older rows; the raw rows continue it (a left fold), so the state is
+ * the one the full history gives. No seed = the old behaviour.
+ */
+export function leitnerState(rows, seed = null) {
+  const sorted = countedFirstTries(rows, seed)
     .filter((r) => attemptDate(r))
     .sort((a, b) => new Date(a.at) - new Date(b.at));
-  if (!sorted.length) return { box: 1, seen: false, lastCorrect: null, lastDate: null, dueDate: null };
-  let box = 1;
+  const seeded = !!(seed && seed.seen && Number.isFinite(seed.lastTryAt));
+  if (!sorted.length && !seeded) return { box: 1, seen: false, lastCorrect: null, lastDate: null, dueDate: null };
+  let box = seeded ? Math.min(5, Math.max(1, Number(seed.box) || 1)) : 1;
   for (const r of sorted) box = r.correct ? Math.min(5, box + 1) : 1;
   const last = sorted[sorted.length - 1];
-  const lastDate = attemptDate(last);
+  const lastDate = last ? attemptDate(last) : localDateString(new Date(seed.lastTryAt));
   return {
     box,
     seen: true,
-    lastCorrect: !!last.correct,
+    lastCorrect: last ? !!last.correct : !!seed.lastCorrect,
     lastDate,
     dueDate: addDays(lastDate, INTERVALS[box - 1]),
   };
@@ -102,8 +117,8 @@ export const TIER = { DUE: 4, WRONG_LAST: 3, UNSEEN: 2, REST: 1 };
  * (more overdue first, lower box first); compare by tier, then score.
  * Tiers: due for review, then wrong last time, then never seen, then rest.
  */
-export function rank(rows, today) {
-  const state = leitnerState(rows);
+export function rank(rows, today, seed = null) {
+  const state = leitnerState(rows, seed);
   if (!state.seen) return { tier: TIER.UNSEEN, score: 0, state };
   const overdue = daysBetween(state.dueDate, today); // >= 0 means due
   if (overdue >= 0) return { tier: TIER.DUE, score: Math.min(overdue, 365) + (6 - state.box), state };
@@ -112,7 +127,7 @@ export function rank(rows, today) {
 }
 
 /** Single number: tier * 1000 + score, higher first. */
-export function dueScore(rows, today) {
-  const r = rank(rows, today);
+export function dueScore(rows, today, seed = null) {
+  const r = rank(rows, today, seed);
   return r.tier * 1000 + r.score;
 }

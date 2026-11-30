@@ -28,19 +28,21 @@ function mediaUrls(data) {
 }
 
 async function warmMedia(urls, bundleId) {
-  if (!urls.length || typeof caches === 'undefined') return;
-  let cache;
+  if (!urls.length) return;
+  let cache = null;
+  // No Cache Storage (private window): a plain fetch still fills the HTTP cache.
   try {
-    cache = await caches.open(CACHE_NAME);
+    if (typeof caches !== 'undefined') cache = await caches.open(CACHE_NAME);
   } catch {
-    return; // Cache Storage unavailable (e.g. private browsing) — nothing to warm, no error to surface.
+    cache = null;
   }
   await Promise.all(urls.map(async (rawUrl) => {
     const url = CourseSourceManager.resolveRef(rawUrl, bundleId);
     try {
-      if (await cache.match(url)) return; // already warm
+      if (cache && await cache.match(url)) return; // already warm
       const res = await fetch(url);
-      if (res.ok) await cache.put(url, res);
+      if (!res.ok) return;
+      if (cache) await cache.put(url, res); else await res.blob();
     } catch {
       // Best-effort — a failed prefetch just means the real navigation
       // fetches it fresh, same as if this module didn't run at all.

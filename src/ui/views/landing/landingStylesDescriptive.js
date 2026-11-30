@@ -41,9 +41,16 @@ export const landingStylesDescriptive = css`
   .ans { margin: 0; flex: 1; min-width: 0; font-weight: 700; font-size: 0.98rem; line-height: 1.55; }
   .w { opacity: 0; }
   .kw { border-radius: 5px; padding: 0 2px; margin: 0 -2px; }
-  .wrong { position: relative; }
-  .tick { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--landing-explorer); color: var(--landing-sky-top); opacity: 0; transform: scale(0.4); }
-  .tick svg { width: 20px; height: 20px; }
+  .pts-label { margin-top: 14px; }
+  .mpts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .mpts li {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border-radius: 14px;
+    background: color-mix(in srgb, var(--landing-sky-mid) 55%, var(--landing-sky-top)); border: 2px solid var(--landing-night-edge);
+  }
+  .ck { flex: none; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; color: var(--landing-sky-top); border: 2px solid color-mix(in srgb, var(--landing-on-night) 40%, transparent); }
+  .ck svg { width: 16px; height: 16px; opacity: 0; }
+  .pt-name { flex: 1; min-width: 0; font-weight: 800; font-size: max(0.875rem, 14px); line-height: 1.3; color: var(--landing-on-night); }
+  .miss { flex: none; opacity: 0; padding: 3px 10px; border-radius: 999px; font-weight: 900; font-size: max(0.875rem, 14px); color: var(--landing-dawn-3); background: color-mix(in srgb, var(--landing-dawn-2) 18%, var(--landing-sky-top)); border: 1.5px solid color-mix(in srgb, var(--landing-dawn-2) 55%, transparent); }
   .d-hint { display: flex; gap: 10px; align-items: center; overflow: hidden; max-height: 0; opacity: 0; margin-top: 0; }
   .d-hint quill-mascot { --quill-size: 42px; flex: none; }
   .d-hint p {
@@ -65,10 +72,12 @@ export const landingStylesDescriptive = css`
 
   .in .w { animation: d-show 120ms ease both; animation-delay: calc(var(--t) * 1s); }
   .in .kw { animation: d-show 120ms ease calc(var(--t) * 1s) both, d-mark 360ms ease calc(var(--k) * 1s) both; }
-  .in .p1 .tick, .in .pip.a { animation: d-ok 420ms var(--ease-spring) 2s both; }
-  .in .p2 .tick, .in .pip.b { animation: d-ok 420ms var(--ease-spring) 6.3s both; }
-  .in .p2 .ans-box { animation: d-shake 420ms ease 3.1s both; }
-  .in .wrong { animation: d-strike 400ms ease 4.3s both; }
+  .in .p1 .ck, .in .pip.a { animation: d-ok 420ms var(--ease-spring) 2s both; }
+  .in .p2 .ck, .in .pip.b { animation: d-ok 420ms var(--ease-spring) 6.3s both; }
+  .in .p1 .ck svg { animation: d-show 200ms ease 2.1s both; }
+  .in .p2 .ck svg { animation: d-show 200ms ease 6.4s both; }
+  .in .mpts .p2 { animation: d-shake 420ms ease 2.6s both; }
+  .in .miss { animation: d-miss 3.7s ease 2.6s both; }
   .in .d-hint { animation: d-hint 3.4s ease 3.2s both; }
   .in .sh-say { animation: d-show 400ms ease 6.8s both; }
   .in .replay { animation: d-show 300ms ease 7.2s both; }
@@ -76,7 +85,8 @@ export const landingStylesDescriptive = css`
 
   @keyframes d-show { from { opacity: 0; } to { opacity: 1; } }
   @keyframes d-mark { to { background: color-mix(in srgb, var(--landing-explorer) 45%, transparent); } }
-  @keyframes d-ok { to { opacity: 1; transform: none; background-color: var(--landing-explorer); } }
+  @keyframes d-ok { to { opacity: 1; transform: none; background-color: var(--landing-explorer); border-color: var(--landing-explorer); } }
+  @keyframes d-miss { 0%, 100% { opacity: 0; } 8%, 90% { opacity: 1; } }
   @keyframes d-shake {
     0%, 100% { transform: none; }
     20% { transform: translateX(-6px); border-color: var(--landing-dawn-1); }
@@ -123,10 +133,12 @@ export const landingStylesDescriptive = css`
     .sh-head { flex-direction: column; gap: 8px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .w, .sh-say, .replay, .tick, .pip { opacity: 1; transform: none; animation: none !important; }
+    .w, .sh-say, .replay, .pip, .ck svg { opacity: 1; transform: none; animation: none !important; }
+    .ck { background: var(--landing-explorer); border-color: var(--landing-explorer); animation: none !important; }
+    .mpts .p2 { animation: none !important; }
+    .miss { display: none; }
     .kw { background: color-mix(in srgb, var(--landing-explorer) 45%, transparent); animation: none !important; }
     .pip { background: var(--landing-explorer); }
-    .wrong { opacity: 0.45; text-decoration: line-through; animation: none !important; }
     .d-hint { max-height: none; opacity: 1; margin-top: 10px; animation: none !important; }
     .replay { display: none; }
   }

@@ -1,0 +1,32 @@
+{
+  "id": "blk-l06-s01",
+  "type": "poe-predict@1",
+  "prompt": "## The Diagonal of a Square\n\nAround 800 BCE, Baudhāyana wrote the *Śhulbasūtra*, a book on building fire altars from exact shapes. Take a square with sides of 1 unit. By the Baudhāyana–Pythagoras theorem, its diagonal $d$ has $d^2 = 1^2 + 1^2 = 2$.\n\nCan $d$ be written as a fraction $\\frac{p}{q}$ of two integers?",
+  "options": [
+    {
+      "id": "a",
+      "text": "Yes, if we search long enough, some fraction will fit exactly."
+    },
+    {
+      "id": "b",
+      "text": "No, no fraction is exactly equal to it."
+    },
+    {
+      "id": "c",
+      "text": "It depends on how carefully the square is drawn."
+    }
+  ],
+  "correctOptionId": "b",
+  "deferVerdict": true,
+  "simulation": {
+    "src": "lessons/try-mw/simulations/L06/SquareDiagonalHuntScene.js",
+    "position": "right",
+    "role": "setup"
+  },
+  "authoring": {
+    "status": "human-approved",
+    "reviewedBy": "owner (auto-approve)",
+    "reviewedAt": "2026-11-12",
+    "flags": []
+  }
+}

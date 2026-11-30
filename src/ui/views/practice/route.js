@@ -34,4 +34,4 @@ export function trailScreen(name, { prologueSeen, query = {} }) {
 export const startHref = (prologueSeen) => (prologueSeen ? '#/practice/run' : '#/practice/prologue?then=run');
 
 /** Screens a same-hash navigation must never remount (a walk in progress). */
-export const isWalk = (screen) => ['run', 'fog', 'review'].includes(String(screen).split('/')[0]);
+export const isWalk = (screen) => ['run', 'fog', 'review', 'surprise'].includes(String(screen).split('/')[0]);

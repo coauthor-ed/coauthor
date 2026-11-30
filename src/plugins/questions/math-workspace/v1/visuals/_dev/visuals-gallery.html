@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Math Visuals Gallery</title>
+<link rel="stylesheet" href="../../../../../../../vendor/fonts/app-fonts.css">
+<link rel="stylesheet" href="../../../../../../ui/theme.css">
+<style>
+  body { margin: 0; background: var(--bg-base); color: var(--text-main); font-family: var(--font-family); }
+  header { position: relative; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 16px; background: var(--glass-bg); border-bottom: 2px solid var(--border-color); }
+  header h1 { font-family: var(--font-heading); font-size: 18px; margin: 0 12px 0 0; }
+  button { font-family: var(--font-heading); font-weight: 700; font-size: 13px; border: none; border-radius: 999px;
+    padding: 7px 13px; cursor: pointer; background: var(--bg-surface); color: var(--text-main);
+    box-shadow: 0 3px 0 var(--border-hover), 0 0 0 2px var(--border-color) inset; }
+  button.on { background: var(--primary-color); color: var(--on-primary); box-shadow: 0 3px 0 var(--primary-hover); }
+  main { max-width: 940px; margin: 0 auto; padding: 16px; display: grid; gap: 22px; }
+  .card { background: var(--bg-surface); border: 2px solid var(--border-color); border-radius: var(--radius-lg); padding: 14px; }
+  .card h2 { font-family: var(--font-heading); font-size: 16px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card h2 small { font-weight: 600; color: var(--text-muted); font-size: 12px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .host { min-height: 60px; }
+  .err { color: var(--error-text); font-family: monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>math-workspace visuals</h1>
+  <span>All:</span>
+  <button data-all="idle">idle</button>
+  <button data-all="partial">partial</button>
+  <button data-all="wrong">wrong</button>
+  <button data-all="correct">correct</button>
+  <button id="theme">light / dark</button>
+  <button id="rm">reduced motion: off</button>
+</header>
+<main id="main"></main>
+<script type="module">
+const AP = [3, 7, 11, 15, 19, 23, 27, 31];
+const GP = [2, 4, 8, 16, 32, 64];
+const CASES = [
+  { kind: 'sequence', title: 'AP staircase', params: { kind: 'ap', termLatex: '4n-1', count: 8 },
+    states: {
+      idle: { expected: { values: AP }, student: {} },
+      partial: { expected: { values: AP }, student: { values: [3, 7, 11, 15] } },
+      wrong: { expected: { values: AP }, student: { values: [3, 6, 11, 18, 27, 38, 51, 66] } },
+      correct: { expected: { values: AP }, student: { values: AP } } } },
+  { kind: 'sequence', title: 'GP bars', params: { kind: 'gp', termLatex: '2^n', count: 6 },
+    states: {
+      idle: { expected: { values: GP }, student: {} },
+      partial: { expected: { values: GP }, student: { values: [2, 4, 8] } },
+      wrong: { expected: { values: GP }, student: { values: [2, 4, 6, 8, 10, 12] } },
+      correct: { expected: { values: GP }, student: { values: GP } } } },
+  { kind: 'gauss', title: 'Gauss pairing', params: { a: 2, d: 3, n: 6 },
+    states: { idle: {}, partial: { student: { values: [] } }, wrong: { student: { values: [60] } }, correct: { student: { values: [57] }, expected: { values: [57] } } } },
+  { kind: 'pascal', title: 'Pascal row', params: { n: 5, r: 2 },
+    states: { idle: {}, partial: {}, wrong: { student: { values: [8] }, expected: { values: [10] } }, correct: { student: { values: [10] }, expected: { values: [10] } } } },
+  { kind: 'unit-circle', title: 'Unit circle', params: { angleDeg: 60 },
+    states: { idle: {}, partial: { student: { latex: '\\sin^2\\theta+\\cos^2\\theta' } }, wrong: { student: { latex: 'x' } }, correct: { student: { latex: '1' } } } },
+  { kind: 'parabola', title: 'Parabola roots', params: { a: 1, b: -5, c: 6 },
+    states: {
+      idle: { expected: { set: [2, 3] } },
+      partial: { expected: { set: [2, 3] }, student: { set: [2] } },
+      wrong: { expected: { set: [2, 3] }, student: { set: [2, 4.5] } },
+      correct: { expected: { set: [2, 3] }, student: { set: [3, 2] } } } },
+  { kind: 'number-line', title: 'Number line', params: { min: -6, max: 6 },
+    states: {
+      idle: { expected: { interval: '(-\\infty,-2)\\cup[3,\\infty)' } },
+      partial: { expected: { interval: '(-\\infty,-2)\\cup[3,\\infty)' }, student: { interval: '(-\\infty,-2)' } },
+      wrong: { expected: { interval: '(-\\infty,-2)\\cup[3,\\infty)' }, student: { interval: '(-\\infty,-1]\\cup(3,\\infty)' } },
+      correct: { expected: { interval: '(-\\infty,-2)\\cup[3,\\infty)' }, student: { interval: '\\left(-\\infty,-2\\right)\\cup\\left[3,\\infty\\right)' } } } },
+];
+
+const qs = new URLSearchParams(location.search);
+const only = qs.get('only');
+let reduced = qs.get('rm') === '1';
+if (qs.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+const mounted = [];
+const main = document.getElementById('main');
+
+async function build() {
+  for (const m of mounted) m.inst?.destroy();
+  mounted.length = 0;
+  main.textContent = '';
+  for (const [i, c] of CASES.entries()) {
+    if (only && c.kind !== only && String(i) !== only) continue;
+    const card = document.createElement('section');
+    card.className = 'card';
+    card.id = 'case-' + i;
+    card.innerHTML = '<h2></h2><div class="row"></div><div class="host"></div>';
+    card.querySelector('h2').textContent = c.title + ' ';
+    const sm = document.createElement('small'); sm.textContent = c.kind + ' ' + JSON.stringify(c.params);
+    card.querySelector('h2').appendChild(sm);
+    main.appendChild(card);
+    const host = card.querySelector('.host');
+    const rec = { c, inst: null, card, status: 'idle' };
+    mounted.push(rec);
+    for (const s of ['idle', 'partial', 'wrong', 'correct']) {
+      const b = document.createElement('button'); b.textContent = s; b.dataset.s = s;
+      b.onclick = () => setState(rec, s);
+      card.querySelector('.row').appendChild(b);
+    }
+    try {
+      const mod = await import('../' + c.kind + '.js?v=' + Date.now());
+      rec.inst = mod.mount(host, c.params, { reducedMotion: reduced });
+      setState(rec, qs.get('state') || 'idle');
+    } catch (e) {
+      host.innerHTML = '<div class="err"></div>';
+      host.firstChild.textContent = String(e && e.stack || e);
+    }
+  }
+  window.__ready = true;
+}
+function setState(rec, s) {
+  rec.status = s;
+  rec.card.querySelectorAll('button[data-s]').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
+  const st = rec.c.states[s] || {};
+  rec.inst?.update({ student: st.student || {}, expected: st.expected || {}, status: s });
+}
+document.querySelectorAll('[data-all]').forEach((b) => b.onclick = () => mounted.forEach((r) => setState(r, b.dataset.all)));
+document.getElementById('theme').onclick = () => {
+  const d = document.documentElement;
+  d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark';
+};
+document.getElementById('rm').onclick = (e) => { reduced = !reduced; e.target.textContent = 'reduced motion: ' + (reduced ? 'on' : 'off'); build(); };
+window.__setAll = (s) => mounted.forEach((r) => setState(r, s));
+build();
+</script>
+</body>
+</html>

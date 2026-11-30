@@ -5,7 +5,7 @@ import { MathRenderer } from '../../core/components/MathRenderer.js';
  * <safe-math-text> — renders a plain-text string that may contain `$...$`
  * LaTeX spans, treating everything OUTSIDE those spans as inert text and
  * rendering only the math spans themselves (via MathRenderer, which already
- * strips HTML tags out of LaTeX before handing it to MathLive — see its own
+ * HTML-escapes & < > " in LaTeX before handing it to MathLive — see its own
  * `sanitizeLatex()`).
  *
  * Built specifically for text a STUDENT typed (a free-text test/lesson

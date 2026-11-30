@@ -2,7 +2,8 @@
  * Changes-only exchange (Q-104 step 3). Pure; tests in
  * test/unit/syncDigest.test.mjs.
  *
- * No "last synced" watermark and no clock: each side sends a DIGEST of the
+ * No "last synced" watermark and no clock (but the optional `now` of the
+ * P-143 clock guard): each side sends a DIGEST of the
  * rows it holds for a child (one short hash per row key), and the other
  * side answers with only the rows that are missing there or differ. The
  * merge rules (mergeRules.js) are joins, so once both sides merge what they
@@ -13,8 +14,15 @@
  * practice:<profileId>:<planId> written as practice::<planId>, and the
  * local xpEvents id dropped (portable()). Each device fills in its own
  * profileId when it imports (remapSnapshot).
+ *
+ * P-143: a digest also carries answerBounds { before, q: { questionKey:
+ * before } } (the child's watermark and summary bounds; left out when
+ * empty). rowsToSend never sends a questionAttempts row covered by its own
+ * folds or by the other side's (mergeRules.coveredBy). An older app ignores
+ * the field and sends its old raw rows anyway: the merge drops them.
  */
-import { KEY_OF, SYNC_STORES, portable, travelling } from './mergeRules.js';
+import { KEY_OF, SYNC_STORES, portable, travelling, boundsOf, joinBounds, coveredBy } from './mergeRules.js';
+import { okBound } from './metaRows.js';
 import { canonical } from '../practice/derive.js';
 
 /** cyrb53: a fast 53-bit string hash (not cryptographic; change detection only). */
@@ -44,7 +52,7 @@ export const neutralKey = (store, row) => KEY_OF[store](neutralRow(store, row));
 export const rowHash = (store, row) => hash53(canonical(neutralRow(store, row)));
 
 /** Digest of one child's rows: { store: { neutralKey: hash } }. */
-export function digestOf(rowsByStore) {
+export function digestOf(rowsByStore, now = Date.now()) {
   const out = {};
   for (const s of SYNC_STORES) {
     const d = {};
@@ -54,7 +62,24 @@ export function digestOf(rowsByStore) {
     }
     out[s] = d;
   }
+  const b = boundsOf(rowsByStore, now);
+  if (b.before || b.q.size) out.answerBounds = { before: b.before, q: Object.fromEntries([...b.q.entries()].sort()) };
   return out;
+}
+
+/**
+ * A digest's answerBounds (untrusted) as childBounds, or null. A day later
+ * than metaRows.latestBound(now) is dropped (clock guard, D14a): a peer
+ * clock set ahead must not stop us sending this week's answers.
+ */
+function theirBounds(d, now = Date.now()) {
+  const t = d?.answerBounds;
+  if (!t || typeof t !== 'object') return null;
+  const q = new Map();
+  if (t.q && typeof t.q === 'object') {
+    for (const [k, v] of Object.entries(t.q)) if (okBound(v, now)) q.set(k, v);
+  }
+  return { q, before: okBound(t.before, now) ? t.before : null };
 }
 
 /**
@@ -62,14 +87,16 @@ export function digestOf(rowsByStore) {
  * its digest of the same child. theirDigest null/undefined: everything.
  * Returns { rows: { store: [...] }, count }.
  */
-export function rowsToSend(rowsByStore, theirDigest) {
+export function rowsToSend(rowsByStore, theirDigest, { now = Date.now() } = {}) {
   const rows = {};
   let count = 0;
+  const bounds = joinBounds(boundsOf(rowsByStore, now), theirBounds(theirDigest, now));
   for (const s of SYNC_STORES) {
     const theirs = theirDigest?.[s] || {};
     const out = [];
     for (const r of rowsByStore[s] || []) {
       if (!travelling(s, r)) continue;
+      if (s === 'questionAttempts' && coveredBy(bounds, r)) continue;
       const k = neutralKey(s, r);
       if (theirs[k] !== rowHash(s, r)) out.push(portable(s, r));
     }

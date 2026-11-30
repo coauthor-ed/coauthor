@@ -26,9 +26,10 @@ export class GuideHelp extends LitElement {
       font: inherit; font-family: var(--font-family, inherit); font-weight: var(--fw-heavy); font-size: 0.85rem;
       padding: 4px 10px 4px 6px; border-radius: var(--radius-pill, 999px);
       color: var(--primary-text, var(--primary-color)); background: transparent;
-      border: 1.5px solid transparent;
+      border: 1.5px solid transparent; position: relative;
       transition: background var(--motion-fast, 120ms), border-color var(--motion-fast, 120ms);
     }
+    button::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
     button:hover { background: var(--primary-light); border-color: var(--border-color); }
     button:focus-visible { outline: var(--focus-ring, 3px solid currentColor); outline-offset: 2px; }
     svg { width: 18px; height: 18px; flex: none; }

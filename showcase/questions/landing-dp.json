@@ -1,0 +1,491 @@
+{
+  "id": "q-l05-p01",
+  "type": "decision-problem@1",
+  "chapterId": "iesc1-ch7",
+  "title": {
+    "en": "The skate-park trial"
+  },
+  "stem": {
+    "en": "A trolley starts from rest at the top of a smooth curved slide. At the bottom it crosses a rough patch, and then it rolls up a second smooth ramp.\n\n- Mass of the trolley: {{p.m}} kg\n- Height of the slide: {{p.h}} m\n- Length of the rough patch: {{p.d}} m\n- Friction on the rough patch: {{p.f}} N\n\nTake $g = {{p.g}}\\,\\text{m/s}^2$."
+  },
+  "params": {
+    "m": 2,
+    "h": 5,
+    "f": 8,
+    "d": 8,
+    "g": 10,
+    "top2": 3,
+    "fs": 0,
+    "Ls": 10
+  },
+  "simulation": {
+    "src": "simulations/L05/SkateProblemScene.js",
+    "role": "setup"
+  },
+  "steps": [
+    {
+      "id": "s1",
+      "part": "a",
+      "story": {
+        "en": "Riya lets the trolley go from the top of the slide. The slide curves, and nobody has measured its angle or its length."
+      },
+      "ask": {
+        "en": "How do you find the speed at the bottom of the slide?"
+      },
+      "options": [
+        {
+          "id": "freefall",
+          "method": "freefall",
+          "kind": "trap",
+          "methodMark": true,
+          "misconception": "kinematics-on-curved-path",
+          "proveWith": {
+            "fs": 4
+          },
+          "label": {
+            "en": "Free fall: $v^2 = 2gh$"
+          },
+          "work": [
+            {
+              "en": "Treat the trolley as if it fell straight down: $v^2 = 2gh$"
+            },
+            {
+              "en": "Put in the values: $v^2 = 2 \\times {{p.g}}\\,\\text{m/s}^2 \\times {{p.h}}\\,\\text{m}$"
+            },
+            {
+              "en": "$v^2 = {{claim.v2B}}\\,\\text{m}^2/\\text{s}^2$"
+            },
+            {
+              "en": "Take the square root: $v = \\sqrt{ {{claim.v2B}} } = {{claim.vBottom}}\\,\\text{m/s}$"
+            }
+          ],
+          "result": {
+            "en": "It gives {{claim.vBottom}} m/s: the right number here, but only by luck. On a smooth slide only gravity does work, just as in a free fall, so the two sums match. Free fall has no room for anything else that acts on the slide."
+          },
+          "contradiction": {
+            "en": "Make the slide a little rough: friction of {{w.fs}} N along its {{w.Ls}} m turns ${{w.fs}} \\times {{w.Ls}} = {{wtruth.slideHeat}}\\,\\text{J}$ into heat. Only ${{wtruth.KB}}\\,\\text{J}$ is left as motion, so the trolley arrives at {{wtruth.vBottom}} m/s. Free fall still says {{wclaim.vBottom}} m/s. The energy sum can take the friction in: $mgh - f_s L_s = \\tfrac{1}{2}mv^2$."
+          }
+        },
+        {
+          "id": "energy",
+          "method": "energy",
+          "kind": "right",
+          "label": {
+            "en": "Energy: $mgh = \\tfrac{1}{2}mv^2$"
+          },
+          "work": [
+            {
+              "en": "The slide is smooth, so the stored energy at the top becomes motion energy at the bottom: $mgh = \\tfrac{1}{2}mv^2$"
+            },
+            {
+              "en": "Stored energy at the top: $mgh = {{p.m}} \\times {{p.g}} \\times {{p.h}} = {{truth.U0}}\\,\\text{J}$"
+            },
+            {
+              "en": "So $\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{truth.U0}}$, which gives $v^2 = {{truth.v2B}}\\,\\text{m}^2/\\text{s}^2$"
+            },
+            {
+              "en": "Take the square root: $v = \\sqrt{ {{truth.v2B}} } = {{truth.vBottom}}\\,\\text{m/s}$"
+            }
+          ],
+          "result": {
+            "en": "The shape of the slide never enters the sum: only the height it drops matters. All {{truth.U0}} J of stored energy is motion at the bottom."
+          }
+        },
+        {
+          "id": "fma",
+          "method": "fma",
+          "kind": "dead",
+          "label": {
+            "en": "Force: $F = ma$ along the slope"
+          },
+          "work": [
+            {
+              "en": "Along the slope, gravity pulls with $mg\\sin\\theta$, so $a = g\\sin\\theta$"
+            },
+            {
+              "en": "To use $v^2 = u^2 + 2as$ you need one value of $a$ and the length $s$ of the slide"
+            },
+            {
+              "en": "The slide curves, so $\\theta$ and $a$ change at every point, and neither the angle nor the length is given"
+            }
+          ],
+          "contradiction": {
+            "en": "Dead end: $F = ma$ needs the slope angle at every point of a curved slide. The energy sum needs only the height."
+          }
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "part": "b",
+      "story": {
+        "en": "At the foot of the slide the trolley runs onto a rough floor patch {{p.d}} m long. Friction of {{p.f}} N pushes against it all the way across."
+      },
+      "ask": {
+        "en": "How do you find the speed after the patch?"
+      },
+      "options": [
+        {
+          "id": "conserved",
+          "method": "conserved",
+          "kind": "trap",
+          "misconception": "mechanical-energy-always-conserved",
+          "label": {
+            "en": "Mechanical energy is conserved, so the speed stays the same"
+          },
+          "work": [
+            {
+              "en": "Assume no energy leaves the motion: $K_{\\text{after}} = K_{\\text{bottom}} = {{claim.kAfter}}\\,\\text{J}$"
+            },
+            {
+              "en": "$\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{claim.kAfter}}$, so $v^2 = {{claim.v2A}}\\,\\text{m}^2/\\text{s}^2$"
+            },
+            {
+              "en": "$v = \\sqrt{ {{claim.v2A}} } = {{claim.vAfter}}\\,\\text{m/s}$"
+            }
+          ],
+          "result": {
+            "en": "It says the trolley leaves the patch at {{claim.vAfter}} m/s, as fast as it came in."
+          },
+          "contradiction": {
+            "en": "Mechanical energy stays the same only when no friction acts. Here friction pushes back with {{p.f}} N for {{p.d}} m, so it takes ${{p.f}} \\times {{p.d}} = {{truth.fd}}\\,\\text{J}$ out of the motion. In the scene the real trolley slows on the patch and its heat bar fills to {{truth.heat}} J, while your method's trolley keeps its speed."
+          }
+        },
+        {
+          "id": "forcesub",
+          "method": "forcesub",
+          "kind": "trap",
+          "misconception": "force-same-as-energy",
+          "label": {
+            "en": "Take the friction force away from the motion energy"
+          },
+          "work": [
+            {
+              "en": "Subtract the force from the energy: $K = {{truth.KB}}\\,\\text{J} - {{p.f}}\\,\\text{N} = {{claim.kAfter}}$ (the units do not match, but carry on)"
+            },
+            {
+              "en": "$\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{claim.kAfter}}$, so $v^2 = {{claim.v2A}}$"
+            },
+            {
+              "en": "$v = \\sqrt{ {{claim.v2A}} } \\approx {{claim.vAfter}}\\,\\text{m/s}$"
+            }
+          ],
+          "result": {
+            "en": "It says {{claim.vAfter}} m/s: the trolley hardly slows down."
+          },
+          "contradiction": {
+            "en": "A force in newtons cannot be taken away from an energy in joules: the units do not match. Friction takes energy out as work, force $\\times$ distance: ${{p.f}}\\,\\text{N} \\times {{p.d}}\\,\\text{m} = {{truth.fd}}\\,\\text{J}$. The real heat bar shows {{truth.heat}} J; this method only allows {{claim.heat}} J."
+          }
+        },
+        {
+          "id": "heat",
+          "method": "heat",
+          "kind": "right",
+          "label": {
+            "en": "Energy left $=$ energy at the bottom $-$ work done by friction, $f \\times d$"
+          },
+          "work": [
+            {
+              "en": "Friction does work against the motion: $W = f \\times d = {{p.f}}\\,\\text{N} \\times {{p.d}}\\,\\text{m} = {{truth.fd}}\\,\\text{J}$"
+            },
+            {
+              "en": "That work becomes heat, so the motion energy left is $K = {{truth.KB}} - {{truth.fd}} = {{truth.kAfter}}\\,\\text{J}$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "$\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{truth.kAfter}}$, so $v^2 = {{truth.v2A}}\\,\\text{m}^2/\\text{s}^2$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "Take the square root: $v = \\sqrt{ {{truth.v2A}} } = {{truth.vAfter}}\\,\\text{m/s}$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "The trolley has only {{truth.KB}} J, less than the {{truth.fd}} J friction would take, so it stops on the patch: $f \\times s = {{truth.KB}}$, so $s = \\dfrac{ {{truth.KB}} }{ {{p.f}} } = {{truth.stopsAt}}\\,\\text{m}$",
+              "when": "stopsAt"
+            },
+            {
+              "en": "All {{truth.KB}} J becomes heat, so the speed after the patch is $v = {{truth.vAfter}}\\,\\text{m/s}$: it never leaves the patch",
+              "when": "stopsAt"
+            }
+          ],
+          "result": {
+            "en": "The {{truth.heat}} J is not lost: it is heat in the floor and the wheels. Motion, height and heat still add up to {{truth.total}} J."
+          }
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "part": "c",
+      "story": {
+        "en": "After the patch the trolley rolls up a second smooth ramp. Its top is {{p.top2}} m above the floor."
+      },
+      "ask": {
+        "en": "How high up the second ramp does it climb?"
+      },
+      "options": [
+        {
+          "id": "after",
+          "method": "after",
+          "kind": "right",
+          "label": {
+            "en": "The motion left after the patch becomes height: $mgh = \\tfrac{1}{2}mv_{\\text{after}}^2$"
+          },
+          "work": [
+            {
+              "en": "The ramp is smooth, so all the motion energy left after the patch turns into stored energy: $mgh = {{truth.kAfter}}\\,\\text{J}$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "Put in the values: ${{p.m}} \\times {{p.g}} \\times h = {{truth.kAfter}}$, so ${{truth.weight}} \\times h = {{truth.kAfter}}$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "$h = \\dfrac{ {{truth.kAfter}} }{ {{truth.weight}} } = {{truth.H}}\\,\\text{m}$",
+              "when": "!stopsAt"
+            },
+            {
+              "en": "That is below the {{p.top2}} m top, so the trolley stops at $h = {{truth.h2}}\\,\\text{m}$ and rolls back",
+              "when": "!over & !stopsAt"
+            },
+            {
+              "en": "That is above the {{p.top2}} m top, so the trolley goes over the top, still moving at $v = {{truth.vTop}}\\,\\text{m/s}$ there",
+              "when": "over"
+            },
+            {
+              "en": "The trolley never leaves the patch, so it does not climb the ramp at all: $h = {{truth.h2}}\\,\\text{m}$",
+              "when": "stopsAt"
+            }
+          ],
+          "result": {
+            "en": "The height depends only on the motion energy left after the patch, not on the shape of the ramp."
+          }
+        },
+        {
+          "id": "before",
+          "method": "before",
+          "kind": "trap",
+          "misconception": "mechanical-energy-always-conserved",
+          "label": {
+            "en": "Use the speed at the bottom of the slide: $mgh = \\tfrac{1}{2}mv_{\\text{bottom}}^2$"
+          },
+          "work": [
+            {
+              "en": "Use the motion energy at the foot of the slide: $mgh = {{claim.kUsed}}\\,\\text{J}$"
+            },
+            {
+              "en": "${{truth.weight}} \\times h = {{claim.kUsed}}$"
+            },
+            {
+              "en": "$h = \\dfrac{ {{claim.kUsed}} }{ {{truth.weight}} } = {{claim.h2}}\\,\\text{m}$"
+            }
+          ],
+          "result": {
+            "en": "It says {{claim.h2}} m: higher than the {{p.top2}} m top, so the trolley would fly over it."
+          },
+          "contradiction": {
+            "en": "This skips the patch. The trolley reaches the ramp with only {{truth.kAfter}} J, not {{claim.kUsed}} J, because {{truth.fd}} J became heat on the way. Your method's bars hold {{claim.kUsed}} J of motion and {{claim.heat}} J of heat: more than the {{truth.U0}} J it started with. The real trolley stops at {{truth.h2}} m."
+          }
+        },
+        {
+          "id": "force",
+          "method": "force",
+          "kind": "trap",
+          "misconception": "force-same-as-energy",
+          "label": {
+            "en": "Use the friction force again: $f \\times h = $ motion energy"
+          },
+          "work": [
+            {
+              "en": "Divide the motion energy by the friction force: $h = \\dfrac{K}{f}$"
+            },
+            {
+              "en": "$h = \\dfrac{ {{truth.kAfter}}\\,\\text{J} }{ {{p.f}}\\,\\text{N} } = {{claim.h2}}\\,\\text{m}$"
+            },
+            {
+              "en": "Compare with the ramp: {{claim.h2}} m is above the {{p.top2}} m top"
+            }
+          ],
+          "result": {
+            "en": "It says {{claim.h2}} m: the trolley would go over the top."
+          },
+          "contradiction": {
+            "en": "The ramp is smooth: no friction acts on it. What slows the trolley on the ramp is its weight, $mg = {{truth.weight}}\\,\\text{N}$. Divide by the weight instead: $h = {{truth.kAfter}} \\div {{truth.weight}} = {{truth.h2}}\\,\\text{m}$."
+          }
+        }
+      ]
+    }
+  ],
+  "final": {
+    "ecf": true,
+    "params": {
+      "h": 7.2,
+      "f": 10,
+      "top2": 4
+    },
+    "stem": {
+      "en": "The same park with new numbers: a higher slide, more friction, and a second ramp of a given height.\n\n- Mass of the trolley: {{p.m}} kg\n- Height of the slide: {{p.h}} m\n- Length of the rough patch: {{p.d}} m\n- Friction on the rough patch: {{p.f}} N\n- Height of the top of the second ramp: {{p.top2}} m\n\nTake $g = {{p.g}}\\,\\text{m/s}^2$."
+    },
+    "parts": [
+      {
+        "id": "a",
+        "step": "s1",
+        "of": "vBottom",
+        "unit": "m/s",
+        "tol": 0.05,
+        "label": {
+          "en": "(a) speed of the trolley at the bottom of the slide, in m/s"
+        },
+        "hints": [
+          {
+            "en": "Which energy does the trolley have at the top, and which at the bottom?"
+          },
+          {
+            "en": "Set $mgh = \\tfrac{1}{2}mv^2$ with $h = {{p.h}}\\,\\text{m}$, then solve for $v$."
+          }
+        ],
+        "work": [
+          {
+            "en": "Stored energy at the top: $mgh = {{p.m}} \\times {{p.g}} \\times {{p.h}} = {{truth.U0}}\\,\\text{J}$"
+          },
+          {
+            "en": "$\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{truth.U0}}$, so $v^2 = {{truth.v2B}}\\,\\text{m}^2/\\text{s}^2$"
+          },
+          {
+            "en": "$v = \\sqrt{ {{truth.v2B}} } = {{truth.vBottom}}\\,\\text{m/s}$"
+          }
+        ]
+      },
+      {
+        "id": "b",
+        "step": "s2",
+        "of": "vAfter",
+        "unit": "m/s",
+        "tol": 0.05,
+        "label": {
+          "en": "(b) speed of the trolley after the rough patch, in m/s"
+        },
+        "hints": [
+          {
+            "en": "How much energy does friction take out on the patch?"
+          },
+          {
+            "en": "Work done by friction is $f \\times d = {{p.f}} \\times {{p.d}}$. Take it away from the motion energy at the bottom."
+          }
+        ],
+        "work": [
+          {
+            "en": "Work done by friction: $f \\times d = {{p.f}}\\,\\text{N} \\times {{p.d}}\\,\\text{m} = {{truth.fd}}\\,\\text{J}$"
+          },
+          {
+            "en": "Motion energy left: $K = {{truth.KB}} - {{truth.fd}} = {{truth.kAfter}}\\,\\text{J}$"
+          },
+          {
+            "en": "$\\tfrac{1}{2} \\times {{p.m}} \\times v^2 = {{truth.kAfter}}$, so $v^2 = {{truth.v2A}}$ and $v = {{truth.vAfter}}\\,\\text{m/s}$"
+          }
+        ]
+      },
+      {
+        "id": "c",
+        "step": "s3",
+        "of": "h2",
+        "unit": "m",
+        "tol": 0.02,
+        "label": {
+          "en": "(c) height the trolley reaches on the second ramp, in m"
+        },
+        "hints": [
+          {
+            "en": "Which energy reaches the ramp: the energy at the bottom of the slide, or what is left after the patch?"
+          },
+          {
+            "en": "Set $mgh$ equal to the motion energy left after the patch, then divide by $mg$."
+          }
+        ],
+        "work": [
+          {
+            "en": "The motion energy left after the patch becomes height: $mgh = {{truth.kAfter}}\\,\\text{J}$"
+          },
+          {
+            "en": "${{p.m}} \\times {{p.g}} \\times h = {{truth.kAfter}}$, so $h = \\dfrac{ {{truth.kAfter}} }{ {{truth.weight}} }$"
+          },
+          {
+            "en": "$h = {{truth.h2}}\\,\\text{m}$, below the {{p.top2}} m top"
+          }
+        ]
+      }
+    ],
+    "units": [
+      "m/s",
+      "m",
+      "J",
+      "N"
+    ]
+  },
+  "whatIf": {
+    "levers": [
+      {
+        "id": "f",
+        "param": "f",
+        "values": [
+          0,
+          8,
+          16
+        ],
+        "unit": "N",
+        "label": {
+          "en": "Friction force"
+        }
+      },
+      {
+        "id": "d",
+        "param": "d",
+        "values": [
+          4,
+          8,
+          12
+        ],
+        "unit": "m",
+        "label": {
+          "en": "Patch length"
+        }
+      },
+      {
+        "id": "h",
+        "param": "h",
+        "values": [
+          3,
+          5,
+          8
+        ],
+        "unit": "m",
+        "label": {
+          "en": "Release height"
+        }
+      }
+    ],
+    "otherOption": true,
+    "rowsPass1": [
+      "vBottom",
+      "vAfter",
+      "h2"
+    ],
+    "rows": [
+      "vBottom",
+      "vAfter",
+      "h2"
+    ]
+  },
+  "method": {
+    "en": "Keep one energy account from start to finish. Stored energy $mgh$ becomes motion energy $\\tfrac{1}{2}mv^2$. Friction takes out work $f \\times d$ as heat. Whatever motion energy is left climbs back into height. This works on any shape of track, because only heights and distances enter the sum."
+  },
+  "explanation": {
+    "en": "(a) On the smooth slide, $mgh = \\tfrac{1}{2}mv^2$: the shape of the slide never enters the sum. (b) On the rough patch, friction does work $f \\times d$. Take it away from the motion energy, then find the new speed from $\\tfrac{1}{2}mv^2$. (c) The second ramp is smooth, so the motion energy left becomes height: $mgh = \\tfrac{1}{2}mv_{\\text{after}}^2$. Check: motion + height + heat stays the same at every point."
+  },
+  "authoring": {
+    "status": "human-approved",
+    "flags": [],
+    "reviewedAt": "2026-11-27T17:23:45.166Z"
+  }
+}

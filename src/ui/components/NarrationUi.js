@@ -3,7 +3,9 @@ import { captionPhrases, phraseAt, wordSpans } from '../../core/narration/narrat
 import { NARRATION_RATES } from '../../engines/lesson/NarrationPacer.js';
 import { loadMathlive } from '../../core/mathliveConfig.js';
 import { hasBrandPiece } from './LookSlots.js';
+import { COMIC_SIDE_CAP_MAX } from '../../core/comic/comicPanels.js';
 import { tr } from '../../core/i18nProvider.js';
+import { iconAutoplay, iconHome } from '../icons/navIcons.js';
 
 /** Focus mode (Q-105): the pace button's names for FOCUS_RATES. */
 const PACE_NAMES = new Map([[0.8, 'Slow'], [1, 'Medium'], [1.25, 'Fast']]);
@@ -42,11 +44,14 @@ const MATH_MACROS = JSON.stringify({ dots: '\\ldots' });
  *                         waits for the learner to act in the scene.
  *
  * Focus mode (Q-105, `state.focus`): the same two elements with no audio.
- * The strip keeps play/pause, previous/next, the scrubber, the reading pace
- * and "Read instead" (no voice, mute, presenter, captions or key list); the
- * caption renders the beat's own markdown (math through MathLive, bold,
- * italic, code) with the beat heading as a small kicker above the phrase,
- * and shows nothing on a card the learner works (`state.quiet`).
+ * The strip (pilot 2026-11-26) is Back, Next (primary), the scrubber, the
+ * lesson's Autoplay toggle (the reading pace beside it while it is on), Flag
+ * and "Read instead" (no play/pause: learner-paced, nothing runs; no voice,
+ * mute, presenter, captions or key list); the caption renders the pacer's
+ * phrase whole, in normal ink (no word highlight), from the beat's own
+ * markdown (math through MathLive, bold, italic, code) with the beat heading
+ * as a small kicker above the phrase, and shows nothing on a card the
+ * learner works (`state.quiet`).
  *
  * Colours are theme tokens only (--narr-* in theme.css, light and dark;
  * plain's look.css re-values the tokens they are built from).
@@ -73,10 +78,34 @@ const ICONS = {
   pace2: html`<svg class="pace-ic" viewBox="0 0 30 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l6 6-6 6M15 6l6 6-6 6"/></svg>`,
   pace3: html`<svg class="pace-ic" viewBox="0 0 30 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6M11.5 6l6 6-6 6M19 6l6 6-6 6"/></svg>`,
   read: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h6a3 3 0 0 1 3 3V19a2.5 2.5 0 0 0-2.5-2.5H3zM21 5.5h-6a3 3 0 0 0-3 3V19a2.5 2.5 0 0 1 2.5-2.5H21z"/></svg>`,
+  // Compact Focus's More menu (owner r10): the beat's whole text; the scene's own tools (two sliders)
+  lines: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>`,
+  tools: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2.2"/><circle cx="9" cy="16" r="2.2"/></svg>`,
+  // Focus Back / Next (pilot 2026-11-26): plain arrows, as the lesson's own bar has
+  back: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>`,
+  fwd: html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
 };
+
+/**
+ * How the caption splits a beat into phrases at this window size (captionPhrases
+ * options): a phone-width box gets shorter phrases, so a caption stays two
+ * lines; a short landscape screen one line, sized to the box. LessonSession
+ * hands the same rule to a Focus pacer (its `phrasing`), so Next steps the
+ * phrases the caption shows.
+ */
+export function captionPhraseOpts() {
+  if (typeof window === 'undefined') return {};
+  if (window.innerHeight < 500) return { maxWords: 9, maxChars: Math.max(36, Math.floor(Math.min(window.innerWidth - 96, 760) / 10)) };
+  return window.innerWidth < 480 ? { maxWords: 10, maxChars: 64 } : {};
+}
 
 /** Focus's side-by-side layout (Q-105 r3): a short landscape screen (a phone on its side). */
 const focusLandscape = () => typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
+/** A phone held upright: the room for a caption is the band under the scene. */
+const portraitPhone = () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth <= 600;
+/** Type steps a caption may take on a portrait phone to fit under the scene (2026-11-28), never under MIN_CAP_PX. */
+const FIT_STEPS = [1, 0.93, 0.87];
+const MIN_CAP_PX = 14;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -105,6 +134,17 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     /** Focus is the only view here (the comic look on a phone, Q-106 r3): no "Read instead". */
     focusLocked: { type: Boolean },
     canNarrate: { type: Boolean }, // Focus locked (comic) and the lesson has narration: Listen instead of Read instead
+    /** Focus: a Home button in the row (comic Focus on a phone held sideways, owner r8/r9; LessonSession shows it). */
+    home: { type: Boolean },
+    /** Focus on a short landscape screen (owner r10): one compact row, Back, Next and a More menu (Autoplay, Full text, Scene tools, Listen, Flag, Home). */
+    compact: { type: Boolean, reflect: true },
+    /** ...and that row at the foot of the side column beside the panel (owner r9/r10): the progress line sits over it. */
+    side: { type: Boolean, reflect: true },
+    /** Compact: the caption can show the beat whole ("Full text" in the More menu), and whether it does now. */
+    canFull: { type: Boolean },
+    full: { type: Boolean },
+    /** Compact: the slide's scene has tools of its own ({ open }), offered in the More menu; null for none. */
+    tools: { attribute: false },
     _idle: { state: true },
     _more: { state: true },
   };
@@ -163,6 +203,27 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       font-family: var(--font-ui);
     }
     .lbl { white-space: nowrap; }
+    /* Explore pause (Focus autoplay): a calm status over the beat line (it
+       takes no room in the row), and the autoplay button's countdown ring. */
+    .scrub { position: relative; }
+    .xpl {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+      padding: 2px 10px; border-radius: var(--radius-pill, 999px);
+      background: var(--bg-surface); color: var(--text-muted); border: 1px solid var(--narr-track);
+      font-family: var(--font-ui); font-size: 0.78rem; font-weight: var(--fw-medium, 500); line-height: 1.3;
+      white-space: nowrap; pointer-events: none;
+    }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .xpl-ring { width: 20px; height: 20px; overflow: visible; }
+    .xpl-ring circle { fill: none; stroke-width: 2.6; }
+    .xpl-ring .trk { stroke: var(--narr-track); }
+    .xpl-ring .run {
+      stroke: var(--narr-fill); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0;
+      transform: rotate(-90deg); transform-origin: 12px 12px;
+      animation: xpl-ring var(--xpl-ms, 2000ms) linear forwards;
+    }
+    @keyframes xpl-ring { to { stroke-dashoffset: 100; } }
+    @media (prefers-reduced-motion: reduce) { .xpl-ring .run { animation: none; } }
     /* Q-90: mute, presenter, captions and keys. A pressed toggle is filled. */
     button.tg[aria-pressed="true"] { background: var(--primary-light, var(--bg-surface)); border-color: var(--primary-color); color: var(--primary-color); }
     .keys { font-size: 1.05rem; min-width: 40px; }
@@ -206,6 +267,63 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       .strip.focus > .rate { display: inline-grid; }
       .strip.focus > .pace { min-width: 52px; padding: 0 8px; }
     }
+    /* Focus (pilot 2026-11-26): Back, the scrubber, Autoplay (+ pace), Flag,
+       Read instead, and Next as the primary button at the row's end. */
+    .strip.focus .go { display: inline-flex; align-items: center; gap: 8px; min-width: 112px; padding: 0 16px 0 20px;
+      background: var(--primary-color); border-color: var(--border-color); color: var(--on-primary); box-shadow: var(--lip, 0 3px 0) var(--border-color); }
+    /* One button family (owner 2026-11-26): Back, Autoplay, Flag and Next share
+       the 44 px height, the ink rule and the flat lip; only Next is filled. */
+    .strip.focus > .flag { min-width: 44px; padding: 0; border-color: var(--border-color); background: var(--bg-surface); color: var(--text-main); box-shadow: var(--lip, 0 3px 0) var(--border-color); }
+    .strip.focus > .flag:hover { border-color: var(--border-color); }
+    .strip.focus .go.skip { min-width: 88px; background: var(--bg-surface); border-color: var(--border-color); color: var(--text-main); box-shadow: var(--lip, 0 3px 0) var(--border-color); }
+    .strip.focus .go:disabled { opacity: 0.45; }
+    .strip.focus .auto { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; }
+    .strip.focus .auto svg { width: 16px; height: 16px; }
+    .strip.focus .auto svg.xpl-ring { width: 20px; height: 20px; margin: -2px; }
+    .strip.focus > .home { min-width: 44px; padding: 0; }
+    /* Compact Focus (owner r10, a phone held sideways): one row of three,
+       Back, Next and More; all else is in the More menu. Autoplay running
+       adds its pause button and Next drops its label, so the row keeps its width. */
+    .strip.focus.cmp { gap: 5px; flex-wrap: nowrap; justify-content: flex-end; }
+    .strip.focus.cmp > .scrub { height: 44px; min-width: 40px; margin-right: 6px; }
+    .strip.focus.cmp > .scrub .seg { height: 4px; border-radius: 2px; }
+    .strip.focus.cmp > .scrub .seg.now { height: 6px; border-radius: 3px; }
+    .strip.focus.cmp > .back, .strip.focus.cmp > .more, .strip.focus.cmp > .auto { display: inline-grid; min-width: 44px; width: 44px; padding: 0; margin: 0; }
+    .strip.focus.cmp > .go { min-width: 88px; padding: 0 10px 0 13px; gap: 5px; margin-left: 0; justify-content: center; white-space: nowrap; }
+    .strip.focus.cmp > .go.ico { min-width: 44px; width: 44px; padding: 0; }
+    .strip.focus.cmp > .go.ico .lbl { display: none; }
+    .strip.focus.cmp > .more[aria-expanded="true"] { background: var(--primary-light, var(--bg-surface)); }
+    .strip.focus.cmp > .wait { font-size: 0.8rem; }
+    /* The More menu: a flat list in one lipped card, opening upward from the row's end. */
+    .pop.fm {
+      right: 0; bottom: calc(100% + 8px); min-width: 0; width: max-content; max-width: min(280px, calc(100vw - 16px));
+      max-height: calc(100vh - 76px); overflow-y: auto; overscroll-behavior: contain;
+      display: grid; gap: 2px; padding: 6px; border-radius: var(--radius-md, 12px);
+      border: var(--rule-w, 2px) solid var(--border-color); box-shadow: var(--lip, 0 3px 0) var(--border-color);
+    }
+    .pop.fm button {
+      display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-width: 0; height: 40px; padding: 0 12px 0 10px;
+      border: 0; border-radius: var(--radius-sm, 8px); background: none; box-shadow: none; font-size: 0.9rem; white-space: nowrap;
+    }
+    .pop.fm button:hover, .pop.fm button:focus-visible { background: var(--primary-light, var(--narr-track)); }
+    .pop.fm button:active { transform: none; background: var(--narr-track); }
+    .pop.fm button svg { flex: none; width: 18px; height: 18px; }
+    .pop.fm button svg.pace-ic { width: 22px; height: 18px; margin: 0 -2px; }
+    .pop.fm .st { margin-left: auto; padding-left: 14px; color: var(--text-muted); font-weight: var(--fw-medium, 500); font-size: 0.82rem; }
+    .pop.fm [aria-checked="true"] .st { color: var(--primary-color); font-weight: var(--fw-strong, 700); }
+    .pop.fm hr { margin: 2px 6px; border: 0; border-top: 1px solid var(--narr-track); }
+    /* At the side column's foot (owner r9/r10): the progress line over the row, the row hugging the corner. */
+    :host([side]) .strip.focus.cmp { flex-wrap: wrap; gap: 5px; min-height: 0; }
+    :host([side]) .strip.focus.cmp > .scrub { order: -1; flex: 1 1 100%; height: 12px; margin: 0 2px 0 0; }
+    :host([side]) .strip.focus.cmp > .go:not(.ico) { flex: 1 1 0; min-width: 0; }
+    :host([side]) .strip.focus.cmp > .wait { order: -2; flex: 1 1 100%; text-align: right; white-space: normal; line-height: 1.25; }
+    :host([data-look="plain"]) .pop.fm { box-shadow: var(--shadow-md); border-width: 1px; border-radius: var(--radius-sm, 6px); }
+    @media (max-width: 600px) {
+      .strip.focus > .auto .lbl { display: none; }
+      .strip.focus > .auto { min-width: 44px; padding: 0; justify-content: center; }
+      .strip.focus > .go { margin-left: auto; min-width: 96px; padding: 0 14px 0 18px; }
+    }
+    :host([data-look="plain"]) .strip.focus .go, :host([data-look="plain"]) .strip.focus .go.skip { box-shadow: none; }
     @media (prefers-reduced-motion: reduce) { .strip { transition: none; } }
     :host([data-look="plain"]) button { border-radius: var(--radius-sm, 6px); box-shadow: none; border-width: 1px; }
     :host([data-look="plain"]) button:active { transform: none; }
@@ -222,7 +340,11 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     this.helpOpen = false;
     this._more = false;
     this._idle = false;
-    this._wake = () => this._poke();
+    this._wake = (e) => {
+      this._poke();
+      // A tap anywhere else puts the More menu away (it still reaches what it tapped).
+      if (this._more && e?.type === 'pointerdown' && !e.composedPath?.().includes(this)) this._more = false;
+    };
   }
 
   connectedCallback() {
@@ -243,8 +365,9 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     clearTimeout(this._idleTimer);
     this._idleTimer = setTimeout(() => {
       const s = this._s;
-      // Focus (Q-105) holds for Next at each beat's end: the strip stays awake then.
-      if (s?.playing && (!s.waiting || (s.waiting === 'beat' && !s.focus)) && !this.helpOpen && !this._more) { this._idle = true; this.toggleAttribute('idle', true); this._calm(true); }
+      // Focus (Q-105) holds for Next at each beat's end: the strip stays awake
+      // then, and always while learner-paced (Next is the only way on).
+      if (s?.playing && !s.exploring && (!s.waiting || (s.waiting === 'beat' && !s.focus)) && (!s.focus || s.auto) && !this.helpOpen && !this._more) { this._idle = true; this.toggleAttribute('idle', true); this._calm(true); }
     }, 2800);
   }
 
@@ -261,7 +384,7 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       const s = this._s;
       const before = changed.get('_s');
       // a presenter hold (Q-90) leaves the strip as calm as playing does
-      if (!s?.playing || (s.waiting && (s.waiting !== 'beat' || s.focus)) || before?.playing !== s?.playing) this._poke();
+      if (!s?.playing || (s.waiting && (s.waiting !== 'beat' || s.focus)) || before?.playing !== s?.playing || s?.exploring) this._poke();
     }
   }
 
@@ -298,9 +421,11 @@ export class NarrationStrip extends PacerFollower(LitElement) {
            aria-valuemax=${tl.length} aria-valuenow=${Math.max(1, cur + 1)}
            aria-valuetext=${`Beat ${Math.max(1, cur + 1)} of ${tl.length}`}
            @click=${(e) => this._scrubAt(e)} @keydown=${(e) => this._scrubKey(e)}>
+        ${s.focus && s.exploring ? html`<span class="xpl" aria-hidden="true">${s.exploreCountdown ? 'Resuming...' : 'Paused while you explore'}</span>` : ''}
         ${tl.map((e, i) => html`<span class="seg ${i < cur ? 'past' : ''} ${i === cur ? 'now' : ''} ${i > 0 && tl[i - 1].blockIndex !== e.blockIndex ? 'block-start' : ''}"
             style="flex-grow:${Math.max(1, Math.round(e.ms / 1000))}"><i style=${i === cur ? `width:${(frac * 100).toFixed(1)}%` : ''}></i></span>`)}
-      </div>`;
+      </div>
+      ${s.focus ? html`<span class="sr" role="status">${s.exploring ? (s.exploreCountdown ? 'Resuming' : 'Paused while you explore') : ''}</span>` : ''}`;
   }
 
   render() {
@@ -314,7 +439,7 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     const waitText = s.waiting === 'answer' ? 'Answer to continue'
       : s.waiting === 'interact' ? (s.ack ? 'Got it' : 'Your turn: try it on the slide')
         : s.waiting === 'continue' ? 'Read the feedback, then continue'
-          : s.waiting === 'beat' ? (s.focus ? 'Next to go on' : 'Held. Next to go on')
+          : s.waiting === 'beat' ? (s.focus ? '' : 'Held. Next to go on')
             : s.blocked ? 'Tap play to listen' : '';
     if (s.focus) return this._renderFocus(s, { playing, cont, playLabel, waitText });
     const nextRate = NARRATION_RATES[(NARRATION_RATES.indexOf(s.rate) + 1) % NARRATION_RATES.length];
@@ -355,27 +480,86 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     return html`<button class="flag" aria-label=${label} title=${label} @click=${() => this._act('flag')}>${ICONS.flag}</button>`;
   }
 
-  /** Focus mode's strip (Q-105): transport, scrubber, pace, Read instead. */
-  _renderFocus(s, { playing, cont, playLabel, waitText }) {
+  /** Focus mode's strip (Q-105; pilot 2026-11-26): Back, the scrubber, the
+   *  lesson's Autoplay toggle (pace beside it while on), Flag, Read instead,
+   *  and Next. No play/pause: learner-paced, nothing runs; autoplay is the toggle. */
+  _renderFocus(s, { waitText }) {
     const rates = s.rates || [1];
     const nextRate = rates[(rates.indexOf(s.rate) + 1) % rates.length];
     const pace = PACE_NAMES.get(s.rate) || `${s.rate}x`;
-    return html`
-      <div class="strip focus" role="toolbar" aria-label="Focus reading">
-        <button class="play ${cont ? 'cont' : ''}" aria-label=${playLabel} title=${playLabel} aria-pressed=${playing ? 'true' : 'false'}
-                ?disabled=${s.waiting === 'answer'}
-                @click=${() => this._act(cont ? 'continue' : 'toggle')}>${playing ? ICONS.pause : ICONS.play}${s.waiting === 'continue' || s.waiting === 'beat' ? html`<span class="lbl">${s.waiting === 'beat' ? 'Next' : 'Continue'}</span>` : ''}</button>
-        <button aria-label="Previous beat" title="Previous beat" ?disabled=${!this.canBack} @click=${() => this._act('prev')}>${ICONS.prev}</button>
-        <button aria-label="Next beat" title="Next beat" @click=${() => this._act('next')}>${ICONS.next}</button>
+    const ans = s.waiting === 'answer';
+    const nextLabel = ans ? 'Skip' : s.waiting === 'continue' ? 'Continue' : 'Next';
+    const nextAria = ans ? 'Skip this question' : s.waiting === 'continue' ? 'Continue' : 'Next';
+    const autoLabel = s.auto ? 'Autoplay is on: the reading goes on by itself. Turn off' : 'Autoplay: the reading goes on by itself';
+    const canBack = this.canBack || s.phrase > 0;
+    // Explore pause: the autoplay button resumes at once (a ring counts down its last 2 s).
+    const xpl = !!s.exploring;
+    const xplLabel = 'Paused while you explore. Resume now';
+    const autoAct = () => this._act(xpl ? 'explore-resume' : 'autoplay');
+    if (this.compact) {
+      const open = !!this._more;
+      // Autoplay running: its pause button joins the row (one tap stops it) and Next drops its label.
+      return html`
+      <div class="strip focus cmp" role="toolbar" aria-label="Focus reading" @keydown=${(e) => { if (e.key === 'Escape' && this._more) { e.stopPropagation(); this._more = false; } }}>
         ${this._renderScrub(s)}
         ${waitText ? html`<span class="wait" role="status">${waitText}</span>` : ''}
-        <button class="rate pace" aria-label=${`Reading pace: ${pace}. Change to ${PACE_NAMES.get(nextRate) || nextRate}`} title=${`Reading pace: ${pace}`}
+        <slot name="lead"></slot>
+        <button class="back" aria-label="Back" title="Back" ?disabled=${!canBack} @click=${() => this._act('prev')}>${ICONS.back}</button>
+        ${s.auto ? html`<button class="tg auto ${xpl ? 'xplr' : ''}" aria-pressed="true" aria-label=${xpl ? xplLabel : autoLabel} title=${xpl ? 'Resume now' : 'Stop autoplay'} @click=${autoAct}>${xpl ? this._xplIcon(s) : iconAutoplay(true)}</button>` : ''}
+        <button class="go ${ans ? 'skip' : ''} ${s.auto ? 'ico' : ''}" aria-label=${nextAria} title=${nextAria} @click=${() => this._act('next')}><span class="lbl">${nextLabel}</span>${ICONS.fwd}</button>
+        <button class="more" aria-label="More" title="More" aria-haspopup="menu" aria-expanded=${open ? 'true' : 'false'}
+                @click=${() => { this._more = !open; if (!open) this._act('menu'); }}>${ICONS.more}</button>
+        ${open ? this._renderFocusMenu(s, { pace, nextRate }) : ''}
+      </div>`;
+    }
+    return html`
+      <div class="strip focus" role="toolbar" aria-label="Focus reading">
+        <button class="back" aria-label="Back" title="Back" ?disabled=${!canBack} @click=${() => this._act('prev')}>${ICONS.back}</button>
+        ${this._renderScrub(s)}
+        ${waitText ? html`<span class="wait" role="status">${waitText}</span>` : ''}
+        <button class="tg auto ${xpl ? 'xplr' : ''}" aria-pressed=${s.auto ? 'true' : 'false'} aria-label=${xpl ? xplLabel : autoLabel} title=${xpl ? 'Resume now' : 'Autoplay'}
+                @click=${autoAct}>${xpl ? this._xplIcon(s) : iconAutoplay(s.auto)}<span class="lbl">Autoplay</span></button>
+        ${s.auto ? html`<button class="rate pace" aria-label=${`Reading pace: ${pace}. Change to ${PACE_NAMES.get(nextRate) || nextRate}`} title=${`Reading pace: ${pace}`}
                 data-pace=${pace.toLowerCase()}
-                @click=${() => this._act('pace', { rate: nextRate })}>${ICONS[PACE_ICONS.get(s.rate)] || pace}</button>
+                @click=${() => this._act('pace', { rate: nextRate })}>${ICONS[PACE_ICONS.get(s.rate)] || pace}</button>` : ''}
         ${this._flagBtn()}
+        ${this.home ? html`<button class="home" aria-label="Home" title="Home" @click=${() => this._act('home')}>${iconHome}</button>` : ''}
         ${this.focusLocked ? (this.canNarrate ? html`<button class="read listen" aria-label="Listen: narrate this lesson" title="Listen" @click=${() => this._act('narrate')}>${ICONS.sound}<span class="lbl">Listen</span></button>` : '') : html`<button class="read" aria-label="Read instead: turn Focus off" title="Read instead" @click=${() => this._act('read')}>${ICONS.read}<span class="lbl">Read instead</span></button>`}
+        <button class="go ${ans ? 'skip' : ''}" aria-label=${nextAria} title=${nextAria} @click=${() => this._act('next')}><span class="lbl">${nextLabel}</span>${ICONS.fwd}</button>
       </div>
     `;
+  }
+
+  /** Explore pause: the autoplay button's icon. A play glyph (it resumes);
+   *  in the countdown's last 2 s a ring around it empties until autoplay goes
+   *  on (static under reduced motion; the status then reads Resuming...). */
+  _xplIcon(s) {
+    if (!s.exploreCountdown) return iconAutoplay(false);
+    const ms = Math.max(0, Math.round(s.exploreLeftMs ?? 2000));
+    return html`<svg class="xpl-ring" viewBox="0 0 24 24" aria-hidden="true" style=${`--xpl-ms:${ms}ms`}>
+      <circle class="trk" cx="12" cy="12" r="10" pathLength="100"></circle>
+      <circle class="run" cx="12" cy="12" r="10" pathLength="100"></circle>
+      <path d="M10 8.2v7.6l5.8-3.8z" fill="currentColor"></path>
+    </svg>`;
+  }
+
+  /** Compact Focus's More menu (owner r10): what left the row. A pick closes it (the pace stays open, to step through). */
+  _renderFocusMenu(s, { pace, nextRate }) {
+    const pick = (a, d) => () => { this._more = false; this._act(a, d); };
+    const flagLabel = tr('feedback.flag_label', 'Flag this slide');
+    const t = this.tools;
+    return html`<div class="pop fm" role="menu" aria-label="More">
+      <button role="menuitemcheckbox" aria-checked=${s.auto ? 'true' : 'false'} @click=${pick('autoplay')}>${iconAutoplay(false)}<span class="lbl">Autoplay</span><span class="st">${s.auto ? 'On' : 'Off'}</span></button>
+      ${s.auto ? html`<button role="menuitem" aria-label=${`Reading pace: ${pace}. Change to ${PACE_NAMES.get(nextRate) || nextRate}`}
+          @click=${() => this._act('pace', { rate: nextRate })}>${ICONS[PACE_ICONS.get(s.rate)] || ICONS.pace2}<span class="lbl">Pace</span><span class="st">${pace}</span></button>` : ''}
+      ${this.canFull ? html`<button role="menuitemcheckbox" aria-checked=${this.full ? 'true' : 'false'} @click=${pick('fulltext')}>${ICONS.lines}<span class="lbl">Full text</span><span class="st">${this.full ? 'On' : 'Off'}</span></button>` : ''}
+      ${t ? html`<button role="menuitemcheckbox" aria-checked=${t.open ? 'true' : 'false'} @click=${pick('tools')}>${ICONS.tools}<span class="lbl">Scene tools</span><span class="st">${t.open ? 'On' : 'Off'}</span></button>` : ''}
+      ${this.focusLocked ? (this.canNarrate ? html`<button role="menuitem" @click=${pick('narrate')}>${ICONS.sound}<span class="lbl">Listen</span></button>` : '')
+        : html`<button role="menuitem" @click=${pick('read')}>${ICONS.read}<span class="lbl">Read instead</span></button>`}
+      <hr aria-hidden="true">
+      <button role="menuitem" @click=${pick('flag')}>${ICONS.flag}<span class="lbl">${flagLabel}</span></button>
+      <button role="menuitem" @click=${pick('home')}>${iconHome}<span class="lbl">Home</span></button>
+    </div>`;
   }
 
   /** Mute, presenter mode, captions (presenter only) and the key list (Q-90):
@@ -442,6 +626,8 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     fullText: { type: Boolean },
     /** Presenter captions off (Q-90): no caption box; visuals unchanged. */
     capOff: { type: Boolean },
+    /** "Full text" is offered in the strip's More menu (compact Focus, owner r10): no tab on the box. */
+    menuFull: { type: Boolean },
     /** Changes once per slide: a new value shows the title again. */
     titleKey: { attribute: false },
     /** Story mode (Q-105 r3): in Focus a scene's caption is a speech bubble
@@ -457,7 +643,9 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       padding: 10px 16px 11px; border-radius: var(--radius-lg, 16px);
       background: var(--narr-cap-bg); color: var(--narr-cap-ink);
       border: var(--rule-w, 2px) solid var(--narr-cap-rim);
-      font-family: var(--font-heading); font-weight: var(--fw-medium, 500);
+      /* One lettering per look at every size (owner 2026-11-26): a look sets
+         --narr-cap-font / --narr-cap-weight to match its in-panel captions. */
+      font-family: var(--narr-cap-font, var(--font-heading)); font-weight: var(--narr-cap-weight, var(--fw-medium, 500));
       font-size: clamp(1rem, 0.9rem + 0.45vw, 1.28rem); line-height: 1.42;
       text-align: center; text-wrap: balance;
       transition: opacity var(--motion-fast, 140ms) ease-out;
@@ -466,7 +654,11 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     /* One phrase at a time (spec W1 D29n): the box keeps two lines' height so a
        shorter or longer phrase never moves it, and each new phrase fades in. */
     .cap { display: flex; flex-direction: column; justify-content: center; min-height: calc(2 * 1.42em + 21px); }
+    /* Room for the Full text tab on the top edge (owner r9b): it never sits on the first line. */
+    .cap:has(> .ft) { padding-top: 20px; }
+    @media (pointer: coarse) { .cap:has(> .ft) { padding-top: 22px; } }
     .cap .ph { display: block; }
+    .cap .ph .li { display: inline-block; min-width: 1.1em; margin-right: 0.3em; font-weight: var(--fw-bold, 700); }
     @media (prefers-reduced-motion: no-preference) {
       .cap .ph.pa { animation: narr-ph-a 220ms ease-out both; }
       .cap .ph.pb { animation: narr-ph-b 220ms ease-out both; }
@@ -485,10 +677,16 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       min-height: 28px; padding: 0 10px; box-sizing: border-box;
       border: 1px solid var(--narr-cap-rim); border-radius: var(--radius-pill, 999px);
       background: var(--narr-cap-bg-over); color: var(--narr-ft-ink, var(--text-muted));
-      font: inherit; font-family: var(--font-ui); font-size: 0.78rem; font-weight: var(--fw-strong, 700);
-      cursor: pointer; opacity: 0.85;
+      font: inherit; font-family: var(--font-body); font-size: 0.78rem; font-weight: var(--fw-semibold, 600);
+      line-height: 1; font-synthesis: none; -webkit-text-stroke: 0; text-shadow: none;
+      cursor: pointer; isolation: isolate;
     }
-    .ft:hover, .ft:focus-visible { opacity: 1; color: var(--text-main); }
+    /* Opaque, full-opacity pill: a see-through pill let the caption's own top
+       border run through the label (struck-through look), and a display face
+       with one weight got faux-bolded (doubled look). Owner r4. */
+    .ft::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--bg-surface); }
+    .ft::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--narr-cap-bg-over); }
+    .ft:hover, .ft:focus-visible { color: var(--text-main); }
     .ft:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     @media (pointer: coarse) { .ft { min-height: 32px; top: -17px; } }
     :host([data-look="plain"]) .ft { border-radius: var(--radius-sm, 6px); }
@@ -506,9 +704,22 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       background: var(--bubble-fill); border-right: 3px solid var(--bubble-ink); border-bottom: 3px solid var(--bubble-ink);
       border-radius: 0 0 5px 0; transform: rotate(45deg); pointer-events: none;
     }
+    .cap.bubble.no-tail .tail { display: none; }
+    /* A portrait phone whose band under the scene is too short for the display face (_phoneBubble). */
+    .cap.bubble.fit-face { font-family: var(--font-family, var(--font-body)); font-weight: var(--fw-semibold, 600); line-height: 1.36; }
     .cap.bubble.tail-left .tail { left: -14px; bottom: var(--tail-y, 18px); border-right: 0; border-left: 3px solid var(--bubble-ink); border-radius: 0 0 0 5px; }
     .cap.bubble .kick { text-align: left; }
     .cap.bubble .who { display: block; font-family: var(--font-ui); font-weight: var(--fw-heavy, 800); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--bubble-who, var(--accent-coral)); margin-bottom: 1px; }
+    /* The comic look: the same bubble as inside a panel (comicLook .cx-bubble): its lettering, its name tag. */
+    :host([data-look="comic"]) .cap.bubble {
+      border-width: 2.5px; border-radius: var(--comic-radius-bubble, 22px); box-shadow: 2px 3px 0 var(--comic-shadow);
+      padding: 15px 16px 11px; font: 600 18.5px/1.34 var(--comic-font-letter);
+    }
+    :host([data-look="comic"]) .cap.bubble .who {
+      position: absolute; top: -12px; left: 14px; margin: 0; padding: 5px 8px 4px; transform: rotate(-2deg);
+      background: var(--comic-tag-fill); color: var(--comic-tag-ink);
+      font: 800 11px/1 var(--comic-font-body); letter-spacing: 0.14em;
+    }
     .spk { position: fixed; visibility: hidden; line-height: 0; pointer-events: none; transform-origin: 50% 100%; }
     .spk.placed { visibility: visible; }
     .spk > * { width: 100% !important; --quill-size: 100%; }
@@ -516,10 +727,29 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     /* Focus beside the scene (Q-105 r3): a reading column, left-aligned. */
     .cap.side { text-align: left; text-wrap: pretty; min-height: calc(3 * 1.36em + 21px); line-height: 1.36; padding: 12px 16px 13px; font-size: 1.05rem; }
     .cap.side .kick { text-align: left; white-space: normal; }
+    .cap.side:has(> .ft) { padding-top: 22px; }
+    /* The comic look beside a scene (owner r8): the same square caption box,
+       joined to the panel's edge, at the same type as a picture slide's. */
+    :host([data-look="comic"]) .cap.side:not(.bubble) {
+      border-radius: 0; min-height: 0; padding: 9px 12px 10px;
+      background: var(--comic-caption-fill); color: var(--comic-caption-ink);
+      border: var(--comic-ink-w-thin) solid var(--comic-ink); box-shadow: 3px 3px 0 var(--comic-shadow);
+      font: 600 17px/1.45 var(--comic-font-body);
+      --narr-word-next: var(--comic-caption-next); --narr-cap-ink: var(--comic-caption-ink);
+    }
+    :host([data-look="comic"]) .cap.side:not(.bubble):has(> .ft) { padding-top: 20px; }
+    /* The whole beat in the narrow column (Full text from the More menu): it scrolls inside the box, above the nav row. */
+    :host([data-look="comic"]) .cap.side.full { max-height: calc(100vh - var(--lesson-side-nav-h, 0px) - 40px); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; font-size: 16px; }
     .cap.empty { opacity: 0; }
+    /* The scene's Lens card says this step (lensCover.js): no box; only the Full text tab, where the box carries one. */
+    .cap.covered { background: none !important; border-color: transparent !important; box-shadow: none !important; min-height: 0; padding: 0; pointer-events: none; }
+    .cap.covered .ft { top: 0; }
+    .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .w { border-radius: 4px; padding: 0 1px; margin: 0 -1px; color: var(--narr-word-next);
          background: linear-gradient(var(--narr-word-sweep), var(--narr-word-sweep)) no-repeat 0 0 / 0% 100%; }
     .w.past { color: var(--narr-cap-ink); }
+    /* Focus (pilot 2026-11-26): the phrase reads whole, in normal ink. */
+    .w.ink { color: var(--narr-cap-ink); background: none; }
     .w.now { color: var(--narr-word-now-ink); background-size: 100% 100%; box-shadow: inset 0 -0.12em var(--narr-word-sweep); }
     @media (prefers-reduced-motion: no-preference) {
       .w.now.sweep { animation: narr-sweep var(--wd, 300ms) linear both; }
@@ -698,7 +928,9 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     const vw = vp.right - vp.left;
     // "Your turn" is a small hint, not a caption: narrower.
     const wide = (w) => Math.min(w, box.classList.contains('turn') ? 440 : 760);
-    box.classList.remove('over', 'reading', 'side', 'inbubble');
+    box.classList.remove('over', 'reading', 'side', 'inbubble', 'no-tail', 'fit-face');
+    if (box.style.maxWidth) { box.style.maxWidth = ''; box.style.minWidth = ''; }
+    box.style.fontSize = '';
     let ok = false;
 
     // A held prompt with its own opening picture (narrationCover, Q-90)
@@ -760,14 +992,21 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       // 0. Focus on a short landscape screen (Q-105 r3): the scene keeps the
       // left (StoryTheatre _focusSideW) and the caption, its kicker and Full
       // text read in the column on its right, centred on the scene.
-      if (!ok && this._s?.focus && focusLandscape()) {
-        const l = st.right + 2 * GAP;
-        const w = Math.min(420, vp.right - GAP - l);
-        if (w >= 200) {
+      if (!ok && this._s?.focus && (focusLandscape() || info.sideCol)) {
+        // The comic look (owner r8 to r10): the box joins the panel's edge, comic-style,
+        // no wider than a phrase reads well, centred in the room above the nav row.
+        const comic = this.getAttribute('data-look') === 'comic';
+        const l = comic ? st.right - 3 : st.right + 2 * GAP;
+        const w = Math.min(comic ? COMIC_SIDE_CAP_MAX : 420, vp.right - (comic ? 0 : GAP) - l);
+        if (w >= (comic ? 150 : 200)) {
           box.classList.add('side');
-          box.style.width = `${Math.round(w)}px`;
+          // The comic box hugs a short line (never a wide box round three words); a long one wraps at w.
+          box.style.width = comic ? 'max-content' : `${Math.round(w)}px`;
+          if (comic) box.style.maxWidth = `${Math.round(w)}px`;
           const h = box.offsetHeight;
-          const top = Math.max(vp.top, Math.min(vp.bottom - h, (Math.max(st.top, vp.top) + Math.min(st.bottom, vp.bottom) - h) / 2));
+          const bot = comic ? this._sideFloor(vp) : vp.bottom;
+          const ceil = Math.max(vp.top, info.toolsBottom ? info.toolsBottom + GAP : 0);
+          const top = Math.max(ceil, Math.min(bot - h, (Math.max(st.top, vp.top) + Math.min(st.bottom, bot) - h) / 2));
           box.style.left = `${Math.round(l)}px`;
           box.style.top = `${Math.round(top)}px`;
           ok = true;
@@ -804,9 +1043,20 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
         if (rw >= BAND_MIN_W) ok = this._try(box, st.right + GAP, top, Math.min(rw, 420), maxH);
         if (!ok && lw >= BAND_MIN_W) ok = this._try(box, st.left - GAP - Math.min(lw, 420), top, Math.min(lw, 420), maxH);
       }
-      // 3. a portrait phone: above the scene, over the top of it if need be
-      const portraitPhone = window.innerHeight > window.innerWidth && window.innerWidth <= 600;
-      if (!ok && portraitPhone) {
+      // 3. a portrait phone: the band under the scene at the view's full width,
+      // a type step smaller if need be (owner 2026-11-28, scr1: the band's
+      // two gaps cost the caption a line and it went over the scene's top
+      // with the band empty).
+      if (!ok && portraitPhone() && st.bottom < vp.bottom) {
+        const top = Math.max(st.bottom + GAP, vp.top);
+        if (this._fitType(box, vw, vp.bottom - top)) {
+          box.style.left = `${Math.round(vp.left)}px`;
+          box.style.top = `${Math.round(top)}px`;
+          ok = true;
+        }
+      }
+      // 4. a portrait phone: above the scene, over the top of it if need be
+      if (!ok && portraitPhone()) {
         const w = vw;
         const bottom = Math.max(st.top - GAP, vp.top + 40);
         ok = this._try(box, vp.left, bottom, w, bottom - vp.top, 'bottom');
@@ -814,7 +1064,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
         // rather than one gap into the scene (it covered a scene's first label).
         if (!ok) { ok = this._try(box, vp.left, vp.top, w, Infinity); box.classList.add('over'); }
       }
-      // 4. else over the foot of the picture, like subtitles
+      // 5. else over the foot of the picture, like subtitles
       if (!ok) {
         const s = clip(st);
         const w = wide(Math.max(200, s.right - s.left - 4 * GAP));
@@ -831,6 +1081,12 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     if (!this._bubbleOk) this.renderRoot.querySelector('.spk')?.classList.remove('placed');
     this._bubbleOk = false;
     this._placeTitle(info, vp, ok && box.classList.contains('cap') ? box : null);
+  }
+
+  /** The side column's floor: the top of the lesson's nav row at its foot (comic Focus sideways), else the view's. */
+  _sideFloor(vp) {
+    const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-side-nav-h')) || 0;
+    return nav ? Math.min(vp.bottom, window.innerHeight - nav - 8 - GAP) : vp.bottom;
   }
 
   /**
@@ -850,19 +1106,38 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     spk.style.height = `${S}px`;
     box.classList.remove('tail-left');
     let done = false;
-    if (land) {
-      const l = st.right + 2 * GAP;
-      const w = Math.min(400, vp.right - GAP - l);
-      if (w >= 200) {
-        box.style.width = `${Math.round(w)}px`;
-        const h = box.offsetHeight;
-        const total = h + 16 + S;
-        const top = Math.max(vp.top, Math.min(vp.bottom - total, (Math.max(st.top, vp.top) + Math.min(st.bottom, vp.bottom) - total) / 2));
-        put(box, l, top);
-        put(spk, l + 14, top + h + 16);
-        box.style.setProperty('--tail-x', `${14 + S / 2 - 11}px`);
-        done = true;
-      }
+    // The column beside the scene: a short landscape phone always; a wider
+    // screen whose scene leaves no room below it (a desktop, owner 2026-11-26:
+    // the speaker stands under the bubble at every width).
+    const column = (minW) => {
+      // Sideways the column is narrow and the nav row sits at its foot (comic, owner r10).
+      const comic = land && this.getAttribute('data-look') === 'comic';
+      const l = st.right + (comic ? 10 : 2 * GAP);
+      const w = Math.min(comic ? COMIC_SIDE_CAP_MAX - 12 : 400, vp.right - (comic ? 2 : GAP) - l);
+      if (w < minW) return false;
+      box.style.width = comic ? 'max-content' : `${Math.round(w)}px`;
+      if (comic) { box.style.maxWidth = `${Math.round(w)}px`; box.style.minWidth = '120px'; }
+      const h = box.offsetHeight;
+      const bot = comic ? this._sideFloor(vp) : vp.bottom;
+      const ceil = Math.max(vp.top, this._info?.toolsBottom ? this._info.toolsBottom + GAP : 0);
+      // A column shared with the scene's controls card (comic, r11) may be short: a smaller
+      // speaker, else none (the bubble's tag still names them), never the bubble over the nav row.
+      let s = S;
+      if (h + 16 + s > bot - ceil) s = Math.max(0, Math.min(S, bot - ceil - h - 12));
+      if (s < 40) s = 0;
+      const total = h + (s ? 16 + s : 0);
+      const top = Math.max(ceil, Math.min(bot - total, (Math.max(st.top, vp.top) + Math.min(st.bottom, bot) - total) / 2));
+      put(box, l, top);
+      spk.style.width = `${s}px`;
+      spk.style.height = `${s}px`;
+      put(spk, l + 14, top + h + 16);
+      box.style.setProperty('--tail-x', `${14 + Math.max(s, 40) / 2 - 11}px`);
+      this._noSpk = !s;
+      return true;
+    };
+    // ...and a wide view whose theatre keeps that column (2026-11-27, StoryTheatre._focusLandscape).
+    if (land || this._info?.sideCol) {
+      done = column(this.getAttribute('data-look') === 'comic' ? 150 : 200);
     } else {
       const vw = vp.right - vp.left;
       const w = Math.min(vw, 760);
@@ -888,10 +1163,86 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
           done = true;
         }
       }
+      // A portrait phone (owner 2026-11-28, scr2): the band under the scene, never over it.
+      if (!done && portraitPhone()) done = this._phoneBubble(box, top, vp, put);
+      if (!done) { box.classList.remove('tail-left'); done = column(240); }
+      // A desk whose scene fills the view (owner 2026-11-27, scr2): the bubble reads over the
+      // scene's foot and its speaker stands left of it, in the margin beside the frame when
+      // there is one, so the tail points at who speaks, never at the scene. Not on a portrait
+      // phone: there the speaker covered the scene's own controls (2026-11-28).
+      if (!done && !portraitPhone()) done = this._footBubble(box, spk, st, vp, S, put);
     }
-    spk.classList.toggle('placed', done);
+    spk.classList.toggle('placed', done && !this._noSpk);
+    this._noSpk = false;
     this._bubbleOk = done;
     return done;
+  }
+
+  /**
+   * Sets the box to width w and, if it is taller than room, steps its type
+   * down (FIT_STEPS, never under MIN_CAP_PX) until it fits. Returns the
+   * height that fits, else 0 with the type restored.
+   */
+  _fitType(box, w, room) {
+    box.style.fontSize = '';
+    box.style.width = `${Math.round(w)}px`;
+    if (room <= 0) return 0;
+    const base = parseFloat(getComputedStyle(box).fontSize) || 16;
+    let last = 0;
+    for (const f of FIT_STEPS) {
+      const px = Math.max(MIN_CAP_PX, base * f);
+      if (f !== 1 && px >= last) continue; // at the floor already: no smaller step
+      if (f !== 1) box.style.fontSize = `${px.toFixed(1)}px`;
+      last = px;
+      const h = box.offsetHeight;
+      if (h <= room + 0.5) return h;
+    }
+    box.style.fontSize = '';
+    return 0;
+  }
+
+  /**
+   * Story bubble on a portrait phone, in the band under the scene (top), when
+   * that band is too short for the bubble and its speaker: the bubble alone at
+   * the view's width, no tail (the companion draws at a fixed size, so a
+   * smaller speaker beside it ran into the nav row). false: no fit.
+   */
+  _phoneBubble(box, top, vp, put) {
+    const vw = vp.right - vp.left;
+    const room = vp.bottom - top;
+    box.classList.remove('tail-left');
+    // A wide display face (story mode's) may still not fit: the look's body
+    // face is the last step before the bubble would cover the scene.
+    for (const face of [false, true]) {
+      box.classList.toggle('fit-face', face);
+      if (this._fitType(box, vw, room)) {
+        box.classList.add('no-tail');
+        put(box, vp.left, top);
+        this._noSpk = true;
+        return true;
+      }
+    }
+    box.classList.remove('fit-face');
+    return false;
+  }
+
+  /** The bubble over the foot of the scene, the speaker beside it (tail left); false when the view is too narrow. */
+  _footBubble(box, spk, st, vp, S, put) {
+    const bottom = Math.min(st.bottom, vp.bottom) - 2 * GAP;
+    // The speaker in the margin left of the frame, else just inside its left edge.
+    const sl = st.left - vp.left >= S + 2 * GAP ? st.left - S - GAP : Math.max(vp.left, st.left) + GAP;
+    const bl = sl + S + 14;
+    const w = Math.min(760, Math.min(st.right, vp.right) - 2 * GAP - bl);
+    if (w < 240) return false;
+    box.classList.add('tail-left', 'over');
+    box.style.width = `${Math.round(w)}px`;
+    const h = box.offsetHeight;
+    const rowH = Math.max(h, S);
+    const top = Math.max(vp.top, bottom - rowH);
+    put(box, bl, top + rowH - h);
+    put(spk, sl, top + rowH - S);
+    box.style.setProperty('--tail-y', `${Math.max(8, Math.min(h - 30, S / 2 - 11))}px`);
+    return true;
   }
 
   /** The speaker the story bubble shows, or null for a plain caption. */
@@ -1004,6 +1355,14 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     this.dispatchEvent(new CustomEvent('narration-action', { detail: { action: 'continue' }, bubbles: true, composed: true }));
   }
 
+  /** Tells the block whether its caption is hidden for the scene's Lens card (it rings the scene's frame), and un-tells the last one. */
+  _lensNudge(info, on) {
+    const fn = info?.nudge || null;
+    if (this._nudgeFn && this._nudgeFn !== fn) { try { this._nudgeFn(false); } catch { /* the block is gone */ } }
+    this._nudgeFn = on ? fn : null;
+    try { fn?.(!!on); } catch { /* non-fatal */ }
+  }
+
   _renderTitle() {
     // Focus (Q-105): the kicker names the beat; no title card.
     return html`<div class="ttl" aria-hidden="true">${this._s?.focus ? '' : (this.slideTitle || '')}</div>`;
@@ -1060,8 +1419,8 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     // is read: the options and the explanation need the room.
     // A prompt whose card is on screen (its last phrase, or paused): the
     // card's own stem carries the words, so the caption steps aside (Q-77).
-    if (s?.prompt === 'shown' || this.capOff || s?.quiet) return html`${title}<div class="cap empty" aria-hidden="true"></div>`;
-    if (!s?.narrated || !seg || s.waiting === 'answer' || s.waiting === 'continue') return html`${title}<div class="cap empty" aria-hidden="true"></div>`;
+    if (s?.prompt === 'shown' || this.capOff || s?.quiet) { this._lensNudge(null, false); return html`${title}<div class="cap empty" aria-hidden="true"></div>`; }
+    if (!s?.narrated || !seg || s.waiting === 'answer' || s.waiting === 'continue') { this._lensNudge(null, false); return html`${title}<div class="cap empty" aria-hidden="true"></div>`; }
     const words = seg.words || [];
     const spans = wordSpans(seg.text, words);
     // The whole beat on "Full text" (spec W1 D29n); else only the phrase
@@ -1070,21 +1429,37 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     const full = !!this.fullText;
     // A phone-width box: shorter phrases, so a caption stays two lines; a
     // short landscape screen: one line, sized to the box.
-    const short = window.innerHeight < 500;
-    const opts = short ? { maxWords: 9, maxChars: Math.max(36, Math.floor(Math.min(window.innerWidth - 96, 760) / 10)) }
-      : window.innerWidth < 480 ? { maxWords: 10, maxChars: 64 } : undefined;
-    const phrases = captionPhrases(seg, opts);
-    const wi = s.wordIndex;
-    const k = phraseAt(phrases, wi);
+    // Focus (pilot 2026-11-26): the pacer's phrase (it steps them), shown
+    // whole in normal ink; narrated: the phrase holding the spoken word.
+    const fph = s.focus && Array.isArray(s.phrases) && s.phrases.length ? s.phrases : null;
+    const phrases = fph || captionPhrases(seg, captionPhraseOpts());
+    const wi = s.focus ? -1 : s.wordIndex;
+    const k = fph ? Math.min(Math.max(0, s.phrase | 0), fph.length - 1) : phraseAt(phrases, wi);
     const [a, b] = full ? [0, words.length - 1] : (phrases[k] || [0, -1]);
+    // The scene's Lens card already says this step (silent Focus, lensCover.js): no caption box.
+    // The step still counts; the words stay for a screen reader, and "Full text" shows them.
+    const ftBtn = this.menuFull ? '' : html`<button type="button" class="ft" aria-pressed=${this.fullText ? 'true' : 'false'}
+        title=${this.fullText ? 'Show one phrase' : 'Show full text'} aria-label=${this.fullText ? 'Show one phrase' : 'Show full text'}
+        @click=${() => this.dispatchEvent(new CustomEvent('narration-action', { detail: { action: 'fulltext' }, bubbles: true, composed: true }))}>${this.fullText ? 'One phrase' : 'Full text'}</button>`;
+    const info = s.focus && !full && b >= a ? this.stageInfo?.(null) : null;
+    const stepText = info?.covered ? seg.text.slice(spans[a]?.[0] ?? 0, spans[b]?.[1] ?? seg.text.length) : '';
+    const covered = !!info?.covered?.(a, b, stepText);
+    this._lensNudge(info, covered);
+    if (covered) return html`${title}<div class="cap covered"><span class="sr">${stepText}</span>${ftBtn}</div>`;
     const sweep = !reducedMotion() && s.playing && !s.waiting;
     const rate = s.rate || 1;
     const parts = [];
     const rich = Array.isArray(seg.rich) && seg.rich.length === words.length ? seg.rich : null;
+    // A list item's step (owner r7) reads as a list point: its marker first.
+    if (rich && !full && rich[a]?.li != null) {
+      let j = a;
+      while (j > 0 && !rich[j].item && rich[j - 1]?.li === rich[a].li) j--;
+      if (rich[j].item) parts.push(html`<span class="li" aria-hidden="true">${rich[j].item}</span>`);
+    }
     for (let i = a; i <= b; i++) {
       const [c0, c1] = spans[i];
       // Focus holds at the end of a beat: the phrase reads as all read.
-      const cls = i < wi || (s.waiting === 'beat' && i <= wi) ? 'past' : i === wi ? `now${sweep ? ' sweep' : ''}` : '';
+      const cls = s.focus ? 'ink' : i < wi || (s.waiting === 'beat' && i <= wi) ? 'past' : i === wi ? `now${sweep ? ' sweep' : ''}` : '';
       const dur = Math.max(80, ((words[i][1] - words[i][0]) || 250) / rate);
       parts.push(html`<span class="w ${cls}" style=${i === wi ? `--wd:${Math.round(dur)}ms` : ''}>${rich ? this._richWord(rich[i].parts) : seg.text.slice(c0, c1)}</span>`);
       if (i < b) parts.push(' ');
@@ -1096,9 +1471,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     this._k = k;
     // The whole beat is read aloud; the box itself is not a live region (a
     // screen reader user hears the audio, and the prose is one switch away).
-    const ftLabel = this.fullText ? 'Show one phrase' : 'Show full text';
-    return html`${title}<div class="cap ${full ? 'full' : ''} ${kick ? 'kicked' : ''} ${sp ? 'bubble' : ''}">${sp ? html`<span class="tail" aria-hidden="true"></span>` : ''}${sp?.name ? html`<span class="who" aria-hidden="true">${sp.name}</span>` : ''}${kick ? html`<span class="kick" aria-hidden="true">${kick}</span>` : ''}<span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span><button type="button" class="ft" aria-pressed=${this.fullText ? 'true' : 'false'} title=${ftLabel} aria-label=${ftLabel}
-        @click=${() => this.dispatchEvent(new CustomEvent('narration-action', { detail: { action: 'fulltext' }, bubbles: true, composed: true }))}>${this.fullText ? 'One phrase' : 'Full text'}</button></div>${sp ? html`<div class="spk" aria-hidden="true"></div>` : ''}`;
+    return html`${title}<div class="cap ${full ? 'full' : ''} ${kick ? 'kicked' : ''} ${sp ? 'bubble' : ''}">${sp ? html`<span class="tail" aria-hidden="true"></span>` : ''}${sp?.name ? html`<span class="who" aria-hidden="true">${sp.name}</span>` : ''}${kick ? html`<span class="kick" aria-hidden="true">${kick}</span>` : ''}<span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span>${ftBtn}</div>${sp ? html`<div class="spk" aria-hidden="true"></div>` : ''}`;
   }
 }
 customElements.define('narration-captions', NarrationCaptions);

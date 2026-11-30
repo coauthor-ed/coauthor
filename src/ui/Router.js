@@ -77,6 +77,15 @@ export class Router {
       params.id = pathPart.slice(6);
       params.item = urlParams.get('item');
       params.review = urlParams.get('review');
+    } else if (pathPart.startsWith('/check/')) {
+      // The 2-minute chapter check (C1): #/check/<bundleId>/<chapterId>. A
+      // chapterId may hold a '/' (course-local, e.g. 'x/ch1'), so everything
+      // after the bundle id is the chapter. CheckView builds the check, then
+      // opens it as a practice test in TestSession.
+      matchedRoute = 'check-view';
+      const [b, ...rest] = pathPart.slice(7).split('/');
+      params.bundleId = decodeURIComponent(b || '');
+      params.chapterId = decodeURIComponent(rest.join('/'));
     } else if (pathPart.startsWith('/preview/')) {
       // Standalone block/question preview — no lesson/test wrapper. `id` is
       // a bundle-relative-or-absolute content path, same convention
@@ -118,6 +127,43 @@ export class Router {
       matchedRoute = 'add-course';
       params.src = urlParams.get('src');
       params.module = urlParams.get('module');
+    } else if (pathPart === '/taste') {
+      // A few real slides of a module before adding it (P-150):
+      // #/taste?src=<bundle base URL>&module=<module id>[&lesson=<id>]. Raw
+      // strings; TasteView checks them before any use.
+      matchedRoute = 'taste-view';
+      params.src = urlParams.get('src');
+      params.module = urlParams.get('module');
+      params.lesson = urlParams.get('lesson');
+    } else if (pathPart === '/a') {
+      // A teacher's homework link (P-141 WP2): #/a?z=<payload> opens it,
+      // #/a?id=<assignmentId>[&again=1] reopens the saved row. Raw strings;
+      // AssignmentView decodes and checks them. No child profile needed to open.
+      matchedRoute = 'assignment-view';
+      params.z = urlParams.get('z');
+      params.id = urlParams.get('id');
+      params.again = urlParams.get('again');
+    } else if (pathPart === '/slip') {
+      // A student's result slip QR (P-141 WP2): #/slip?s=1<payload>. Raw
+      // string; SlipIntakeView reads it (readSlipQr).
+      matchedRoute = 'slip-intake';
+      params.s = urlParams.get('s');
+    } else if (pathPart === '/teach' || pathPart.startsWith('/teach/')) {
+      // Teach (P-141 WP3, A10): #/teach (saved assignments), #/teach/new,
+      // #/teach/edit/<assignmentId>. No child profile needed. Raw strings;
+      // TeachView checks them.
+      matchedRoute = 'teach-view';
+      const [screen, ...rest] = pathPart.slice(7).split('/');
+      params.screen = screen || '';
+      params.id = decodeURIComponent(rest.join('/'));
+    } else if (pathPart === '/approve') {
+      // A child's "Open here" link, tapped on the parent's device
+      // (parentLock.js, approval by link): #/approve?d=<device>&r=<request>&c=<challenge>.
+      // Raw strings here; ApproveLinkView checks them (parseApprove).
+      matchedRoute = 'approve-link';
+      params.d = urlParams.get('d');
+      params.r = urlParams.get('r');
+      params.c = urlParams.get('c');
     } else {
       matchedRoute = this.routes[pathPart] || 'not-found';
       if (matchedRoute === 'guides-index') params.for = urlParams.get('for');

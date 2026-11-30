@@ -90,7 +90,63 @@
     </defs>
   </svg>
   
-  <div id="app"></div>
+  <div id="app">
+    <!-- First pixel (landing revamp): plain inline SVG + style, no script
+         (the CSP allows none inline). src/app.js replaces it with the first
+         screen or the app shell. Quill is drawn from src/core/quill/quillShapes.js
+         (simplified, nothing added); src/ui/first/FirstScreen.js draws the same
+         Quill and moves it from this spot, so the hand-off does not jump.
+         Colours are theme.css tokens (theme.css is linked in head, so no fallbacks). -->
+    <div class="boot-loader" role="status" aria-label="Loading CoAuthor">
+      <style>
+        .boot-loader { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg-base); color: var(--text-muted); font: 600 15px/1 var(--font-family, sans-serif); }
+        .boot-loader svg { width: 92px; height: 112px; overflow: visible; }
+        .boot-loader svg * { transform-box: fill-box; transform-origin: 50% 50%; }
+        .bq-a { fill: var(--quill-body-mid); }
+        .bq-b { fill: var(--quill-limb); }
+        .bq-c { fill: var(--quill-belly); }
+        .bq-d { fill: var(--quill-foot); }
+        .bq-f { fill: var(--quill-scarf); }
+        .bq-g { fill: var(--quill-scarf-tail); }
+        .bq-h { fill: var(--quill-cheek); }
+        .bq-i { fill: var(--quill-iris); }
+        .bq-s { fill: var(--quill-limb); opacity: .16; animation: bq-shadow 1.5s ease-in-out infinite; }
+        .bq-bob { animation: bq-bob 1.5s ease-in-out infinite; }
+        .bq-eyes { animation: bq-blink 4.5s linear infinite; }
+        .boot-loader .bq-wing { transform-origin: 15% 5%; animation: bq-wave 1.5s ease-in-out infinite; }
+        .boot-loader .bq-tail { transform-origin: 10% 0; animation: bq-wave 1.5s ease-in-out -.4s infinite; }
+        .boot-loader i { font-style: normal; animation: bq-dot 1.5s ease-in-out infinite; }
+        .boot-loader i + i { animation-delay: .2s; }
+        .boot-loader i + i + i { animation-delay: .4s; }
+        @keyframes bq-bob { 50% { transform: translateY(-9px); } }
+        @keyframes bq-shadow { 50% { transform: scaleX(.8); opacity: .1; } }
+        @keyframes bq-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(.08); } }
+        @keyframes bq-wave { 50% { transform: rotate(-13deg); } }
+        @keyframes bq-dot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .boot-loader * { animation: none !important; } }
+      </style>
+      <svg viewBox="0 0 240 300" aria-hidden="true" focusable="false">
+        <ellipse class="bq-s" cx="120" cy="296" rx="58" ry="6"/>
+        <g class="bq-bob">
+          <path class="bq-b" d="M86 240h13v20H86zM141 240h13v20h-13zM52 150Q18 168 28 222 54 218 68 188Z"/>
+          <path class="bq-b bq-wing" d="M188 150Q222 168 212 222 186 218 172 188Z"/>
+          <ellipse class="bq-d" cx="92.5" cy="266" rx="20" ry="10"/><ellipse class="bq-d" cx="147.5" cy="266" rx="20" ry="10"/>
+          <path class="bq-a" d="M120 18C172 18 198 64 196 124 194 188 162 252 120 256 78 252 46 188 44 124 42 64 68 18 120 18ZM110 22q-2-12 6-15-1 9 4 12zM126 21q3-11 12-10-6 6-3 11z"/>
+          <ellipse class="bq-c" cx="120" cy="186" rx="48" ry="60"/>
+          <path class="bq-g bq-tail" d="M168 182l22 10q13 30-8 46-6-18-21-36z"/>
+          <path class="bq-f" d="M64 168Q120 200 176 168L184 192Q120 222 56 192Z"/>
+          <circle class="bq-h" cx="74" cy="130" r="18"/><circle class="bq-h" cx="166" cy="130" r="18"/>
+          <g class="bq-eyes">
+            <ellipse class="bq-c" cx="100" cy="104" rx="18" ry="20"/><ellipse class="bq-c" cx="140" cy="104" rx="18" ry="20"/>
+            <circle class="bq-i" cx="102" cy="108" r="8"/><circle class="bq-i" cx="138" cy="108" r="8"/>
+            <circle class="bq-c" cx="99" cy="104" r="3"/><circle class="bq-c" cx="135" cy="104" r="3"/>
+          </g>
+          <path class="bq-d" d="M101 130Q120 148 139 130 134 154 120 154 106 154 101 130Z"/>
+        </g>
+      </svg>
+      <span>Loading<i>.</i><i>.</i><i>.</i></span>
+    </div>
+  </div>
 
   <!-- Shown by src/core/LoadingIndicator.js while a new slide/lesson/test's
        content is being fetched (see the 'content:loading' EventBus event

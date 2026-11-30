@@ -20,11 +20,20 @@ import { EventBus } from '../../core/EventBus.js';
 import { ErrorReporter } from '../../core/ErrorReporter.js';
 import { A11yAnnouncer } from '../../core/A11yAnnouncer.js';
 import { POEController } from './POEController.js';
+import { Calibration } from '../../core/metacog/calibration.js';
 import { LessonModeManager } from '../../core/LessonModeManager.js';
 import { LookManager } from '../../core/LookManager.js';
 import { lessonStars } from '../../core/lessonProgressRules.js';
 import { linearEntry, flowEntry } from '../../core/lessonEntries.js';
+import { pickPath, predictionSignals, ideaSignals, needsIdeas } from '../../core/branching/route.js';
+import { record as ideaRecord, testedEvent, patternLine, WINDOW as IDEA_WINDOW } from '../../core/metacog/misconceptions.js';
+import { assignArm } from '../../core/metacog/arms.js';
+import {
+  forkOf, chipsOf, isChoiceFork, isCompressedNow, detourBlocksOf, rejoinTarget, nextInDetour, holdsExplanation,
+  triggeredPath, entryId,
+} from '../../core/branching/spine.js';
 import '../../ui/components/MediaWait.js';
+import { createActiveClock } from '../../core/activeClock.js';
 
 const SAVE_DEBOUNCE_MS = 500;
 
@@ -53,6 +62,9 @@ export class LessonEngine {
     this._mountedEl = null;
     this._saveTimer = null;
     this._startTime = Date.now();
+    // Total active time on this lesson across visits (core/activeClock.js);
+    // the saved total is added once the record is restored.
+    this._clock = createActiveClock(0, { idleCapMs: 10 * 60e3 });
     this._advancing = false;        // re-entrancy guard around async navigation
     this._pendingStep = null;       // reveal step to hand the next mounted block
     this._blockData = null;         // the block currently mounted, for reveal.*
@@ -71,10 +83,22 @@ export class LessonEngine {
     // place of its prose. Only ever true for a lesson with narrationRef.
     this._narrated = false;
     this._sceneStates = new Map(); // block index -> scene getState(), narrated only
+    // Spine + bounded detours (Q-135a S2). Position is { spineIndex, detour }:
+    // _currentIndex IS the spine index; _detour is null on the spine.
+    this._detour = null;            // { ref, id, kind, blocks, index, forkIndex, rejoin, forkKey }
+    this._backStack = [];           // [{ spineIndex, pending }] - Back from a detour's first block pops one
+    this._pendingFork = null;       // { forkKey, forkIndex, path, matched, signal, rejoin } set by a graded answer
+    this._forksTaken = new Set();   // fork keys already fired (a fork fires once per lesson)
+    this._seenDetours = new Set();  // detour refs entered (practice eligibility)
+    this._compressed = new Set();   // block ids the module check cleared (S3 fills it)
+    this._expanded = new Set();     // compressed ids whose challenge was failed: the slide is back
+    this._challengeFor = null;      // block id whose challenge question is mounted now
+    this._pendingExpand = null;     // block id to expand on the next Next
+    this._replayState = null;       // Back from a detour: the fork question's saved state, shown answered again
 
     // A backgrounded tab must not keep advancing slides. Also guards the
     // authoring app's full-preview iframe, which loads this same runtime.
-    this._visibilityListener = () => { if (document.hidden) this._clearAutoTimer(); else this._scheduleAuto(); };
+    this._visibilityListener = () => { if (document.hidden) { this._clearAutoTimer(); this._clock.pause(); } else { this._clock.resume(); this._scheduleAuto(); } };
     document.addEventListener('visibilitychange', this._visibilityListener);
     // One per lesson session — the predict->observe/explain hand-off
     // (docs/HighLevelDesign.md §8). Flow mode has no linear blockIndex, so
@@ -123,14 +147,37 @@ export class LessonEngine {
     // LessonSession broadcasts 'question:graded' on every Check; only the
     // first verdict per question counts.
     this._firstTry = new Map();
-    this._gradedListener = ({ questionId, lessonId, correct, score }) => {
+    this._gradedListener = ({ questionId, lessonId, correct, score, signal, answerText }) => {
       if (lessonId !== this.lessonId) return;
+      // The answer book: kept by block id so a later slide can recall it.
+      if (questionId != null) {
+        this._poe.recordAnswer(questionId, { blockId: questionId, predictionText: answerText ?? null, isCorrect: !!correct, signal: signal || {} });
+      }
+      this._logTested(signal, !!correct);
+      this._onGradedForSpine(!!correct, signal);
+      this._updatePattern(signal, !!correct);
+      this._emitHold();
       const key = questionId ?? `idx:${this._currentIndex}`;
       const firstTry = !this._firstTry.has(key);
       if (firstTry) this._firstTry.set(key, !!correct);
       this._recordAttempt({ correct: !!correct, score, firstTry });
     };
     EventBus.on('question:graded', this._gradedListener);
+    // A poe-predict@1 submit is never Checked, so it never emits
+    // question:graded; route it to the spine fork here (P-077). Only the
+    // prediction mounted on this engine's current slide counts.
+    this._predictionListener = (p = {}) => {
+      const data = this._mountedEl?._data;
+      if (!data || p.blockId == null || data.id !== p.blockId) return;
+      const sig = predictionSignals(p);
+      this._logTested(sig, !!p.isCorrect);
+      this._onGradedForSpine(!!p.isCorrect, sig);
+      this._emitHold();
+    };
+    EventBus.on('poe:prediction-submitted', this._predictionListener);
+    // P-085 (QUEUE 1065): an explanation box asks whether to wait.
+    this._holdAskListener = () => this._emitHold();
+    EventBus.on('lesson:explanation-hold?', this._holdAskListener);
 
     // Same detection ContentLoader.loadJSON() already uses to decide whether
     // to serve ai-draft content — reused here so a preview session (viewing
@@ -174,8 +221,24 @@ export class LessonEngine {
       };
     }
 
+    // The misconception record (P-086) is read from this profile's
+    // calibrationEvents once, in the background; rows this lesson writes are
+    // added as they are written (_logCalibration). Only forks with `on: held`
+    // or `unless`, and the maths pattern line, read it.
+    this._ideaRows = [];
+    this._ideaCatalog = null;
+    if (!this._isPreview && this.profileId) {
+      Calibration.list(this.profileId).then((rows) => { this._ideaRows = rows.concat(this._ideaRows); }).catch(() => {});
+      import('../../core/IdeaService.js').then((m) => m.IdeaService.catalog(this._bundleId)).then((c) => { this._ideaCatalog = c; }).catch(() => {});
+    }
+
     // Determine mode
     if (this.lessonData.flow && this.lessonData.flowStart) {
+      // Frozen (Q-135a): no content uses it. New lessons use spine + detours.
+      if (!LessonEngine._flowWarned) {
+        LessonEngine._flowWarned = true;
+        console.warn('[LessonEngine] flow-graph mode is frozen and will be removed; use a linear lesson with forks and detours (docs/content-authoring-guide.md).');
+      }
       this._mode = 'flow';
       this._currentNodeId = this.lessonData.flowStart;
     } else {
@@ -202,6 +265,12 @@ export class LessonEngine {
       this._completedAt = saved.completedAt ?? null;
       this._stars = saved.stars || 0;
       this._savedRecord = saved;
+      this._clock.addBase(saved.timeSpentMs);
+      // Kept across completion too: they feed practice eligibility.
+      for (const k of ['seenDetours', 'compressed', 'expanded', 'forksTaken']) {
+        const set = { seenDetours: this._seenDetours, compressed: this._compressed, expanded: this._expanded, forksTaken: this._forksTaken }[k];
+        for (const v of (Array.isArray(saved[k]) ? saved[k] : [])) set.add(v);
+      }
       if (!saved.completed) {
         if (this._mode === 'linear' && typeof saved.currentIndex === 'number') {
           this._currentIndex = saved.currentIndex;
@@ -214,15 +283,19 @@ export class LessonEngine {
         } else if (this._mode === 'flow' && saved.currentNodeId) {
           this._currentNodeId = saved.currentNodeId;
         }
+        this._restoreSpine(saved);
         // Resume inside the block too, not just at its start. The block clamps
         // this, because the content may have been edited since it was written.
         if (typeof saved.currentStep === 'number') this._pendingStep = saved.currentStep;
       }
     }
 
+    for (const id of (Array.isArray(opts.compress) ? opts.compress : [])) this._compressed.add(id);
+
     if (opts.startAtEnd && this._mode === 'linear') {
       const blocks = this.lessonData.blocks || [];
       if (blocks.length) {
+        this._detour = null; this._backStack = []; this._resumeDetourRef = null;
         this._currentIndex = blocks.length - 1;
         this._pendingStep = LAST_STEP;
       }
@@ -238,7 +311,11 @@ export class LessonEngine {
     if (this._mode === 'linear' && Number.isInteger(deepLinkedBlockIndex)) {
       const blocks = this.lessonData.blocks || [];
       if (deepLinkedBlockIndex >= 0 && deepLinkedBlockIndex < blocks.length) {
+        // The URL names the fork's own slide while a detour is open (the shell
+        // does not write detour beats to it): that is a resume, not a move.
+        if (deepLinkedBlockIndex !== this._currentIndex) this._resumeDetourRef = null;
         this._currentIndex = deepLinkedBlockIndex;
+        this._detour = null; this._backStack = [];
       }
     } else if (this._mode === 'flow' && opts.nodeId && this.lessonData.flow?.[opts.nodeId]) {
       this._currentNodeId = opts.nodeId;
@@ -247,7 +324,25 @@ export class LessonEngine {
       this._pendingStep = opts.beatIndex;
     }
 
+    if (this._resumeDetourRef) {
+      const r = this._resumeDetourRef;
+      this._resumeDetourRef = null;
+      if (await this._resumeDetour(r)) return;
+    }
     await this._render();
+  }
+
+  /** Resume inside a detour: lands at its first block; false if its file is unusable. */
+  async _resumeDetour({ ref, forkIndex, rejoin, forkKey }) {
+    let data = null;
+    try { data = await this._loadDetour(ref); } catch (e) { ErrorReporter.reportError(e, { component: 'LessonEngine', detour: ref }); }
+    const blocks = detourBlocksOf(data);
+    if (!blocks.length) return false;
+    this._backStack = [{ spineIndex: forkIndex, pending: { forkKey, forkIndex, path: ref, matched: 'resume', signal: {}, rejoin } }];
+    this._detour = { ref, id: data.id ?? ref, kind: data.kind ?? null, blocks, index: 0, forkIndex, rejoin, forkKey };
+    this._pendingStep = 0;
+    await this._render();
+    return true;
   }
 
   /**
@@ -293,7 +388,18 @@ export class LessonEngine {
 
     this._advancing = true;
     try {
-      if (this._mode === 'linear') {
+      if (this._mode === 'linear' && this._detour) {
+        await this._advanceDetour();
+      } else if (this._mode === 'linear' && this._pendingExpand != null) {
+        // A failed challenge: the compressed slide comes back (it is not skipped).
+        this._expanded.add(this._pendingExpand);
+        this._pendingExpand = null;
+        this._pendingStep = 0;
+        await this._saveProgress();
+        await this._render();
+      } else if (this._mode === 'linear' && this._pendingFork) {
+        await this._enterDetour(this._pendingFork);
+      } else if (this._mode === 'linear') {
         const blocks = this.lessonData.blocks || [];
         if (this._currentIndex < blocks.length - 1) {
           this._currentIndex++;
@@ -317,7 +423,9 @@ export class LessonEngine {
 
     this._advancing = true;
     try {
-      if (this._mode === 'linear' && this._currentIndex > 0) {
+      if (this._mode === 'linear' && this._detour) {
+        await this._retreatDetour();
+      } else if (this._mode === 'linear' && this._currentIndex > 0) {
         this._currentIndex--;
         // Land on the *last* beat of the block behind us, not its first: going
         // back means re-reading something already seen, and replaying five
@@ -372,6 +480,7 @@ export class LessonEngine {
         const blocks = this.lessonData.blocks || [];
         if (blockIndex < 0 || blockIndex >= blocks.length) return;
         this._currentIndex = blockIndex;
+        this._detour = null; this._backStack = []; this._pendingFork = null; this._pendingExpand = null;
       } else if (this._mode === 'flow' && pos.nodeId) {
         if (!this.lessonData.flow?.[pos.nodeId]) return;
         this._currentNodeId = pos.nodeId;
@@ -421,6 +530,7 @@ export class LessonEngine {
   canGoBack() {
     const el = this._mountedEl;
     if (typeof el?.stepState === 'function' && el.stepState().step > 0) return true;
+    if (this._detour) return true; // Back from a detour's first block pops to the fork
     return this._mode === 'linear' && this._currentIndex > 0;
   }
 
@@ -440,6 +550,8 @@ export class LessonEngine {
    * doesn't implement it is simply never gated.
    */
   hasUnansweredQuestion() {
+    // Back from a detour: the fork question was answered; Next re-enters the detour.
+    if (this._forkPendingHere()) return false;
     const el = this._mountedEl;
     return typeof el?.isAnswered === 'function' && !el.isAnswered();
   }
@@ -451,8 +563,21 @@ export class LessonEngine {
    * so the student sees it land, and the next Next moves on.
    */
   commitPendingAnswer() {
+    if (this._forkPendingHere()) return false;
     const el = this._mountedEl;
     return typeof el?.commitPending === 'function' && el.commitPending() === true;
+  }
+
+  /** Public: the learner's answer text for a {{recall:<blockId>}} slot (the plain head's title, P-085). */
+  recallText(blockId) { return this._poe?.recallText?.(blockId) ?? null; }
+
+  /** Public: Next opens a detour from this slide (the shell must not label it "Finish lesson", P-085). */
+  detourPending() { return this._forkPendingHere(); }
+
+  /** On the fork's own spine slide with its detour still pending (Back from the detour). */
+  _forkPendingHere() {
+    return this._mode === 'linear' && !this._detour && !!this._pendingFork
+      && this._pendingFork.forkIndex === this._currentIndex;
   }
 
   /**
@@ -577,13 +702,21 @@ export class LessonEngine {
     if (!this.lessonData) return null;
     const el = this._mountedEl;
     const { step, steps } = this.stepState();
-    const entry = this._mode === 'linear' ? (this.lessonData.blocks || [])[this._currentIndex] : null;
+    const entry = this._currentEntry();
     const ref = entry?.blockRef || '';
     const blockId = this._blockData?.id ?? entry?.id ?? (ref ? String(ref).split('/').pop().replace(/\.json$/i, '') : null);
     const needsAnswer = typeof el?.isAnswered === 'function' ? !el.isAnswered() : typeof el?.evaluate === 'function';
+    // Focus: a card the learner works, or one only shown (a full-width scene,
+    // an arcade cabinet: content-block focusCard), whose prose cues still run (E-F1).
+    const workCard = needsAnswer || typeof el?.evaluate === 'function'
+      || /^(poe-predict|mini-game|reflection)@/.test(String(this._blockData?.type || ''));
+    const showCard = !workCard && el?.focusCard?.() === true;
     return {
-      blockIndex: this._mode === 'linear' ? this._currentIndex : null,
+      // A detour block has no spine index: a pacer keys on blockId, and a
+      // sidecar with no segment for it falls back to the timed reading.
+      blockIndex: this._mode === 'linear' ? (this._detour ? -(this._currentIndex * 10 + this._detour.index) - 1 : this._currentIndex) : null,
       nodeId: this._mode === 'flow' ? this._currentNodeId : null,
+      detour: !!this._detour,
       blockId,
       step,
       steps,
@@ -594,9 +727,12 @@ export class LessonEngine {
       // its heading (a kicker); a card the learner works shows with no caption.
       md: typeof el?.stepMarkdown === 'function' ? el.stepMarkdown({ headings: false }) : '',
       heading: typeof el?.stepHeading === 'function' ? el.stepHeading() : '',
-      card: needsAnswer || typeof el?.evaluate === 'function' || el?.focusCard?.() === true
-        || /^(poe-predict|mini-game|reflection)@/.test(String(this._blockData?.type || '')),
+      card: workCard || showCard,
+      showCard,
+      showCues: showCard && el?.focusCardCues?.() === true,
       needsAnswer,
+      // An ask beat inside a slide (content-block onAskBeat): one beat, not the block (P-094).
+      ask: typeof el?.onAskBeat === 'function' && el.onAskBeat() === true,
       blockType: this._blockData?.type || null,
     };
   }
@@ -615,6 +751,9 @@ export class LessonEngine {
   /** Shows every staged beat of the mounted block (a question's whole card). */
   revealAllSteps() {
     const el = this._mountedEl;
+    // An ask beat (Q-135a) is one beat of a slide, not a question card: showing
+    // "the whole card" would jump past it to the slide's last beat.
+    if (el?.onAskBeat?.() === true) return;
     if (typeof el?.revealAll === 'function' && el.revealAll()) {
       this._notifyProgress();
       this._notifyPosition();
@@ -677,9 +816,294 @@ export class LessonEngine {
     this._mountedEl?.narrationWord?.(seg, wi);
   }
 
+  /** Silent Focus: the step of the beat shown (k), for a block that shows its words step by step. */
+  narrationPhrase(seg, k) {
+    this._mountedEl?.narrationPhrase?.(seg, k);
+  }
+
+  /** Silent Focus: the block's own steps for this beat as word ranges, or null (NarrationPacer phrasing). */
+  focusRanges(seg) {
+    return this._mountedEl?.focusRanges?.(seg) || null;
+  }
+
   /** Beat time for a SEEKABLE scene (`seek(beat, ms)`), if the block has one. */
   seekScene(beat, ms, opts) {
     this._mountedEl?.narrationSeek?.(beat, ms, opts);
+  }
+
+  // ── Spine + bounded detours (Q-135a S2) ──────────────────────────────────
+
+  /** The entry mounted now: a detour block, else the spine entry. */
+  _currentEntry() {
+    if (this._mode !== 'linear') return null;
+    if (this._detour) return this._detour.blocks[this._detour.index] ?? null;
+    return (this.lessonData?.blocks || [])[this._currentIndex] ?? null;
+  }
+
+  /** Fork key = the spine entry's id; one fork per entry. */
+  _forkKeyAt(index) {
+    return entryId((this.lessonData?.blocks || [])[index]);
+  }
+
+  /**
+   * A graded answer on the spine: decide the fork it triggers (taken on the
+   * next Next, so the learner reads the feedback first) and, for a compressed
+   * slide's challenge, whether the slide expands back.
+   */
+  _onGradedForSpine(correct, signal) {
+    if (this._mode !== 'linear' || this._detour) return;
+    if (this._challengeFor != null) {
+      if (correct) {
+        this._logCalibration('fork', { ref: this._challengeFor, data: { forkId: this._challengeFor, path: 'compress', phase: 'challenge', correct: true } });
+      } else {
+        this._pendingExpand = this._challengeFor;
+        this._logCalibration('fork', { ref: this._challengeFor, data: { forkId: this._challengeFor, path: 'compress', phase: 'challenge', correct: false } });
+      }
+      this._notifyProgress();
+      return;
+    }
+    const entry = (this.lessonData?.blocks || [])[this._currentIndex];
+    const fork = forkOf(entry);
+    const key = this._forkKeyAt(this._currentIndex);
+    // Record-aware forks (P-086): `on: held` reads the record counting this
+    // answer; `unless: retired` reads it from before this answer.
+    let sig = signal || {};
+    let pick = pickPath;
+    if (fork && needsIdeas(fork)) {
+      const post = this._ideaRecordNow();
+      const prior = this._ideaRecordNow({ priorOnly: true });
+      sig = ideaSignals(sig, (id) => post.get(id)?.state || null);
+      const ideas = { stateOf: (id) => prior.get(id)?.state || null };
+      pick = (f, x) => pickPath(f, x, ideas);
+    }
+    const hit = fork && key != null ? triggeredPath(fork, sig, this._forksTaken, key, pick) : null;
+    const arm = hit ? this._armFor(key, fork) : null;
+    if (hit && arm === 'control') {
+      // Control arm: plain feedback, today's product. The decision is logged
+      // once and the fork is marked taken so a retry cannot re-roll it.
+      this._forksTaken.add(key);
+      this._logCalibration('fork', { ref: key, data: {
+        forkId: key, signal: hit.matched, path: hit.path, arm, rejoin: fork.rejoin, phase: 'skip',
+        questionKey: this._questionKeyAt(this._currentIndex),
+      } });
+      this._pendingFork = null;
+      this._saveProgress();
+      return;
+    }
+    this._pendingFork = hit
+      ? { forkKey: key, forkIndex: this._currentIndex, path: hit.path, matched: hit.matched, signal: signal || {}, rejoin: fork.rejoin, arm }
+      : null;
+  }
+
+  /**
+   * P-085 (QUEUE 1065): true while the answer on screen has a fork pending
+   * that will rejoin by retry. The explanation then waits until the retry is
+   * answered; Back from the detour keeps the hold (P-136 D1: the retry still
+   * fires). Never in a detour. See core/branching/spine.js holdsExplanation.
+   */
+  explanationHeld() {
+    return holdsExplanation(this._pendingFork, { detour: this._detour, currentIndex: this._currentIndex, forksTaken: this._forksTaken });
+  }
+
+  _emitHold() { EventBus.emit('lesson:explanation-hold', { hold: this.explanationHeld() }); }
+
+  /**
+   * Within-learner arm for a fork (core/metacog/arms.js): the detour on about
+   * half the eligible forks, plain feedback on the rest. A preview session
+   * (no real profile) always gets the detour so authors can see it.
+   */
+  _armFor(key) {
+    if (this._isPreview) return 'detour';
+    return assignArm(this.profileId, `${this._bundleId ?? ''}|${this.lessonId ?? ''}|${key}`);
+  }
+
+  /** questionAttempts key of the spine question at an index (links a fork to its later re-asks). */
+  /** questionKey of the question mounted now: the same ref _recordAttempt stores. */
+  _questionKeyNow() {
+    const d = this.lessonData || {};
+    const e = this._currentEntry();
+    const ref = this._challengeFor != null ? (d.blocks || [])[this._currentIndex]?.challenge : (e?.blockRef ?? e?.ref ?? null);
+    return ref == null ? null : `${this._bundleId ?? null}::${ref}`;
+  }
+
+  _questionKeyAt(index) {
+    const e = (this.lessonData?.blocks || [])[index];
+    const ref = e?.blockRef ?? e?.ref ?? e?.id ?? null;
+    return ref == null ? null : `${this._bundleId ?? null}::${ref}`;
+  }
+
+  /** The "What if...?" chips of the mounted spine slide, once its last beat shows. */
+  forkChips() {
+    if (this._mode !== 'linear' || this._detour || this._challengeFor != null) return [];
+    const fork = forkOf((this.lessonData?.blocks || [])[this._currentIndex]);
+    if (!isChoiceFork(fork)) return [];
+    if (!this.stepState().done) return [];
+    return chipsOf(fork);
+  }
+
+  /** The learner picked a "What if...?" chip. */
+  async takeChoice(chipId) {
+    if (this._mode !== 'linear' || this._detour || this._advancing) return;
+    const entry = (this.lessonData?.blocks || [])[this._currentIndex];
+    const fork = forkOf(entry);
+    if (!isChoiceFork(fork)) return;
+    const chip = chipsOf(fork).find((c) => c.id === chipId);
+    if (!chip) return;
+    this.setAutoplay(false);
+    this._advancing = true;
+    try {
+      await this._enterDetour({
+        forkKey: entryId(entry), forkIndex: this._currentIndex, path: chip.path,
+        matched: chipId, signal: { choice: chipId }, rejoin: fork.rejoin, arm: 'detour',
+      });
+    } finally { this._advancing = false; }
+  }
+
+  /** Detour info for the shell / progress bar, or null on the spine. */
+  detourState() {
+    const d = this._detour;
+    if (!d) return null;
+    return { id: d.id, kind: d.kind, index: d.index, total: d.blocks.length, forkIndex: d.forkIndex };
+  }
+
+  async _loadDetour(ref) {
+    const refPath = CourseSourceManager.resolveRef(ref, this._bundleId);
+    const data = await ContentLoader.loadJSON(refPath.endsWith('.json') ? refPath : `${refPath}.json`);
+    return data;
+  }
+
+  async _enterDetour(take) {
+    let data = null;
+    try {
+      EventBus.emit('content:loading', { loading: true });
+      data = await this._loadDetour(take.path);
+    } catch (e) {
+      ErrorReporter.reportError(e, { component: 'LessonEngine', detour: take.path });
+    } finally {
+      EventBus.emit('content:loading', { loading: false });
+    }
+    const blocks = detourBlocksOf(data);
+    this._pendingFork = null;
+    if (!blocks.length) {
+      // A detour that did not arrive must never trap the learner: carry on along the spine.
+      this._forksTaken.add(take.forkKey);
+      const blocksAll = this.lessonData.blocks || [];
+      if (this._currentIndex < blocksAll.length - 1) { this._currentIndex++; await this._saveProgress(); await this._render(); }
+      else await this._complete();
+      return;
+    }
+    // The fork question's own state, so Back from the detour shows it answered.
+    if (take.state === undefined && !this._detour && this._mountedBlockIndex === take.forkIndex) {
+      take.state = this._answeredStateOf(this._mountedEl);
+    }
+    const firstTime = !this._forksTaken.has(take.forkKey);
+    this._forksTaken.add(take.forkKey);
+    this._seenDetours.add(take.path);
+    this._backStack.push({ spineIndex: take.forkIndex, pending: take });
+    this._detour = {
+      ref: take.path, id: data.id ?? take.path, kind: data.kind ?? null, blocks, index: 0,
+      forkIndex: take.forkIndex, rejoin: take.rejoin, forkKey: take.forkKey,
+    };
+    if (firstTime) {
+      this._logCalibration('fork', { ref: take.forkKey, data: {
+        forkId: take.forkKey, signal: take.matched, path: take.path, arm: take.arm || 'detour', rejoin: take.rejoin, phase: 'enter',
+        questionKey: this._questionKeyAt(take.forkIndex),
+      } });
+    }
+    this._pendingStep = 0;
+    await this._saveProgress();
+    await this._render();
+  }
+
+  async _advanceDetour() {
+    const d = this._detour;
+    const step = nextInDetour(d.index, d.blocks.length);
+    if (!step.end) {
+      d.index = step.index;
+      this._pendingStep = 0;
+      await this._saveProgress();
+      await this._render();
+      return;
+    }
+    // Rejoin: retry returns to the fork's own slide, next carries on after it.
+    this._logCalibration('fork', { ref: d.forkKey, data: { forkId: d.forkKey, path: d.ref, phase: 'rejoin', rejoin: d.rejoin } });
+    const target = rejoinTarget(d.forkIndex, d.rejoin);
+    this._detour = null;
+    this._backStack = [];
+    this._pendingFork = null;
+    const blocks = this.lessonData.blocks || [];
+    if (target.index >= blocks.length) { await this._complete(); return; }
+    this._currentIndex = target.index;
+    this._pendingStep = 0;
+    await this._saveProgress();
+    await this._render();
+  }
+
+  async _retreatDetour() {
+    const d = this._detour;
+    if (d.index > 0) {
+      d.index--;
+      this._pendingStep = LAST_STEP;
+    } else {
+      // Back from the first detour block pops to the fork; Next re-enters it.
+      const top = this._backStack.pop();
+      this._currentIndex = top?.spineIndex ?? d.forkIndex;
+      this._pendingFork = top?.pending ?? null;
+      this._replayState = this._pendingFork?.state ?? null;
+      this._detour = null;
+      this._pendingStep = LAST_STEP;
+    }
+    await this._saveProgress();
+    await this._render();
+  }
+
+  /** A graded question's getState(), or null (not a question, not answered, or no state contract). */
+  _answeredStateOf(el) {
+    if (typeof el?.getState !== 'function' || typeof el?.setState !== 'function' || typeof el?.evaluate !== 'function') return null;
+    if (typeof el.isAnswered === 'function' && !el.isAnswered()) return null;
+    try {
+      const st = el.getState();
+      return st && typeof st === 'object' ? JSON.parse(JSON.stringify(st)) : null;
+    } catch { return null; }
+  }
+
+  /**
+   * Back from a detour: put the fork question's answer back and show its
+   * verdict again. The replay is silent: nothing reaches question:graded (no
+   * attempt row, no fork decision), and calibration rows the plugin writes
+   * before the learner touches it again are echoes of the first Check, so
+   * the mount's logCalibration drops them (see _render's ctx).
+   */
+  _replayAnswered(el, state, mount) {
+    if (!el || !state) return;
+    mount.muted = true;
+    const wake = () => { mount.muted = false; el.removeEventListener('pointerdown', wake, true); el.removeEventListener('keydown', wake, true); };
+    el.addEventListener('pointerdown', wake, true);
+    el.addEventListener('keydown', wake, true);
+    try {
+      el.setState(state);
+      const r = el.evaluate();
+      if (r && typeof r.then === 'function') r.catch(() => {});
+    } catch (e) {
+      ErrorReporter.reportError(e, { component: 'LessonEngine', op: 'replayAnswered' });
+    }
+  }
+
+  /** Put the saved detour back: resume lands at the detour's first block. */
+  _restoreSpine(saved) {
+    const sd = saved?.detour;
+    if (!sd || typeof sd.ref !== 'string') return;
+    const idx = this._currentIndex;
+    const entry = (this.lessonData.blocks || [])[idx];
+    const fork = forkOf(entry);
+    if (!fork || !Object.values(fork.paths).includes(sd.ref)) return; // content changed: stay on the spine
+    // Blocks load lazily in _resumeDetour (async); mark and let init() do it.
+    this._resumeDetourRef = { ref: sd.ref, forkIndex: idx, rejoin: fork.rejoin, forkKey: entryId(entry) };
+  }
+
+  /** Supplies the module check's result (S3): block ids whose slide a passed check compresses. */
+  setCompressed(ids) {
+    for (const id of (Array.isArray(ids) ? ids : [])) this._compressed.add(id);
   }
 
   /** Flow mode: navigate to a specific node id */
@@ -699,7 +1123,7 @@ export class LessonEngine {
   async _render() {
     // Narrated: a scene's control values survive leaving and coming back
     // (optional getState()/setState(), feature-detected by the block).
-    if (this._narrated && this._mode === 'linear' && typeof this._mountedEl?.sceneState === 'function') {
+    if (this._narrated && this._mode === 'linear' && !this._mountedInDetour && typeof this._mountedEl?.sceneState === 'function') {
       try {
         const st = this._mountedEl.sceneState();
         if (st !== undefined && st !== null) this._sceneStates.set(this._mountedBlockIndex, st);
@@ -717,8 +1141,14 @@ export class LessonEngine {
     let loadError = null;
     if (this._mode === 'linear') {
       const blocks = this.lessonData.blocks || [];
-      if (this._currentIndex >= blocks.length) { await this._complete(); return; }
-      blockData = blocks[this._currentIndex];
+      if (!this._detour && this._currentIndex >= blocks.length) { await this._complete(); return; }
+      blockData = this._detour ? this._detour.blocks[this._detour.index] : blocks[this._currentIndex];
+      // Compression: a slide the module check cleared shows only its challenge.
+      this._challengeFor = null;
+      if (!this._detour && isCompressedNow(blockData, this._compressed, this._expanded)) {
+        this._challengeFor = entryId(blockData);
+        blockData = { blockRef: blockData.challenge };
+      }
 
       // Resolve external reference if it's not inline
       if (blockData && blockData.blockRef) {
@@ -789,14 +1219,24 @@ export class LessonEngine {
       // `initialStep` rides on the ctx rather than being written into
       // `blockData` — the block data is content and must not be mutated by
       // playback state.
+      // Per-mount flags (a replayed fork question mutes its echo rows).
+      const mount = { muted: false };
+      const replay = !this._detour && this._mode === 'linear' ? this._replayState : null;
+      this._replayState = null;
       const ctx = {
         poe: this._poe,
-        blockIndex: this._mode === 'linear' ? this._currentIndex : null,
+        blockIndex: this._mode === 'linear' && !this._detour ? this._currentIndex : null,
         initialStep: this._pendingStep,
         bundleId: this._bundleId,
         // reflection@1's saveResponseAs/showSavedNote need this to scope
         // ProgressStore.saveNote()/getNote() per learner.
         profileId: this.profileId,
+        lessonId: this.lessonId,
+        // Blocks emit metacognitive acts (an `ask` tap, a stake); core writes
+        // them (core/metacog/calibration.js). Never in a preview session.
+        logCalibration: (kind, fields) => (mount.muted ? null : this._logCalibration(kind, fields)),
+        // The practice/surprise-jar key of the mounted question (bundle::ref), for a stake that wants a re-ask.
+        questionKey: this._questionKeyNow(),
         // 'classic' | 'story' at mount time. A plugin whose STRUCTURE differs
         // between modes reads this, then follows 'lesson-mode:changed'
         // (docs/sprints/wip/lesson-modes-plan.md); token-only styling needs
@@ -807,7 +1247,7 @@ export class LessonEngine {
         // Narrated mode: the block mounts already showing captions, and a
         // scene gets back its own saved state (both absent otherwise).
         ...(this._narrated ? { narrated: true } : {}),
-        ...(this._narrated && this._mode === 'linear' && this._sceneStates.has(this._currentIndex)
+        ...(this._narrated && this._mode === 'linear' && !this._detour && this._sceneStates.has(this._currentIndex)
           ? { sceneState: this._sceneStates.get(this._currentIndex) } : {}),
       };
       this._pendingStep = null;
@@ -821,6 +1261,7 @@ export class LessonEngine {
       this._blockData = await hydrateProseRefs(blockData.data ?? blockData, this._bundleId, blockData.type);
       const boundary = mountPlugin(blockData.type, this._blockData, this.container, ctx);
       this._mountedEl = boundary?.firstElementChild ?? null;
+      if (replay) this._replayAnswered(this._mountedEl, replay, mount);
       if (this._focusMode) this._mountedEl?.setFocusMode?.(true);
       // Focus (Q-105): a block that learns late that it is a card (its scene
       // class loads async) asks for the position to be read again.
@@ -832,6 +1273,7 @@ export class LessonEngine {
       if (this._narrated && this._narrReading) this._mountedEl?.setNarrationReading?.(true);
       if (this._narrated && this._narrHold) this._applyPromptHold();
       this._mountedBlockIndex = this._mode === 'linear' ? this._currentIndex : null;
+      this._mountedInDetour = !!this._detour;
 
       // Hook into block's onAnswer for flow branching
       if (this._mode === 'flow' && this._mountedEl?.onAnswer) {
@@ -899,6 +1341,7 @@ export class LessonEngine {
         blockIndex: this._mode === 'linear' ? this._currentIndex : null,
         nodeId: this._mode === 'flow' ? this._currentNodeId : null,
         step: this.stepState().step,
+        detour: this._detour ? { index: this._detour.index } : null,
       });
     }
   }
@@ -1027,7 +1470,9 @@ export class LessonEngine {
         completedAt: this._completedAt,
         currentIndex: this._currentIndex,
         currentNodeId: this._currentNodeId,
-        timeSpentMs: Date.now() - this._startTime,
+        detour: null,
+        ...this._spineSets(),
+        timeSpentMs: this._clock.tick(),
         // Both plain additive fields on an existing record — no migration
         // needed (see _saveProgress()'s own comment on this). lastUpdated
         // was missing here even though _saveProgress() already sets it,
@@ -1070,14 +1515,86 @@ export class LessonEngine {
     };
   }
 
+  /** One calibrationEvents row for a metacognitive act; never throws, never in preview. */
+  _logCalibration(kind, fields = {}) {
+    if (this._isPreview) return null;
+    const d = this.lessonData || {};
+    // Maths rows carry no questionKey of their own; add the mounted one so the
+    // misconception record can schedule a re-ask (P-086). Only these kinds:
+    // the museum reads questionKey on misconception rows.
+    if ((kind === 'mistake' || kind === 'math-move') && fields.data && fields.data.questionKey == null) {
+      const qk = this._questionKeyNow();
+      if (qk) fields = { ...fields, data: { ...fields.data, questionKey: qk } };
+    }
+    const full = { bundleId: this._bundleId ?? null, lessonId: this.lessonId ?? null, chapterId: d.chapterId ?? null, ...fields };
+    if (Array.isArray(this._ideaRows)) this._ideaRows.push({ kind, at: new Date().toISOString(), ...full, data: { ...(full.data || {}) } });
+    return Calibration.record(this.profileId, kind, full);
+  }
+
+  /**
+   * The misconception record from this lesson's cached rows (P-086).
+   * priorOnly: leave out the rows the current answer just wrote (the mounted
+   * item's ref, within the record's WINDOW): the record before this answer.
+   */
+  _ideaRecordNow({ priorOnly = false } = {}) {
+    let rows = this._ideaRows || [];
+    if (priorOnly) {
+      const cut = Date.now() - IDEA_WINDOW;
+      const ref = this._mountedEl?._data?.id ?? null;
+      // Practice re-ask rows (reask, theory retired) never come from this answer: always keep them.
+      const practice = (r) => r.kind === 'reask' || (r.kind === 'theory' && r.data?.phase === 'retired');
+      rows = rows.filter((r) => practice(r) || !(Date.parse(r.at) >= cut && ref != null && (r.ref === ref || r.data?.questionId === ref || r.data?.blockId === ref || r.data?.itemId === ref)));
+    }
+    try { return ideaRecord(rows, new Date(), { catalog: this._ideaCatalog }); } catch { return new Map(); }
+  }
+
+  /** A `tested` row for a graded answer on a tagged item (P-086); untagged items write nothing. */
+  _logTested(signal, correct) {
+    if (this._isPreview) return;
+    try {
+      const data = this._mountedEl?._data;
+      const sig = signal || {};
+      const row = testedEvent({
+        data, correct, questionKey: this._questionKeyNow(),
+        picked: sig.misconception || sig.mistake || null,
+        confidence: sig.confidence, via: data?.type,
+      });
+      if (row) this._logCalibration('tested', { ref: data?.id ?? null, data: row });
+    } catch { /* a log never breaks a lesson */ }
+  }
+
+  /**
+   * The maths pattern line (P-086): after a mistake-tagged miss whose id has
+   * evidence on 3+ items, "Same slip again: <label>. That is 5 of 8 questions
+   * so far." Shown under the slide until the learner moves on.
+   */
+  _updatePattern(signal, correct) {
+    const id = signal && signal.mistake;
+    if (correct || !id || this._isPreview) return;
+    try {
+      const line = patternLine(this._ideaRecordNow(), id, this._ideaCatalog);
+      if (!line) return;
+      this._pattern = { ...line, index: this._currentIndex, detour: this._detour ? this._detour.index : null };
+      this._notifyProgress();
+    } catch { /* never breaks a lesson */ }
+  }
+
+  /** The pattern line for the mounted slide, or null. */
+  patternNote() {
+    const p = this._pattern;
+    if (!p || p.index !== this._currentIndex || (this._detour ? this._detour.index : null) !== p.detour) return null;
+    return p.text;
+  }
+
   /** One questionAttempts row per graded answer; never throws into the lesson. */
   async _recordAttempt({ correct, score, firstTry }) {
     if (this._isPreview) return;
     try {
       const d = this.lessonData || {};
       const q = this._mountedEl?._data || {};
-      const block = this._mode === 'linear' ? (d.blocks || [])[this._currentIndex] : null;
-      const questionRef = block?.blockRef ?? block?.ref ?? q.id ?? null;
+      const block = this._currentEntry();
+      const questionRef = this._challengeFor != null ? (d.blocks || [])[this._currentIndex]?.challenge
+        : block?.blockRef ?? block?.ref ?? q.id ?? null;
       const bundleId = this._bundleId ?? null;
       await ProgressStore.recordQuestionAttempt({
         profileId: this.profileId,
@@ -1127,8 +1644,24 @@ export class LessonEngine {
         ...this.stepState(),
         canGoBack: this.canGoBack(),
         canGoForward: this.canGoForward(),
+        // Spine + detours: the bar draws a loop off the current segment.
+        detour: this.detourState(),
+        chips: this.forkChips(),
+        pattern: this.patternNote(),
+        challenge: this._challengeFor != null,
+        question: !!QuestionRegistry._registry?.[this._blockData?.type],
       });
     }
+  }
+
+  /** The id sets kept on lessonProgress (empty ones omitted). */
+  _spineSets() {
+    const out = {};
+    if (this._seenDetours.size) out.seenDetours = [...this._seenDetours];
+    if (this._compressed.size) out.compressed = [...this._compressed];
+    if (this._expanded.size) out.expanded = [...this._expanded];
+    if (this._forksTaken.size) out.forksTaken = [...this._forksTaken];
+    return out;
   }
 
   _scheduleSave() {
@@ -1148,6 +1681,12 @@ export class LessonEngine {
       // Plain fields on an existing record — no new store, index or keyPath,
       // so no migration is required (invariant 5 covers schema changes).
       currentStep: this.stepState().step,
+      // Spine + detours (Q-135a S2): additive fields, no index, no migration.
+      // Resume lands at the start of the detour; Back pops to the fork.
+      spineIndex: this._currentIndex,
+      detour: this._detour ? { ref: this._detour.ref, index: this._detour.index } : null,
+      backStack: this._backStack.map((b) => b.spineIndex),
+      ...this._spineSets(),
       // `ProgressStore.put` is a whole-record replace, so anything omitted here
       // is *deleted*. Leaving these out meant simply re-opening a finished
       // lesson silently un-completed it.
@@ -1157,12 +1696,14 @@ export class LessonEngine {
       ...(this._stars ? { stars: this._stars } : {}),
       lastUpdated: Date.now(),
       lastAccessedAt: Date.now(),
-      timeSpentMs: Date.now() - this._startTime,
+      timeSpentMs: this._clock.tick(),
     });
   }
 
   destroy() {
     if (this._gradedListener) EventBus.off('question:graded', this._gradedListener);
+    if (this._predictionListener) EventBus.off('poe:prediction-submitted', this._predictionListener);
+    if (this._holdAskListener) { EventBus.off('lesson:explanation-hold?', this._holdAskListener); EventBus.emit('lesson:explanation-hold', { hold: false }); }
     clearTimeout(this._saveTimer);
     this._clearAutoTimer();
     document.removeEventListener('visibilitychange', this._visibilityListener);

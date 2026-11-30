@@ -28,6 +28,7 @@
 import { ProgressStore } from '../ProgressStore.js';
 import { DeviceIdentity } from '../DeviceIdentity.js';
 import { localDay, practiceAttemptKey, toRun, resumablePracticeTest } from './derive.js';
+import { loadAnswerHistory } from './history.js';
 
 const RUN_TEST_PREFIX = 'practice-run:';
 
@@ -43,16 +44,24 @@ export const newRunId = (dev) => `${dev}-${Date.now().toString(36)}-${Math.floor
 
 // toRun (testAttempts row -> run row) lives in derive.js: pure, node-testable.
 
-/** Everything derive.js needs for one profile. */
+/**
+ * Everything derive.js needs for one profile. attempts are the raw rows not
+ * yet folded (time order); seeds (Map questionKey -> answerSummaries row) and
+ * days (answerDays rows) hold the folded older history (P-143,
+ * core/practice/history.js). derive.js reads both when present.
+ */
 export async function loadRecords(profileId) {
-  const [attempts, tests, xp, lessons] = await Promise.all([
-    ProgressStore.listQuestionAttempts(profileId).catch(() => []),
+  const [hist, tests, xp, lessons] = await Promise.all([
+    loadAnswerHistory(profileId, ProgressStore),
     ProgressStore.getAllFromIndex('testAttempts', 'by_profile', profileId).catch(() => []),
     ProgressStore.getAllFromIndex('xpEvents', 'by_profile', profileId).catch(() => []),
     ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', profileId).catch(() => []),
   ]);
+  const attempts = [...hist.attempts].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   return {
     attempts,
+    seeds: hist.seeds,
+    days: hist.days,
     runs: tests.map(toRun).filter(Boolean),
     xp,
     lessonDays: lessons.filter((l) => l.completed && l.completedAt).map((l) => localDay(l.completedAt)).filter(Boolean),
@@ -82,7 +91,10 @@ export async function recordCheck(profileId, { dev, runId, planId, slot, tryNo, 
     deviceId: dev,
     at: now.toISOString(),
   };
-  return ProgressStore.recordQuestionAttempt(row);
+  const saved = await ProgressStore.recordQuestionAttempt(row);
+  // a first try may crack (or keep) a due surprise card; never blocks the answer
+  if (tryNo === 1) import('../metacog/thinkingLog.js').then((m) => m.logPracticeReask(profileId, row.questionKey, !!correct)).catch(() => {});
+  return saved;
 }
 
 /**

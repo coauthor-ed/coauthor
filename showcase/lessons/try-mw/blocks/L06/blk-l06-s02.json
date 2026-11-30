@@ -1,0 +1,19 @@
+{
+  "id": "blk-l06-s02",
+  "type": "content-block@1",
+  "markdown": {
+    "en": "# The Square Root of 2\n\n<!-- STEP -->\n## d² = 2\n\nThe diagonal of the unit square is the number whose square is 2. We write it $\\sqrt{2}$. It is a little more than 1.4, because $1.4^2 = 1.96$, and less than 1.5, because $1.5^2 = 2.25$.\n\n<!-- STEP -->\n## Not a Fraction\n\nNo fraction is exactly equal to $\\sqrt{2}$. Numbers on the number line that cannot be written as a ratio of two integers are called **irrational numbers**. Baudhāyana met such lengths, and the Greeks met them a few centuries later."
+  },
+  "poeRole": "explain",
+  "poeRecapStep": 1,
+  "simulation": {
+    "src": "lessons/try-mw/simulations/L06/DiagonalOntoLineScene.js",
+    "position": "right"
+  },
+  "authoring": {
+    "status": "human-approved",
+    "reviewedBy": "owner (auto-approve)",
+    "reviewedAt": "2026-11-12",
+    "flags": []
+  }
+}

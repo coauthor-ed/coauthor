@@ -1,0 +1,172 @@
+{
+  "id": "q-bank-045",
+  "type": "math-workspace@1",
+  "subject": "mathematics",
+  "grade": 9,
+  "chapterId": "iemh1-ch3",
+  "topicId": "irrational-numbers",
+  "difficulty": "medium",
+  "bloomLevel": "apply",
+  "estimatedTimeSec": 240,
+  "stem": {
+    "en": "A right triangle has shorter sides of 4 units and 7 units. Find its longest side $h$ as a square root, one step at a time."
+  },
+  "marks": 3,
+  "mode": "coach",
+  "topic": "algebra",
+  "vars": [
+    "h"
+  ],
+  "parts": [
+    {
+      "id": "p1",
+      "shape": "step-chain",
+      "label": {
+        "en": "Working"
+      },
+      "start": "h^2=4^2+7^2",
+      "goal": {
+        "latex": "h=\\sqrt{65}",
+        "label": {
+          "en": "Goal: find h"
+        }
+      },
+      "milestones": [
+        {
+          "latex": "h^2=65",
+          "label": {
+            "en": "Value of h squared found"
+          },
+          "weight": 1
+        }
+      ],
+      "modelSolution": [
+        "h^2=16+49",
+        "h^2=65",
+        "h=\\sqrt{65}"
+      ],
+      "moves": [
+        [
+          {
+            "label": {
+              "en": "Work out each square"
+            },
+            "result": "h^2=16+49",
+            "correct": true,
+            "why": {
+              "en": "$4^2 = 16$ and $7^2 = 49$."
+            }
+          },
+          {
+            "label": {
+              "en": "Double each number"
+            },
+            "result": "h^2=8+14",
+            "correct": false,
+            "why": {
+              "en": "Squaring is not the same as doubling. $4^2 = 4 \\times 4 = 16$."
+            }
+          }
+        ],
+        [
+          {
+            "label": {
+              "en": "Add the squares"
+            },
+            "result": "h^2=65",
+            "correct": true,
+            "why": {
+              "en": "$16 + 49 = 65$. The longest side squared is the sum of the two squares."
+            }
+          },
+          {
+            "label": {
+              "en": "Subtract the squares"
+            },
+            "result": "h^2=33",
+            "correct": false,
+            "why": {
+              "en": "The theorem adds the squares of the two shorter sides. It does not subtract them."
+            }
+          }
+        ],
+        [
+          {
+            "label": {
+              "en": "Take the square root"
+            },
+            "result": "h=\\sqrt{65}",
+            "correct": true,
+            "why": {
+              "en": "$h$ is the number whose square is 65. 65 is not a perfect square, so we leave it as $\\sqrt{65}$."
+            }
+          },
+          {
+            "label": {
+              "en": "Halve 65"
+            },
+            "result": "h=\\frac{65}{2}",
+            "correct": false,
+            "why": {
+              "en": "Undoing a square needs a square root, not halving."
+            }
+          }
+        ]
+      ],
+      "mistakes": [
+        {
+          "latex": "h=\\sqrt{33}",
+          "why": {
+            "en": "33 comes from subtracting $49 - 16$. The two squares are added."
+          }
+        },
+        {
+          "latex": "h=11",
+          "why": {
+            "en": "11 is $4 + 7$. The longest side is the square root of $4^2 + 7^2$."
+          }
+        }
+      ],
+      "hints": [
+        {
+          "step": 0,
+          "strategy": {
+            "en": "Square each of the two shorter sides."
+          },
+          "template": "h^2=\\placeholder{}+\\placeholder{}"
+        },
+        {
+          "step": 1,
+          "strategy": {
+            "en": "Add the two squares."
+          },
+          "template": "h^2=\\placeholder{}"
+        },
+        {
+          "step": 2,
+          "strategy": {
+            "en": "Write $h$ as the square root of this number."
+          }
+        }
+      ],
+      "maxSteps": 5
+    }
+  ],
+  "explanation": {
+    "en": "By the Baudhayana-Pythagoras theorem, $h^2 = 4^2 + 7^2 = 16 + 49 = 65$. So $h = \\sqrt{65}$, which is irrational because 65 is not a perfect square."
+  },
+  "tags": [
+    "square-roots",
+    "pythagoras"
+  ],
+  "authoring": {
+    "status": "human-approved",
+    "flags": [],
+    "reviewedAt": "2026-11-23T00:00:00.000Z",
+    "reviewedBy": "owner auto-approve (Q-134)"
+  },
+  "assume": {
+    "h": ">0"
+  },
+  "confidence": true
+}

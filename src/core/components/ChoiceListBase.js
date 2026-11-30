@@ -4,6 +4,9 @@ import { ProgressiveDisclosureMixin, progressiveDisclosureStyles } from '../mixi
 import { btn3dStyles, feedbackAnimStyles, optionKeyStyles, optionKeyLetter, plainChoiceStyles } from '../../ui/sharedStyles.js';
 import { LookMixin } from '../mixins/LookMixin.js';
 
+import { renderChoiceText, choicePlainLabel } from './choiceText.js';
+export { renderChoiceText, choicePlainLabel };
+
 /**
  * ChoiceListBase — Abstract Lit base class for radio-button choice plugins.
  *
@@ -75,7 +78,7 @@ export class ChoiceListBase extends LookMixin(ProgressiveDisclosureMixin(LitElem
     .option.disabled { cursor: default; }
     .option.disabled:not(.selected) { opacity: 0.7; }
     @media (prefers-reduced-motion: reduce) { .option { transition: none; } }
-    .option-text { flex: 1; }
+    .option-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
     .submit-btn-margin {
       margin-top: 14px;
@@ -152,10 +155,10 @@ export class ChoiceListBase extends LookMixin(ProgressiveDisclosureMixin(LitElem
                   .checked=${selected}
                   ?disabled=${disabled}
                   @change=${() => this._selectOption(opt.id)}
-                  aria-label=${opt.text}
+                  aria-label=${choicePlainLabel(opt.text)}
                 >
                 <span class="opt-key" aria-hidden="true">${optionKeyLetter(i)}</span>
-                <span class="option-text">${opt.text}</span>
+                <span class="option-text">${renderChoiceText(opt.text)}</span>
               </li>
             `;
           })}

@@ -2,7 +2,10 @@ import { openDB } from 'idb';
 import { runMigrations } from './migrations/migrationRunner.js';
 import { EventBus } from './EventBus.js';
 
-const DB_VERSION = 13; // bump on every schema change
+const DB_VERSION = 16; // bump on every schema change
+
+/** The one owner of Teach data on a device for now (spec 3.5). */
+export const TEACHER_OWNER = 'teacher';
 
 let dbPromise = null;
 
@@ -386,6 +389,48 @@ export const ProgressStore = {
       const profileId = p.profileId || p.id;
       if (profileId) await this.enroll(profileId, courseId, opts);
     }
+  },
+  /* ---- Teach (P-141, migration 015). Teacher data is not child data:
+     keyed by ownerId ('teacher'), device-local, never synced, never in a
+     backup (TEACHER_STORES in migrations/015-teacher-assignments.js). */
+
+  /** Every saved assignment of this device's teacher, newest first, archived ones left out. */
+  async listTeacherAssignments(ownerId = TEACHER_OWNER) {
+    const rows = await this.getAllFromIndex('teacherAssignments', 'by_owner', ownerId);
+    return rows.filter((r) => !r.archivedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  },
+
+  async getTeacherAssignment(assignmentId, ownerId = TEACHER_OWNER) {
+    return this.get('teacherAssignments', [ownerId, assignmentId]);
+  },
+
+  /** Upserts one row; stamps ownerId, createdAt (first save) and updatedAt. */
+  async putTeacherAssignment(row) {
+    const now = Date.now();
+    const ownerId = row.ownerId || TEACHER_OWNER;
+    const prev = await this.getTeacherAssignment(row.assignmentId, ownerId);
+    const out = { ...row, ownerId, createdAt: prev?.createdAt || row.createdAt || now, updatedAt: now };
+    await this.put('teacherAssignments', out);
+    return out;
+  },
+
+  /** Soft delete: the row stays (its slips still point at it) but is hidden from the list. */
+  async archiveTeacherAssignment(assignmentId, ownerId = TEACHER_OWNER) {
+    const row = await this.getTeacherAssignment(assignmentId, ownerId);
+    if (!row) return null;
+    const out = { ...row, archivedAt: Date.now(), updatedAt: Date.now() };
+    await this.put('teacherAssignments', out);
+    return out;
+  },
+
+  async listClassSlips(assignmentId, ownerId = TEACHER_OWNER) {
+    return this.getAllFromIndex('classSlips', 'by_owner_assignment', [ownerId, assignmentId]);
+  },
+
+  async putClassSlip(row) {
+    const out = { ...row, ownerId: row.ownerId || TEACHER_OWNER };
+    await this.put('classSlips', out);
+    return out;
   },
 };
 

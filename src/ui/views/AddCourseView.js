@@ -9,6 +9,7 @@ import { OfflinePrefetcher } from '../../core/OfflinePrefetcher.js';
 import { InstallPrompt } from '../../core/InstallPrompt.js';
 import { needsNewerEngine } from '../../core/engineVersion.js';
 import { appUrl } from '../../core/basePath.js';
+import { LINKABLE_BUNDLE_ID } from '../../core/assignment/teach.js';
 import { gradeLabel } from '../../core/gradeLabel.js';
 import { LookMixin } from '../../core/mixins/LookMixin.js';
 import {
@@ -31,7 +32,8 @@ import { subjectIcons, iconCheck, iconCopy, iconDownload, iconPhoneDown, iconArr
  * unreachable link adds nothing and says so plainly.
  */
 
-const SAFE_ID = /^[A-Za-z0-9._-]{1,120}$/;
+// Bundle ids that reach routes and storage keys: see linkableBundleId.
+const SAFE_ID = LINKABLE_BUNDLE_ID;
 const SAFE_REL = /^(?!.*\.\.)[A-Za-z0-9._/-]{1,240}\.json$/;
 
 const str = (v) => (typeof v === 'string' ? v : (v && typeof v.en === 'string' ? v.en : ''));
@@ -409,6 +411,8 @@ export class AddCourseView extends LookMixin(LitElement) {
         }
       }
       for (const e of info.selected) await ProgressStore.enroll(profileId, e.bundleId, { source: 'link' });
+      // A course on the shelf makes this device a returning learner: home is the shelf, not the first screen.
+      await import('../first/firstVisit.js').then((m) => m.markLearningStarted()).catch(() => {});
       this._state = 'done';
       this._saveOffline();
     } catch (e) {
@@ -583,6 +587,9 @@ export class AddCourseView extends LookMixin(LitElement) {
     else if (dl.state === 'offline') { dlTitle = 'Not saved for offline yet'; dlSub = 'You are offline. Each lesson is saved the first time you open it online.'; }
     else if (dl.state === 'no-worker') { dlTitle = 'Offline saving is not available here'; dlSub = 'This browser cannot keep lessons offline at this address. The course still works online.'; }
     else if (dl.state !== 'running') { dlTitle = 'Not saved for offline yet'; dlSub = 'Each lesson is saved the first time you open it.'; }
+    // Added on the way to a homework link (P-141 WP2, AssignmentView): go back to it.
+    const pendingHash = readPendingAdd()?.hash || '';
+    const homework = pendingHash.startsWith('#/a?') ? pendingHash : '';
     return html`
       <article class="panel">
         ${this._cover(info)}
@@ -602,7 +609,9 @@ export class AddCourseView extends LookMixin(LitElement) {
             ${this._renderInstall()}
           </ol>
           <div class="row">
-            <a class="btn-3d btn-primary btn-lg grow" href=${this._openHref()}>Open the course${iconArrowRight}</a>
+            ${homework
+              ? html`<a class="btn-3d btn-primary btn-lg grow" href=${homework} @click=${() => clearPendingAdd()}>Back to the homework${iconArrowRight}</a>`
+              : html`<a class="btn-3d btn-primary btn-lg grow" href=${this._openHref()}>Open the course${iconArrowRight}</a>`}
           </div>
           ${dl.state === 'running' ? html`<p class="step-sub">You can start now. Saving goes on in the background.</p>` : ''}
         </div>

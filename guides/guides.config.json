@@ -1,7 +1,11 @@
 {
-  "_comment": "Where tools/guides/build-guides.mjs finds guides. The engine holds the student and parent guides (guides/); the author guides live in the public kit repo and are read from it at the pinned ref. Kinds: { \"local\": folder } or { \"git\": url, \"ref\": tag-or-commit, \"path\": \"guides/\" } (shallow-fetched into guides/.cache/, git-ignored).",
+  "_comment": "Where tools/guides/build-guides.mjs finds guides. Each source holds any of students/, parents/, authors/ and media/; sources merge (slugs unique across them, media copied flat). Kinds: { \"local\": folder } or { \"git\": url, \"ref\": tag-or-commit, \"path\": \"guides/\" } (shallow-fetched into guides/.cache/, git-ignored). The kit source is local while the kit lives inside this checkout. After the kit split (Q-28) replace it with { \"git\": \"https://github.com/coauthor-ed/coauthor-kit.git\", \"ref\": \"<tag>\", \"path\": \"guides/\" }. See docs/sprints/completed/landing-page-and-guides.md.",
   "sources": [
-    { "local": "guides" },
-    { "git": "https://github.com/coauthor-ed/coauthor-kit.git", "ref": "5c4dafeaa5b11e04c19d660e5b768b4632e80bca", "path": "guides/" }
+    {
+      "local": "guides"
+    },
+    {
+      "local": "content-repo-template/guides"
+    }
   ]
 }

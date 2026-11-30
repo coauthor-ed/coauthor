@@ -15,12 +15,24 @@
  *             TestEngine path).
  *   xp        xpEvents rows { points, sourceKey, timestamp | at, dayLocal? }.
  *   lessonDays local YYYY-MM-DD days a lesson was finished.
+ *   seeds     (optional, P-143) Map questionKey -> answerSummaries row: the
+ *             fold of the question's compacted older rows (history.js).
+ *   days      (optional, P-143) answerDays rows: one per folded day, with
+ *             per-run facts. Absent seeds/days = attempts are the whole history.
  *
  * A day is always the LOCAL calendar day (getFullYear/getMonth/getDate),
  * never toISOString's UTC date.
  */
 
 import { countedFirstTries } from './leitner.js';
+
+const seedsOf = (rec) => (rec?.seeds instanceof Map ? rec.seeds : new Map());
+/** runId -> [bestCombo, allLit 0|1, brightAgain 0|1] from the folded days (P-143). */
+function runFactsOf(rec) {
+  const m = new Map();
+  for (const d of rec?.days || []) for (const [id, f] of Object.entries(d?.runs || {})) if (Array.isArray(f)) m.set(id, f);
+  return m;
+}
 
 export { countedFirstTries };
 
@@ -150,6 +162,7 @@ export function activityDays(rec) {
   (rec.runs || []).forEach((r) => { if (!r?.completedAt) return; const d = r.dayLocal || localDay(r.completedAt); if (d) s.add(d); });
   (rec.xp || []).forEach((x) => { const d = xpDay(x); if (d) s.add(d); });
   (rec.lessonDays || []).forEach((d) => { if (d) s.add(d); });
+  (rec.days || []).forEach((d) => { if (d?.day) s.add(d.day); });
   return s;
 }
 
@@ -208,7 +221,8 @@ const byAt = (a, b) => (String(a.at) < String(b.at) ? -1 : String(a.at) > String
 /** Lamps: one per question met. Leitner box 1-5 from FIRST tries only. */
 export function lamps(rec) {
   const box = new Map();
-  countedFirstTries(rec.attempts).sort(byAt).forEach((a) => {
+  for (const [k, sd] of seedsOf(rec)) if (sd?.seen) box.set(k, Math.min(5, Math.max(1, Number(sd.box) || 1)));
+  countedFirstTries(rec.attempts, seedsOf(rec)).sort(byAt).forEach((a) => {
     if (!a.questionKey) return;
     const cur = box.get(a.questionKey) || 0;
     box.set(a.questionKey, a.correct ? Math.min(5, Math.max(1, cur) + 1) : 1);
@@ -224,6 +238,7 @@ export function lamps(rec) {
 export function chapterLamps(rec, chapters, poolByChapter = null) {
   const box = lamps(rec);
   const chapterOf = new Map();
+  for (const [k, sd] of seedsOf(rec)) if (sd?.chapterId) chapterOf.set(k, sd.chapterId);
   (rec.attempts || []).forEach((a) => { if (a.questionKey && a.chapterId) chapterOf.set(a.questionKey, a.chapterId); });
   return (chapters || []).map((c) => {
     const metKeys = [...box.keys()].filter((k) => chapterOf.get(k) === c.chapterId);
@@ -240,14 +255,15 @@ export function chapterLamps(rec, chapters, poolByChapter = null) {
 export const isWeeklyPlan = (planId) => String(planId || '').startsWith('auto-weekly-');
 export const completedRuns = (rec) => (rec.runs || []).filter((r) => r.completedAt);
 const runKind = (r) => r.kind || (isWeeklyPlan(r.planId) ? 'weekly' : 'daily');
-const dailyRuns = (rec) => completedRuns(rec).filter((r) => runKind(r) !== 'weekly');
+// C2: a surprise run (kind 'surprise') is neither a daily walk nor a weekly one: no trail step.
+const dailyRuns = (rec) => completedRuns(rec).filter((r) => runKind(r) === 'daily');
 const byDone = (a, b) => (String(a.completedAt) < String(b.completedAt) ? -1 : 1);
 
 /** One stop on the trail for every day with a finished DAILY walk. */
 export const stepsWalked = (rec) => new Set(dailyRuns(rec).map((r) => r.planId)).size;
 export const planDone = (rec, planId) => completedRuns(rec).some((r) => r.planId === planId);
 export const lastRun = (rec, kind = 'daily') => completedRuns(rec)
-  .filter((r) => (kind === 'weekly' ? runKind(r) === 'weekly' : runKind(r) !== 'weekly'))
+  .filter((r) => (kind === 'weekly' || kind === 'surprise' ? runKind(r) === kind : runKind(r) !== 'weekly' && runKind(r) !== 'surprise'))
   .sort(byDone).pop() || null;
 
 /** XP a run really paid: the award is once per plan, so a second walk that day pays 0. */
@@ -393,9 +409,13 @@ export function badges(rec, { now, seen = new Set(), chapters = [], poolByChapte
   const runs = completedRuns(rec).filter((r) => r.runId).slice().sort(byDone);
   // One row per slot and try (a walk resumed on another device may hold two, D55).
   const byRun = new Map(runs.map((r) => [r.runId, attemptsOfRun(rec, r.runId)]));
+  // A run folded by compaction (P-143) keeps its facts on a day row; use them.
+  const facts = runFactsOf(rec);
+  const factWhere = (i, test) => (run, rows) => (facts.has(run.runId) ? !!facts.get(run.runId)[i] : test(rows));
+  const comboOf = (run) => (facts.has(run.runId) ? Number(facts.get(run.runId)[0]) || 0 : bestComboOf(byRun.get(run.runId) || []));
   const act = activityDays(rec);
   const days = [...act].filter((d) => d <= now).sort();
-  const firstRunWhere = (test) => { const r = runs.find((run) => test(byRun.get(run.runId) || [], run)); return r ? (r.dayLocal || localDay(r.completedAt)) : null; };
+  const firstRunWhere = (test) => { const r = runs.find((run) => test(run, byRun.get(run.runId) || [])); return r ? (r.dayLocal || localDay(r.completedAt)) : null; };
 
   const chainDay = (target) => {
     let cur = 0, flasks = 0, done = 0;
@@ -412,26 +432,35 @@ export function badges(rec, { now, seen = new Set(), chapters = [], poolByChapte
   days.forEach((d) => { const from = addDays(d, -6); const n = days.filter((x) => x >= from && x <= d).length; steadyBest = Math.max(steadyBest, n); if (n >= 5 && !steady) steady = d; });
   let learned = null;
   const missed = new Map();
-  countedFirstTries(rec.attempts).sort(byAt).forEach((a) => {
+  // folded questions (P-143): their days are all before any raw row's day
+  for (const [k, sd] of seedsOf(rec)) {
+    if (sd?.learnedDay && (!learned || sd.learnedDay < learned)) learned = sd.learnedDay;
+    if (sd?.missDay) missed.set(k, sd.missDay);
+  }
+  // raw loop on its own, then the min with the seeds (a raw row can be older than another seed's learnedDay)
+  let rawLearned = null;
+  countedFirstTries(rec.attempts, seedsOf(rec)).sort(byAt).forEach((a) => {
     const d = attemptDay(a);
     if (!a.correct) { if (!missed.has(a.questionKey)) missed.set(a.questionKey, d); }
-    else if (missed.has(a.questionKey) && missed.get(a.questionKey) < d && !learned) learned = d;
+    else if (missed.has(a.questionKey) && missed.get(a.questionKey) < d && !rawLearned) rawLearned = d;
   });
-  const rightTotal = (rec.attempts || []).filter((a) => a.source === 'practice' && a.correct).length;
+  if (rawLearned && (!learned || rawLearned < learned)) learned = rawLearned;
+  let rightTotal = (rec.attempts || []).filter((a) => a.source === 'practice' && a.correct).length;
+  for (const sd of seedsOf(rec).values()) rightTotal += Number(sd?.practiceRight) || 0;
   const st = streak(rec, now);
   const ch = chapterLamps(rec, chapters, poolByChapter).filter((c) => c.total > 0);
   const bestCh = ch.slice().sort((a, b) => b.bright / b.total - a.bright / a.total)[0];
   const weekly = runs.find((r) => runKind(r) === 'weekly');
-  const comboBest = Math.max(0, ...[...byRun.values()].map(bestComboOf));
+  const comboBest = Math.max(0, ...runs.map(comboOf));
   const firstRight = Math.max(0, ...runs.map((r) => r.firstTryRight || 0));
   const allLitNeed = Math.max(1, ...runs.map((r) => r.total || 0));
 
   const B = (id, day, have, need, hint) => ({ id, earned: !!day, day: day || null, have: Math.min(have, need), need, hint, isNew: !!day && !seen.has(id) });
   return [
     B('first-lamp', runs[0] ? (runs[0].dayLocal || localDay(runs[0].completedAt)) : null, runs.length, 1),
-    B('five-row', firstRunWhere((rows) => bestComboOf(rows) >= 5), comboBest, 5),
-    B('all-lit', firstRunWhere((rows) => rows.some((a) => Number(a.try) === 1) && rows.filter((a) => Number(a.try) === 1).every((a) => a.correct)), firstRight, allLitNeed),
-    B('bright-again', firstRunWhere((rows) => { const s = rows.filter((a) => Number(a.try) === 2); return s.length >= 1 && s.every((a) => a.correct); }), 0, 1),
+    B('five-row', firstRunWhere((run) => comboOf(run) >= 5), comboBest, 5),
+    B('all-lit', firstRunWhere(factWhere(1, (rows) => rows.some((a) => Number(a.try) === 1) && rows.filter((a) => Number(a.try) === 1).every((a) => a.correct))), firstRight, allLitNeed),
+    B('bright-again', firstRunWhere(factWhere(2, (rows) => { const s = rows.filter((a) => Number(a.try) === 2); return s.length >= 1 && s.every((a) => a.correct); })), 0, 1),
     B('learned-it', learned, learned ? 1 : 0, 1),
     B('welcome-back', back, back ? 1 : 0, 1),
     B('steady-week', steady, steadyBest, 5),

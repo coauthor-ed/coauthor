@@ -1,0 +1,231 @@
+{
+  "_comment": "First screen for a new visitor (src/ui/first/FirstScreen.js): a wall of posters. Cards in order, most important first. A card whose continue.manifestUrl is empty is hidden (config gate). Per card: tag = subject chip, hook = the short question on the poster, feature = what the lesson shows off, poster = showcase-relative JPEG of the real slide (800 wide, at most 40 KB; none while the card is hidden). A tap opens the mini-lesson showcase/lessons/try-<id>/lesson.json. item = showcase-relative path without .json (the core slide; still used by the #/try/<id> embed). continue = the live lesson on the same topic. minutes = the honest length of the mini-lesson, shown as 'Try it, about N min' (2 when absent). orgUrl (top level) = where 'Parent or teacher?' goes; the link is hidden when it is empty. what = one plain line that says what the learner does (shown under the feature chip on touch screens and in the hover / keyboard-focus reveal); what.end = what the learner has at the end; what.hint = the small moving picture in the reveal, one of steps, fork, check, lamp, near.",
+  "title": {
+    "en": "Learn by doing, not by watching"
+  },
+  "subtitle": {
+    "en": "Predict, solve step by step, and get your answer checked on your phone."
+  },
+  "cards": [
+    {
+      "id": "mw",
+      "item": "questions/landing-mw2",
+      "tag": {
+        "en": "Maths, class 9"
+      },
+      "title": {
+        "en": "Work it out step by step"
+      },
+      "hook": {
+        "en": "A right triangle has short sides 4 and 7. How long is the third side?"
+      },
+      "feature": {
+        "en": "Maths workspace"
+      },
+      "what": {
+        "en": "Pick each next step yourself. The app checks every line.",
+        "end": {
+          "en": "You get the exact answer and why each step works."
+        },
+        "hint": "steps"
+      },
+      "poster": "posters/mw.jpg",
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/cbse-grade9-maths/world-of-numbers/manifest.json",
+        "lesson": "lessons/les-06.json",
+        "module": "modules/world-of-numbers.json",
+        "title": {
+          "en": "Irrational Numbers"
+        }
+      },
+      "_alt": {
+        "item": "questions/landing-mw",
+        "note": "chemistry item with the plan/tool step (thinking layer); ai-draft: owner approves it to switch back",
+        "continue": {
+          "manifestUrl": "https://coauthor-ed.github.io/cbse-grade9-science/atomic-foundations-ox-alpha/manifest.json",
+          "lesson": "lessons/les-12.json",
+          "module": "modules/atomic-foundations.json",
+          "title": {
+            "en": "Why the Two Laws Must Be True"
+          }
+        }
+      },
+      "minutes": 2
+    },
+    {
+      "id": "dp",
+      "item": "questions/landing-dp",
+      "tag": {
+        "en": "Physics, class 9"
+      },
+      "title": {
+        "en": "Plan it, then run it"
+      },
+      "hook": {
+        "en": "A trolley rolls down a 5 m slide. How fast is it at the bottom?"
+      },
+      "feature": {
+        "en": "Decision problem"
+      },
+      "what": {
+        "en": "Choose a method at each step. Then see where your choice leads.",
+        "end": {
+          "en": "You learn which method works here, and why."
+        },
+        "hint": "fork"
+      },
+      "poster": "posters/dp.jpg",
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/cbse-grade9-science/work-energy/manifest.json",
+        "lesson": "lessons/les-05.json",
+        "module": "modules/work-energy.json",
+        "title": {
+          "en": "Conservation of mechanical energy"
+        }
+      },
+      "minutes": 5
+    },
+    {
+      "id": "sd",
+      "item": "questions/landing-sd",
+      "tag": {
+        "en": "Biology, class 9"
+      },
+      "title": {
+        "en": "Say it in your own words"
+      },
+      "hook": {
+        "en": "Can you state the cell theory in your own words?"
+      },
+      "feature": {
+        "en": "Answer checker on your phone"
+      },
+      "what": {
+        "en": "Write the answer in your own words. Your phone checks it.",
+        "end": {
+          "en": "You see which points you got and which you missed."
+        },
+        "hint": "check"
+      },
+      "poster": "posters/sd.jpg",
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/cbse-grade9-science/cells/manifest.json",
+        "lesson": "lessons/les-09.json",
+        "module": "modules/cells-module.json",
+        "title": {
+          "en": "What does the cell theory say, and do cells live forever?"
+        }
+      },
+      "minutes": 2
+    },
+    {
+      "id": "practice",
+      "item": "questions/landing-practice",
+      "tag": {
+        "en": "Practice, class 9"
+      },
+      "title": {
+        "en": "The Lamp Trail"
+      },
+      "hook": {
+        "en": "A spacecraft explodes far out in space. Would you hear the bang?"
+      },
+      "feature": {
+        "en": "Practice with a story"
+      },
+      "what": {
+        "en": "Answer inside a short story. A right answer lights a lamp.",
+        "end": {
+          "en": "You light the first lamp on the trail."
+        },
+        "hint": "lamp"
+      },
+      "poster": "posters/practice.jpg",
+      "frame": {
+        "title": {
+          "en": "Pine Woods"
+        },
+        "text": {
+          "en": "Fog comes down the mountain and the trail lamps go dim. A lamp shines when someone remembers what they learned. Light this one."
+        }
+      },
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/cbse-grade9-science/sound/manifest.json",
+        "lesson": "lessons/les-02.json",
+        "module": "modules/sound.json",
+        "title": {
+          "en": "Sound Needs a Medium"
+        }
+      },
+      "minutes": 2
+    },
+    {
+      "id": "mm",
+      "item": "blocks/landing-mm",
+      "tag": {
+        "en": "How AI works, age 12 and up"
+      },
+      "title": {
+        "en": "Words as numbers"
+      },
+      "hook": {
+        "en": "Which word sits nearest to cat: kitten, dog or tiger?"
+      },
+      "feature": {
+        "en": "How AI reads words"
+      },
+      "what": {
+        "en": "Guess the nearest word. Then see the list of nearest words an AI finds.",
+        "end": {
+          "en": "You see how close two words are, as a number."
+        },
+        "hint": "near"
+      },
+      "poster": "posters/mm.jpg",
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/meaning-map/meaning-map/manifest.json",
+        "lesson": "lessons/les-04.json",
+        "fromStart": true,
+        "module": "modules/part-1-words.json",
+        "title": {
+          "en": "Embeddings: Giving Words Numbers"
+        }
+      },
+      "minutes": 2
+    },
+    {
+      "id": "fs",
+      "item": "questions/landing-fs",
+      "tag": {
+        "en": "Chemistry and biology, a story"
+      },
+      "title": {
+        "en": "Flame and Seed"
+      },
+      "hook": {
+        "en": "A candle in a closed jar goes out. Why?"
+      },
+      "feature": {
+        "en": "A story lesson"
+      },
+      "what": {
+        "en": "Pick phlogiston or oxygen. Then heat tin in a sealed jar and weigh it.",
+        "end": {
+          "en": "You see why the tin gets heavier and why a candle in a jar goes out."
+        },
+        "hint": "fork"
+      },
+      "poster": "posters/fs.jpg",
+      "continue": {
+        "manifestUrl": "https://coauthor-ed.github.io/flame-and-seed/flame-and-seed/manifest.json",
+        "lesson": "lessons/les-01-01-02.json",
+        "module": "modules/mod-01-01.json",
+        "title": {
+          "en": "Flame and Seed"
+        }
+      },
+      "minutes": 2
+    }
+  ],
+  "orgUrl": "https://coauthor-ed.github.io/"
+}

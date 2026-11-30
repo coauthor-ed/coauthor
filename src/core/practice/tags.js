@@ -22,8 +22,17 @@ export const NOT_DAILY_TYPES = new Set([
   'fuzzy-descriptive@1',
 ]);
 
+/**
+ * Types never drawn by the daily or weekly walk, whatever the bank tag says:
+ * long staged problems that belong in a lesson or a parent-built test.
+ */
+export const NEVER_WALK_TYPES = new Set([
+  'decision-problem@1',
+]);
+
 /** The effective tag of a pool entry `{practice?, difficulty?, type?}`. */
 export function practiceOf(q) {
+  if (NEVER_WALK_TYPES.has(q?.type)) return 'test';
   if (PRACTICE_TAGS.includes(q?.practice)) return q.practice;
   if (/^(hard|olympiad)$/.test(q?.difficulty || '')) return 'weekly';
   if (NOT_DAILY_TYPES.has(q?.type)) return 'weekly';

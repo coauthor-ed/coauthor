@@ -45,6 +45,7 @@
  */
 
 let _d3 = null;
+let _clipSeq = 0;  // unique clipPath ids (no crypto: plain HTTP on the LAN)
 
 async function loadD3() {
   if (_d3) return _d3;
@@ -222,6 +223,16 @@ export class GraphPlotter {
     const xScale = d3.scaleLinear().domain(xExtent).range([0, innerW]).nice();
     const yScale = d3.scaleLinear().domain(yExtent).range([innerH, 0]).nice();
 
+    // T039: a curve or a fill drawn past xDomain/yDomain stays inside the
+    // plot box; a dot whose centre is outside the window is not drawn.
+    const clipId = `gp-clip-${++_clipSeq}`;
+    d3.select(svgEl).insert('defs', ':first-child').append('clipPath').attr('id', clipId)
+      .append('rect').attr('x', 0).attr('y', 0).attr('width', innerW).attr('height', innerH);
+    const clipUrl = `url(#${clipId})`;
+    const [wx0, wx1] = xScale.domain(), [wy0, wy1] = yScale.domain();
+    const ex = (wx1 - wx0) * 1e-9, ey = (wy1 - wy0) * 1e-9;
+    const inWindow = (d) => d.x >= wx0 - ex && d.x <= wx1 + ex && d.y >= wy0 - ey && d.y <= wy1 + ey;
+
     const gridColor = themeColor(svgEl, '--border-color', '#e2e8f0');
     const textColor = themeColor(svgEl, '--text-main', '#0f172a');
     const mutedColor = editorial ? themeColor(svgEl, '--text-muted', textColor) : textColor;
@@ -341,7 +352,7 @@ export class GraphPlotter {
       if (pts.length < 2) return;
       const area = d3.area().x(d => xScale(d.x)).y0(baseY).y1(d => yScale(d.y));
       svg.append('path').datum(pts)
-        .attr('class', 'gp-fill')
+        .attr('class', 'gp-fill').attr('clip-path', clipUrl)
         .attr('fill', resolveColor(svgEl, s.color)).attr('fill-opacity', 0.22)
         .attr('stroke', 'none').attr('d', area);
     });
@@ -357,7 +368,7 @@ export class GraphPlotter {
     const dotSeries = series.map((s) => {
       const st = s.type || type;
       if (!((st === 'line' && s.dots !== false) || st === 'scatter') || !s.points?.length) return null;
-      const raw = s.points.map((d) => ({ d, x: xScale(d.x), y: yScale(d.y) }));
+      const raw = s.points.filter(inWindow).map((d) => ({ d, x: xScale(d.x), y: yScale(d.y) }));
       const sorted = [...raw].sort((a, b) => a.x - b.x);
       let crowd = Infinity;
       for (let k = 1; k < sorted.length; k++) crowd = Math.min(crowd, Math.hypot(sorted[k].x - sorted[k - 1].x, sorted[k].y - sorted[k - 1].y));
@@ -420,6 +431,7 @@ export class GraphPlotter {
           const line = d3.line().x(d => xScale(d.x)).y(d => yScale(d.y));
           svg.append('path')
             .datum(s.points)
+            .attr('clip-path', clipUrl)
             .attr('fill', 'none')
             .attr('stroke', color)
             .attr('stroke-width', (s.dots === false ? 3 : 2) + (s.emph ? 1.5 : 0))
@@ -436,8 +448,9 @@ export class GraphPlotter {
           .attr('r', p => p.r).attr('fill', color).attr('opacity', s.opacity ?? null)
           .attr('stroke', editorial && groundColor !== 'transparent' ? groundColor : null).attr('stroke-width', editorial ? 1 : null);
         // Editorial: a line series is labelled at its end, in its own colour.
-        if (editorial && seriesType === 'line' && s.label && s.points.length > 1) {
-          const last = [...s.points].sort((a, b) => a.x - b.x).pop();
+        const shown = editorial && seriesType === 'line' && s.label ? s.points.filter(inWindow) : [];
+        if (shown.length > 1) {
+          const last = shown.sort((a, b) => a.x - b.x).pop();
           const lx = xScale(last.x), ly = yScale(last.y), w = textW(s.label, 13);
           const b = placeLabel(w, 13, [[lx, ly + 20, 'end'], [lx - 8, ly - 10, 'end'], [lx, ly + 36, 'end'], [lx - 8, ly + 18, 'end']]);
           halo(svg.append('text').attr('class', `line-label-${i}`).attr('opacity', s.opacity ?? null).attr('x', b.cx).attr('y', b.by).attr('text-anchor', b.anchor)

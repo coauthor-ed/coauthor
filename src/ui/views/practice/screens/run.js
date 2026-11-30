@@ -19,17 +19,23 @@ import { CourseSourceManager } from '../../../../core/CourseSourceManager.js';
 import { appUrl } from '../../../../core/basePath.js';
 import { ErrorReporter } from '../../../../core/ErrorReporter.js';
 import { QuestionRegistry } from '../../../../registry/QuestionRegistry.js';
-import { hashSeed } from '../../../../core/practice/plan.js';
+import { resolveTagName } from '../../../../core/resolveTagName.js';
+import { withStake, stakeCtx } from '../../../../core/metacog/stakes.js';
+import { Calibration } from '../../../../core/metacog/calibration.js';
+import { hashSeed, isAutoPlanId } from '../../../../core/practice/plan.js';
 import { LINES, FOG_LINES, s as str, sn } from '../story.js';
 import { mountChai } from '../../../../core/chai/chai.js';
 import { mountJugnu } from '../../../../core/chai/jugnu.js';
 import { landscapeMarkup, lampMarkup, icon } from '../../../../core/chai/art.js';
 import { esc, $, $$, go, wait, reduced } from '../ui.js';
+import { tr } from '../../../../core/i18nProvider.js';
 import { fogMarkup } from './fogMarkup.js';
 
 export default function runScreen(root, params) { return walk(root, params, 'daily'); }
 export function fogWalk(root, params) { return walk(root, params, 'weekly'); }
 export function reviewWalk(root, params) { return walk(root, params, 'review'); }
+/** C2: a surprise run (#/practice/surprise[?card=<cardId>]): only the due surprise cards, at most 5. */
+export function surpriseWalk(root, params) { return walk(root, params, 'surprise'); }
 
 /* ---- loading a question (same resolution TestEngine uses) ---- */
 const loaded = new Map();
@@ -66,7 +72,10 @@ function isEmpty(v) {
 }
 
 function walk(root, params, kind) {
-  const weekly = kind === 'weekly', plain = kind === 'review';
+  const surprise = kind === 'surprise';
+  // a surprise run takes the look's walk: the trail's (Quill, comic) or the calm review (plain)
+  const weekly = kind === 'weekly', plain = kind === 'review' || (surprise && params?.trail === false);
+  const runKind = weekly ? 'weekly' : surprise ? 'surprise' : 'daily';
   const L = weekly ? FOG_LINES : LINES;
   let alive = true;
   let teardown = [];
@@ -76,7 +85,7 @@ function walk(root, params, kind) {
 
   (async () => {
     let plan;
-    try { plan = await store.loadPlan(weekly ? 'weekly' : 'daily'); }
+    try { plan = await (surprise ? store.loadSurprisePlan(params?.card) : store.loadPlan(weekly ? 'weekly' : 'daily')); }
     catch (e) { ErrorReporter.reportError(e, { component: 'PracticeRun', op: 'loadPlan' }); plan = { empty: true }; }
     if (!alive) return;
     // A walk of this plan left half way, here or on another device (Q-104
@@ -91,8 +100,8 @@ function walk(root, params, kind) {
 
   function emptyState() {
     root.innerHTML = `<div class="screen run-empty"><div class="wrap empty-in panel">
-      <h1>${esc(str(plain ? 'run.empty.review.h' : 'run.empty.trail.h'))}</h1>
-      <p>${esc(str(plain ? 'run.empty.review.p' : 'run.empty.trail.p'))}</p>
+      <h1>${esc(surprise ? tr('surprise.run.emptyH', 'No surprise cards are ready yet') : str(plain ? 'run.empty.review.h' : 'run.empty.trail.h'))}</h1>
+      <p>${esc(surprise ? tr('surprise.run.emptyP', 'A card opens 2 days after you find it. Come back then and try it again.') : str(plain ? 'run.empty.review.p' : 'run.empty.trail.p'))}</p>
       <a class="btn is-wide" href="#/">${icon('home')} ${esc(str('nav.backHome'))}</a></div></div>`;
   }
 
@@ -103,7 +112,7 @@ function walk(root, params, kind) {
     const partsN = ranges.length;
     const runId = resume ? resume.run.runId : store.newRunId();
     const startedAt = resume ? (Number(resume.run.startedAt) || Date.now()) : Date.now();
-    const title = (resume && resume.run.title) || str(weekly ? 'run.title.weekly' : 'run.title.daily', { date: plan.dateLocal });
+    const title = (resume && resume.run.title) || (surprise ? tr('surprise.run.title', 'Surprise cards {date}', { date: plan.dateLocal }) : str(weekly ? 'run.title.weekly' : 'run.title.daily', { date: plan.dateLocal }));
     let part = 0;
     const partQs = (k) => items.slice(ranges[k][0], ranges[k][1]);
     const machine = (k) => resumeRun({ runId, planId: plan.planId, questions: partQs(k), slotBase: ranges[k][0] }, answers);
@@ -114,10 +123,14 @@ function walk(root, params, kind) {
     let n = run.questions.length;
     let busy = false, plugin = null, tries = 0;
     // display only: the award itself is paid once per plan, in core
-    const wasPaid = weekly ? store.weeklyDone() : store.runDoneToday();
+    const wasPaid = weekly ? store.weeklyDone() : surprise ? store.planDone(plan.planId) : store.runDoneToday();
     const lineIdx = { right: 0, wrong: 0, nudge: 0, secondRight: 0 };
     const nextLine = (k) => { const arr = L[k]; const s = arr[lineIdx[k] % arr.length]; lineIdx[k]++; return s; };
-    const walkName = str(plain ? 'run.name.review' : weekly ? 'run.name.fog' : 'run.name.daily');
+    const walkName = surprise ? tr('surprise.run.name', 'Surprise cards') : str(plain ? 'run.name.review' : weekly ? 'run.name.fog' : 'run.name.daily');
+    // C2: cards found in this walk ('thinking:surprise-found' from a practice stake, no lessonId), for the end screen
+    const onFound = (e) => { if (e && !e.lessonId) store.noteFound(runId, e); };
+    EventBus.on('thinking:surprise-found', onFound);
+    teardown.push(() => EventBus.off('thinking:surprise-found', onFound));
     const partOf = () => (weekly ? `${str('common.partOf', { k: part + 1, n: partsN })} · ` : '');
 
     root.innerHTML = `<div class="screen run ${weekly ? 'is-fog' : ''} ${plain ? 'is-plain' : ''}">
@@ -226,7 +239,21 @@ function walk(root, params, kind) {
         host.innerHTML = '';
         // A new seed for the second chance, so a shuffled question shows a new order.
         const seed = hashSeed(`${runId}|${item.slot}|${item.tryNo}`);
-        const boundary = mountPlugin(data.type, { ...data, hideHints: true }, host, new PRNG(seed), { bundleId: q.bundleId });
+        // C2: "How sure?" on wherever the plugin's schema allows it; the stake is
+        // saved on the first try only (stakeCtx gives no logCalibration on a second chance).
+        const Plugin = customElements.get(resolveTagName(data.type));
+        const pid = store.profileId();
+        const boundary = mountPlugin(data.type, withStake(data.type, { ...data, hideHints: true }, Plugin), host, new PRNG(seed), {
+          bundleId: q.bundleId,
+          // P-050: a parameterised item (math-workspace) draws a fresh instance per profile + item + round,
+          // so a surprise re-ask (or a second chance) is never the same numbers as the first ask.
+          profileId: pid,
+          questionKey: q.questionKey,
+          round: `practice|${runId}|${item.slot}|${item.tryNo}`,
+          // P-142: mcq-single@2 probe + whatIf run in the auto daily/weekly walk (not surprise runs)
+          practice: !surprise && isAutoPlanId(plan.planId),
+          ...stakeCtx({ profileId: pid, bundleId: q.bundleId, chapterId: q.chapterId ?? data.chapterId, tryNo: item.tryNo }, (p, k, f) => Calibration.record(p, k, f)),
+        });
         await boundary.pluginReady;
         if (!alive || myTurn !== tries) return;
         plugin = boundary.firstElementChild;
@@ -279,6 +306,14 @@ function walk(root, params, kind) {
         await saveProgress();
       } catch (e) { ErrorReporter.reportError(e, { component: 'PracticeRun', op: 'recordCheck' }); }
       if (!alive) return;
+      // P-142: a probe holds the verdict (mcq-single@2 verdictPending). The first pick is
+      // already scored and saved above; the trail's feedback waits for the retry's verdict.
+      if (plugin?.verdictPending === true) {
+        qfoot.innerHTML = '';
+        requestAnimationFrame(() => qscroll.scrollTo({ top: qscroll.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }));
+        await untilVerdict(plugin);
+        if (!alive) return;
+      }
       $(root, '.qcard')?.classList.add('is-told');
 
       const local = row.slot - run.slotBase;
@@ -324,6 +359,16 @@ function walk(root, params, kind) {
       </div>`;
       $(root, '#next').focus({ preventScroll: true });
       busy = false;
+    }
+
+    /** Resolves when `p` shows its final verdict, or the walk is left. */
+    function untilVerdict(p) {
+      return new Promise((resolve) => {
+        const done = () => { EventBus.off('question:verdict-final', on); resolve(); };
+        const on = () => { if (!alive || plugin !== p || p.verdictPending !== true) done(); };
+        EventBus.on('question:verdict-final', on);
+        teardown.push(done);
+      });
     }
 
     function floatXp(slot, xp) {
@@ -372,7 +417,7 @@ function walk(root, params, kind) {
       const parts = [...done, summary(run)];
       const answered = parts.reduce((a, x) => a + x.lamp.filter((l) => l !== 'off').length, 0);
       const sum = (k) => parts.reduce((a, x) => a + x[k], 0);
-      await store.recordRunProgress({ runId, planId: plan.planId, kind: weekly ? 'weekly' : 'daily', total: items.length, answered, firstTryRight: sum('firstTryRight'), secondRight: sum('secondRight'), startedAt, title, items });
+      await store.recordRunProgress({ runId, planId: plan.planId, kind: runKind, total: items.length, answered, firstTryRight: sum('firstTryRight'), secondRight: sum('secondRight'), startedAt, title, items });
     }
 
     async function finishPart() {
@@ -382,10 +427,11 @@ function walk(root, params, kind) {
       qfoot.innerHTML = '';
       qscroll.innerHTML = `<div class="run-loading"><app-loader size="64" label="${esc(str('run.saving'))}"></app-loader></div>`;
       try {
-        await store.recordRunComplete({ runId, planId: plan.planId, kind: weekly ? 'weekly' : 'daily', ...all, startedAt, title });
+        await store.recordRunComplete({ runId, planId: plan.planId, kind: runKind, ...all, startedAt, title });
       } catch (e) { ErrorReporter.reportError(e, { component: 'PracticeRun', op: 'recordRunComplete' }); }
       if (!alive) return;
-      go(plain ? '#/practice/review-end' : weekly ? '#/practice/fogend' : '#/practice/end');
+      const after = surprise ? '?kind=surprise' : '';
+      go(plain ? `#/practice/review-end${after}` : weekly ? '#/practice/fogend' : `#/practice/end${after}`);
     }
 
     function showRest() {

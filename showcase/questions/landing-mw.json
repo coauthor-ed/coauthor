@@ -1,0 +1,129 @@
+{
+  "id": "q-l12-s8",
+  "type": "math-workspace@1",
+  "difficulty": "medium",
+  "bloomLevel": "apply",
+  "stem": {
+    "en": "12 g of carbon combines with 32 g of oxygen to form 44 g of carbon dioxide. If 6 g of carbon reacts completely with enough oxygen, how many grams of carbon dioxide form?"
+  },
+  "marks": 2,
+  "mode": "practice",
+  "confidence": true,
+  "topic": "algebra",
+  "vars": [],
+  "plan": {
+    "need": "scale",
+    "ask": {
+      "en": "Which tool fits this problem?"
+    },
+    "tools": [
+      {
+        "id": "scale",
+        "label": {
+          "en": "Scale up or down"
+        },
+        "asks": {
+          "en": "Is a different amount of the same compound being made?"
+        }
+      },
+      {
+        "id": "total",
+        "label": {
+          "en": "Add the masses"
+        },
+        "asks": {
+          "en": "Do I need to add two masses to get a total?"
+        }
+      }
+    ]
+  },
+  "parts": [
+    {
+      "id": "p1",
+      "shape": "slots",
+      "label": {
+        "en": "Fraction of 12 g of carbon that is used"
+      },
+      "slots": [
+        {
+          "id": "p1",
+          "label": "\\text{fraction}",
+          "answer": "\\frac{1}{2}",
+          "check": "equivalent"
+        }
+      ],
+      "hints": [
+        {
+          "slot": "p1",
+          "strategy": {
+            "en": "Find what fraction 6 g of carbon is of 12 g."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "shape": "slots",
+      "label": {
+        "en": "Carbon dioxide formed (g)"
+      },
+      "slots": [
+        {
+          "id": "p3",
+          "label": "\\text{CO}_2",
+          "answer": "22",
+          "check": "equivalent"
+        }
+      ],
+      "mistakes": [
+        {
+          "value": "38",
+          "slot": "p3",
+          "why": {
+            "en": "38 is 6 + 32. The 32 g of oxygen goes with 12 g of carbon, not with 6 g. Half as much carbon needs only half as much oxygen."
+          }
+        },
+        {
+          "value": "16",
+          "slot": "p3",
+          "why": {
+            "en": "16 g is the mass of oxygen that reacts with 6 g of carbon, which is half of 32 g. The question asks for the carbon dioxide, and that contains the carbon as well as the oxygen."
+          }
+        },
+        {
+          "value": "44",
+          "slot": "p3",
+          "why": {
+            "en": "44 g is the carbon dioxide formed from 12 g of carbon. Here only 6 g of carbon reacts, which is half as much, so less carbon dioxide forms."
+          }
+        }
+      ],
+      "hints": [
+        {
+          "slot": "p3",
+          "strategy": {
+            "en": "Because the ratio is fixed, the carbon dioxide is the same fraction of 44 g."
+          }
+        },
+        {
+          "slot": "p3",
+          "strategy": {
+            "en": "Multiply 44 g by that fraction."
+          }
+        }
+      ]
+    }
+  ],
+  "explanation": {
+    "en": "Carbon dioxide has a fixed ratio, so 12 g of carbon that forms carbon dioxide always gives 44 g of it. 6 g is half of 12 g, so it gives half of 44 g, which is 22 g."
+  },
+  "tags": [
+    "constant-proportions",
+    "calculation"
+  ],
+  "authoring": {
+    "status": "ai-draft",
+    "flags": [],
+    "reviewedAt": "2026-10-30"
+  }
+}

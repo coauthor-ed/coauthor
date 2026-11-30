@@ -101,11 +101,11 @@ export class ChainCtl {
     return this.lines.filter((l) => l.latex.trim() && l.status !== 'draft');
   }
 
-  /** Index of the next fork (k = number of lines written so far). */
+  /** Lines written so far: the index for reason chips and the idle timer.
+   *  Choices and hints follow the matched step instead (lib/forkStep.js). */
   forkIndex() {
-    // Forks and hints key off the last VALID line: a broken line does not
-    // move the student on to the next step.
-    // Worked (given) lines count: moves[k] and hint steps count from START.
+    // Only VALID lines count: a broken line does not move the student on.
+    // Worked (given) lines count: reason steps count from START.
     return this.given.length + this.validCount();
   }
 
@@ -120,14 +120,17 @@ export class ChainCtl {
     return this.lines.every((l) => !l.latex.trim() || l.status === 'draft' || l.status === 'ok' || l.status === 'warn' || l.status === 'neutral');
   }
 
-  validCount() {
-    let n = 0;
+  /** The student's lines up to the first one that does not hold. */
+  validLines() {
+    const out = [];
     for (const l of this.lines) {
       if (!l.latex.trim()) continue;
-      if (l.status === 'ok' || l.status === 'warn') n++; else break;
+      if (l.status === 'ok' || l.status === 'warn') out.push(l.latex); else break;
     }
-    return n;
+    return out;
   }
+
+  validCount() { return this.validLines().length; }
 
   ensureDraft() {
     if (this.done) return null;
@@ -154,6 +157,9 @@ export class ChainCtl {
     }
     this.lines.forEach((_l, i) => this._check(i, { silent: true }));
     this.lines.forEach((l) => { l.xp = l.status === 'ok' || l.status === 'warn'; });
+    // Assess stays sober on a restore too: a resumed line shows no verdict
+    // until the answer is checked (the shape locks on reveal).
+    if (this.shape.assess && !this.shape.locked) this.lines.forEach((l) => { if (l.latex.trim()) l.status = 'neutral'; });
     this.ensureDraft();
   }
 
@@ -207,6 +213,17 @@ export class ChainCtl {
     const wasLast = i === this.lines.length - 1 || this.lines.slice(i + 1).every((l) => !l.latex.trim());
     const key = `${this.prevLatex(i)}|${line.latex}`;
     if (line.checkedKey !== key || !line.res) {
+      // Math core still downloading: "Checking..." now, then this same commit (check AND
+      // advance to the next line) runs by itself when it lands, unless the line changed.
+      const text = line.latex;
+      if (this.shape.waitMath?.(() => { if (this.lines.includes(line) && line.latex === text) this.commit(line, text, how); }, () => {
+        line.status = 'unread';
+        line.checkedKey = null;
+        line.explain = { text: this.shape.waitNote || 'Checking...', point: null, quiet: true };
+      }, `chain:${this.side}:commit:${i}`)) {
+        this.shape.onChainChanged?.(this, line, how);
+        return;
+      }
       this._check(i, { how });
       if (this.lines[i + 1] && this.lines[i + 1].latex.trim()) this._check(i + 1, { quiet: true });
     }
@@ -244,8 +261,13 @@ export class ChainCtl {
   _check(i, { silent = false, quiet = false, how = 'enter' } = {}) {
     const line = this.lines[i];
     if (!line || !line.latex.trim()) return;
+    if (this.shape.waitMath?.(() => this._check(i, { silent, quiet, how }), silent ? null : () => {
+      line.status = 'unread';
+      line.checkedKey = null;
+      line.explain = { text: this.shape.waitNote || 'Checking...', point: null, quiet: true };
+    }, `chain:${this.side}:check:${i}`)) return;
     const prev = this.prevLatex(i);
-    const res = checkStep(prev, line.latex, this.item, this.start);
+    const res = checkStep(prev, line.latex, this.item, this.start, this.side === 'main' ? this.shape.part?.dp : undefined);
     const was = line.status;
     if (res.kind === 'unparsable' && how === 'blur' && !silent) {
       // Half-typed line left on blur: a quiet note, no verdict, no event.
@@ -298,6 +320,7 @@ export class ChainCtl {
         index: i,
         side: this.side === 'main' ? undefined : this.side,
         mistake: mk.index,
+        ...(mk.mistakeId ? { mistakeId: mk.mistakeId } : {}),
         why: loc(mk.mistake.why),
         rect: this.shape.rectOf(this.shape.shadowRoot?.querySelector(`[data-line="${line.id}"] .line`)),
       });
@@ -494,7 +517,7 @@ export class ChainCtl {
     if (ex.quiet) return html`<div class="bubble quiet" role="status">${ex.text}</div>`;
     const cls = ex.good ? 'ok' : ex.oneWay ? 'warn' : 'bad';
     const prev = this.prevLatex(i);
-    const text = ex.mistake !== undefined ? rich(ex.text, `mk${line.id}-${ex.mistake}`) : ex.text;
+    const text = ex.mistake !== undefined ? rich(ex.text, `mk${line.id}-${ex.mistake}`, this) : ex.text;
     return html`
       <div class="bubble ${cls} ${ex.mistake !== undefined ? 'mistake' : ''}" role="status">
         ${text}

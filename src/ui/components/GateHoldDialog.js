@@ -29,7 +29,12 @@ export function showParentalGateHold(message = 'A parent needs to approve adding
       gate.setAttribute('plain', ''); // the dialog is already the card
       dialog.querySelector('#gate-hold-mount').appendChild(gate);
 
+      let closed = false;
       const close = (result) => {
+        if (closed) return;
+        closed = true;
+        window.removeEventListener('hashchange', onRoute);
+        window.removeEventListener('popstate', onRoute);
         dialog.close();
         dialog.remove();
         resolve(result);
@@ -40,6 +45,12 @@ export function showParentalGateHold(message = 'A parent needs to approve adding
       gate.addEventListener('parental-gate-unlocked', () => setTimeout(() => close(true), 400));
       dialog.querySelector('#gate-hold-cancel').addEventListener('click', () => close(false));
       dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(false); });
+
+      // The dialog lives on document.body, outside any view: leaving the
+      // page by hash change or browser Back must not leave it over the next view.
+      const onRoute = () => close(false);
+      window.addEventListener('hashchange', onRoute);
+      window.addEventListener('popstate', onRoute);
 
       document.body.appendChild(dialog);
       dialog.showModal();

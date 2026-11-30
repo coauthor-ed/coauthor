@@ -2,10 +2,13 @@ import { LitElement, html, css } from 'lit';
 import {
   classify, scoreFullAnswer, detectAnswerMode, normalizeLatexSubscripts,
   extractMathSpans, computeChainConsistency,
+  acceptedList,
 } from 'core/evaluators/semanticSimilarityEvaluator.js';
+import { rubricList, level3List } from './dataGuards.js';
 import { sdTokens, sdButtons, sdKeyframes } from './styles.js';
 import '../../../../ui/components/GuideHelp.js';
-import { loadEmbedder } from './modelLoader.js';
+import { scoreFullAnswerNoEcho } from './echoGuard.js';
+import { loadEmbedder, onEmbedderStatus, startEmbedder, DOWNLOAD_MB } from './modelLoader.js';
 import { makeStepConsistencyChecker } from './mathConsistency.js';
 import { EventBus } from 'core/EventBus.js';
 import { ErrorReporter } from 'core/ErrorReporter.js';
@@ -21,7 +24,7 @@ import '../../../../ui/components/SafeMathText.js';
 import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 import { brandIcon } from '../../../../ui/components/LookSlots.js';
-import { blockImageLayoutStyles, blockLayoutClass } from 'core/components/blockImageLayout.js';
+import { blockImageLayoutStyles, companionStackStyles, blockLayoutClass } from 'core/components/blockImageLayout.js';
 import { mountQuestionDiagram, renderDiagramCard } from 'core/components/diagramHost.js';
 
 const DEFAULT_THRESHOLDS = { high: 0.60, low: 0.40, blank: 0.78 };
@@ -125,6 +128,8 @@ export class SemanticDescriptive extends LitElement {
     _modelState: { state: true },
     _modelProgress: { state: true },
     _modelError: { state: true },
+    _ms: { state: true },
+    _gradeQueued: { state: true },
     _fullAnswer: { state: true },
     _evaluated: { state: true },
     _grading: { state: true },
@@ -183,6 +188,10 @@ export class SemanticDescriptive extends LitElement {
       .sd-model-status.ready { background: var(--sd-emerald-soft); color: var(--sd-emerald); border-color: var(--success-text); }
       .sd-model-status.error { background: var(--sd-red-soft); color: var(--sd-red-dark); border-color: var(--error-text); }
       .sd-status-icon.pulse { animation: sd-pulse 1s ease-in-out infinite; }
+      .sd-model-status.loading { flex-wrap: wrap; }
+      .sd-model-bar { flex: 1 1 100%; width: 100%; height: 8px; accent-color: var(--sd-indigo); }
+      .sd-model-retry { min-height: 44px; padding: 0 16px; border-radius: var(--radius-pill, 999px); border: 2px solid currentColor; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+      .sd-btn-wait { opacity: 0.6; cursor: progress; }
       .sd-prompt { font-size: 20px; font-weight: var(--fw-black); margin: 0 0 16px; line-height: 1.35; }
       textarea.sd-answer-box {
         width: 100%; min-height: 130px; border: 3px solid var(--sd-border); border-radius: var(--radius-lg); padding: 14px 16px;
@@ -191,17 +200,18 @@ export class SemanticDescriptive extends LitElement {
       }
       textarea.sd-answer-box:focus { outline: none; border-color: var(--sd-indigo); }
       .sd-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
-      .sd-results { margin-top: 22px; }
+      .sd-results { margin-top: 22px; scroll-margin-top: 88px; }
       .sd-coach-missing {
         margin-top: 16px; padding: 14px 18px; border-radius: var(--radius-md); font-weight: var(--fw-strong); font-size: 13.5px;
         background: var(--sd-red-soft); color: var(--sd-red-dark); border: 2px solid var(--sd-border);
       }
       .sd-math-tools-row { margin-bottom: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
       .sd-math-toggle {
-        font-family: var(--sd-font); font-weight: var(--fw-heavy); font-size: 12px; padding: 5px 12px;
+        font-family: var(--sd-font); font-weight: var(--fw-heavy); font-size: 13px; padding: 5px 12px;
         border: 2px solid var(--sd-border); border-radius: var(--radius-sm); background: var(--sd-card); color: var(--sd-ink-soft);
-        cursor: pointer;
+        cursor: pointer; position: relative;
       }
+      .sd-math-toggle::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
       .sd-math-toggle[aria-pressed="true"] { background: var(--sd-indigo-soft); color: var(--sd-indigo-dark); border-color: var(--sd-indigo); }
       /* Mobile-portrait default: stacked, textarea above a capped-height
          preview. The min-width breakpoint below (700px — between the design
@@ -240,7 +250,7 @@ export class SemanticDescriptive extends LitElement {
          invisibly to a plain node --check. */
       .sd-answer-layout { display: flex; flex-direction: column; gap: 10px; }
       @media (min-width: 700px) {
-        .sd-answer-layout { flex-direction: row; align-items: stretch; height: min(60vh, 520px); }
+        .sd-answer-layout { flex-direction: row; align-items: stretch; height: clamp(160px, 34vh, 320px); }
         .sd-answer-layout textarea.sd-answer-box { flex: 1 1 50%; min-width: 0; min-height: 0; resize: none; }
         .sd-answer-layout .sd-answer-preview { flex: 1 1 50%; min-width: 0; min-height: 0; margin-top: 0; max-height: none; }
       }
@@ -249,7 +259,7 @@ export class SemanticDescriptive extends LitElement {
         background: var(--sd-card); display: flex; flex-direction: column; max-height: 260px;
       }
       .sd-answer-preview-label {
-        margin: 0 0 6px; font-size: 10.5px; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em;
+        margin: 0 0 6px; font-size: 13px; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em;
         color: var(--sd-ink-faint); flex-shrink: 0;
       }
       /* Scrolls in lockstep with the textarea (see _onAnswerScroll) — kept
@@ -262,6 +272,7 @@ export class SemanticDescriptive extends LitElement {
       }
       .sd-chain-warning code { font-weight: var(--fw-medium); }
     `,
+    companionStackStyles,
   ];
 
   constructor() {
@@ -270,6 +281,8 @@ export class SemanticDescriptive extends LitElement {
     this._modelState = 'idle';
     this._modelProgress = 0;
     this._modelError = null;
+    this._ms = null;
+    this._gradeQueued = false;
     this._fullAnswer = '';
     this._evaluated = false;
     this._grading = false;
@@ -315,14 +328,15 @@ export class SemanticDescriptive extends LitElement {
     this._ctx = isPrng ? (ctx || null) : (prng || null);
     this._data = {
       ...data,
-      rubric: (data.rubric || []).map((r) => ({
+      rubric: rubricList(data.rubric, 'semantic-descriptive@1', data.id).map((r) => ({
         ...r,
+        accepted: acceptedList(r.accepted, 'semantic-descriptive@1 init'),
         label: resolveText(r.label),
         level1: resolveText(r.level1),
         clue: resolveText(r.clue),
         level2Template: resolveText(r.level2Template),
       })),
-      level3: (data.level3 || []).map((s) => ({ ...s, eyebrow: resolveText(s.eyebrow), text: resolveText(s.text) })),
+      level3: level3List(data.level3, 'semantic-descriptive@1', data.id).map((s) => ({ ...s, eyebrow: resolveText(s.eyebrow), text: resolveText(s.text) })),
       thresholds: { ...DEFAULT_THRESHOLDS, ...(data.thresholds || {}) },
       mode: data.mode === 'coach' ? 'coach' : 'full-answer',
     };
@@ -348,24 +362,36 @@ export class SemanticDescriptive extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._offModel?.();
+    this._offModel = null;
     this._diagramCleanup?.();
     this._diagramCleanup = null;
   }
 
   async _loadModel() {
     this._modelState = 'loading';
+    // One shared status (combined percent over every file, waiting/getting ready states).
+    this._offModel?.();
+    this._offModel = onEmbedderStatus((st) => { this._ms = st; this._modelProgress = st.pct; });
     try {
-      this._embed = await loadEmbedder((pct) => { this._modelProgress = pct; });
+      this._embed = await loadEmbedder();
       this._modelState = 'ready';
+      if (this._gradeQueued) {
+        // Grade was tapped while the checker downloaded: grade now, the answer is still here.
+        this._gradeQueued = false;
+        this._gradeAnswer().then(() => this.dispatchEvent(new CustomEvent('question-graded', { bubbles: true, composed: true })));
+      }
     } catch (err) {
       this._modelState = 'error';
       this._modelError = err.message;
+      this._gradeQueued = false;
       // ErrorReporter already invoked inside loadEmbedder; nothing further to report here.
     }
   }
 
   _onAnswerInput(e) {
     this._fullAnswer = e.target.value;
+    startEmbedder(); // a held download (first screen) starts once the learner writes
     EventBus.emit('interaction:question', { questionId: this._data?.id, state: this.getState() });
   }
 
@@ -479,7 +505,7 @@ export class SemanticDescriptive extends LitElement {
       && text.includes('$')
       && this._data.rubric.some((r) => r.expectedMath);
     const mathCheckers = needsMathCheck ? await this._loadMathCheckers() : undefined;
-    const results = await scoreFullAnswer(this._embed, text, this._data.rubric, {
+    const results = await scoreFullAnswerNoEcho(this._embed, text, this._data.rubric, resolveText(this._data.prompt), {
       checkMathEquivalence: mathCheckers?.checkMathEquivalence,
       checkStepConsistency: mathCheckers?.checkStepConsistency,
       classifySpan: mathCheckers?.classifySpan,
@@ -565,7 +591,12 @@ export class SemanticDescriptive extends LitElement {
    *  under `hideHints`). Just adds the button's own "Grading…" busy state
    *  around the shared _runGrading(). */
   async _gradeAnswer() {
-    if (!this._fullAnswer.trim() || this._modelState !== 'ready') return;
+    if (!this._fullAnswer.trim()) return;
+    if (this._modelState !== 'ready') {
+      // Tapped early: it grades by itself when the checker is ready.
+      if (this._modelState === 'loading') { this._gradeQueued = true; startEmbedder(); }
+      return;
+    }
     this._grading = true;
     try {
       await this._runGrading();
@@ -574,6 +605,43 @@ export class SemanticDescriptive extends LitElement {
     } finally {
       this._grading = false;
     }
+    this._showResults();
+  }
+
+  /** After a tap on Grade: bring the verdict into view. On a short wide
+   *  screen it renders below the answer box, out of sight, and the learner
+   *  sees no change but the button label. Our own shadow root only. */
+  async _showResults() {
+    if (!this._evaluated) return;
+    await this.updateComplete;
+    const el = this.shadowRoot?.querySelector('.sd-results');
+    if (!el?.isConnected) return;
+    const r = el.getBoundingClientRect();
+    const vh = window.innerHeight || 0;
+    if (vh && r.top >= 0 && r.top < vh * 0.7) return;
+    let reduce = false;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* no matchMedia */ }
+    try { el.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' }); } catch { /* old browser */ }
+  }
+
+  /** Plain status copy for the shared checker download (a later look pass styles it). */
+  _modelLine() {
+    const st = this._ms;
+    if (st?.state === 'downloading') return `Downloading the answer checker (runs on your phone, ${DOWNLOAD_MB} MB): ${st.pct}%`;
+    if (st?.state === 'preparing') return 'Getting the answer checker ready…';
+    return `The answer checker (runs on your phone, ${DOWNLOAD_MB} MB) will download in a moment. You can start writing.`;
+  }
+
+  _waitLabel() {
+    const eta = this._ms?.etaSec;
+    // Seconds below 2 min (whole minutes there were off by up to 40%), whole minutes above.
+    const when = eta ? (eta < 120 ? `in about ${Math.max(5, Math.round(eta / (eta < 60 ? 5 : 10)) * (eta < 60 ? 5 : 10))} s` : `in about ${Math.round(eta / 60)} min`) : 'soon';
+    return this._gradeQueued ? `Grades by itself when ready (${when})` : `Grade My Answer (ready ${when})`;
+  }
+
+  _retryModel() {
+    this._modelError = null;
+    this._modelReadyPromise = this._loadModel();
   }
 
   _touchRubricAnalytics(rubricId) {
@@ -713,7 +781,8 @@ export class SemanticDescriptive extends LitElement {
    * `undefined` means never reached, also not addressed).
    */
   static score(itemData, response) {
-    const rubric = itemData.rubric || [];
+    // P-019: raw item data can reach here (not only init()'s normalised copy).
+    const rubric = rubricList(itemData?.rubric, 'semantic-descriptive@1', itemData?.id);
     const mode = itemData.mode === 'coach' ? 'coach' : 'full-answer';
     let addressed;
     if (mode === 'coach') {
@@ -726,7 +795,8 @@ export class SemanticDescriptive extends LitElement {
     }
     const score = rubric.length > 0 ? addressed / rubric.length : 0;
     return {
-      isCorrect: addressed === rubric.length,
+      // P-019: no usable rubric (bad data, all ignored) is not a correct answer.
+      isCorrect: rubric.length > 0 && addressed === rubric.length,
       score,
       feedback: `${addressed} / ${rubric.length} rubric points addressed.`,
     };
@@ -799,10 +869,13 @@ export class SemanticDescriptive extends LitElement {
           ${this._modelState === 'ready' ? '✅' : this._modelState === 'error' ? '⚠️' : '⏳'}
         </span>
         <span>
-          ${this._modelState === 'ready' ? (this._data.mode === 'coach' ? 'AI tutor ready — let\'s build the answer together!' : 'AI tutor ready — go ahead and answer!')
-            : this._modelState === 'error' ? `Model failed to load: ${this._modelError}`
-            : `Waking up the AI tutor… ${this._modelProgress}%`}
+          ${this._modelState === 'ready' ? (this._data.mode === 'coach' ? 'Answer checker ready. Let\'s build the answer together!' : 'Answer checker ready. Go ahead and answer!')
+            : this._modelState === 'error' ? `The answer checker did not download. Your answer is kept.`
+            : this._modelLine()}
         </span>
+        ${this._modelState === 'loading' && this._ms?.state === 'downloading'
+          ? html`<progress class="sd-model-bar" max="100" .value=${this._ms.pct} aria-label="Answer checker download"></progress>` : ''}
+        ${this._modelState === 'error' ? html`<button class="sd-model-retry" @click=${this._retryModel}>Try again</button>` : ''}
       </div>
 
       <p class="sd-prompt"><markdown-renderer .content=${resolveText(this._data.prompt)}></markdown-renderer></p>
@@ -814,7 +887,7 @@ export class SemanticDescriptive extends LitElement {
     // file needs its own copy rather than inheriting it).
     if (this._data.diagram) {
       return html`
-        <div class="${blockLayoutClass(null, this._data.diagram)}">
+        <div class="${blockLayoutClass(null, this._data.diagram)} q-companion">
           <div class="cb-text">${promptSection}</div>
           ${renderDiagramCard({ hostId: 'q-diagram-host' })}
         </div>
@@ -919,10 +992,11 @@ export class SemanticDescriptive extends LitElement {
       ${inTest ? '' : html`
         <div class="sd-row">
           <button
-            class="sd-btn3d sd-btn-indigo sd-btn-wide"
-            ?disabled=${this._modelState !== 'ready' || this._grading || !this._fullAnswer.trim()}
+            class="sd-btn3d sd-btn-indigo sd-btn-wide ${this._modelState === 'ready' ? '' : 'sd-btn-wait'}"
+            ?disabled=${this._grading || !this._fullAnswer.trim() || this._modelState === 'error'}
+            aria-disabled=${this._modelState === 'ready' ? 'false' : 'true'}
             @click=${this._gradeAnswer}
-          >${this._grading ? 'Grading…' : this._evaluated ? `Grade Again ${brandIcon('sparkle')}` : `Grade My Answer ${brandIcon('sparkle')}`}</button>
+          >${this._grading ? 'Grading…' : this._modelState === 'loading' ? this._waitLabel() : this._evaluated ? `Grade Again ${brandIcon('sparkle')}` : `Grade My Answer ${brandIcon('sparkle')}`}</button>
         </div>
       `}
 

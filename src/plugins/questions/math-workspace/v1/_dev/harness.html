@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>math-workspace@1 harness</title>
+  <link rel="stylesheet" href="/vendor/fonts/app-fonts.css">
+  <link rel="stylesheet" href="/src/ui/theme.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "lit": "/vendor/lit.js",
+        "idb": "/vendor/idb.js",
+        "core/": "/src/core/",
+        "registry/": "/src/registry/",
+        "blocks/": "/src/plugins/blocks/",
+        "questions/": "/src/plugins/questions/",
+        "simulations/base/": "/src/simulations/base/",
+        "vendor/": "/vendor/"
+      }
+    }
+  </script>
+  <style>
+    body { margin: 0; background: var(--bg-base); color: var(--text-main); font-family: var(--font-family); }
+    .bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; background: var(--bg-surface); border-bottom: 2px solid var(--border-color); }
+    .bar button, .bar select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 2px solid var(--border-hover); background: var(--bg-surface); color: var(--text-main); }
+    main { max-width: 980px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 28px; }
+    .item { background: var(--bg-surface); border-radius: 22px; padding: 18px; border: 2px solid var(--border-color); }
+    .item h3 { margin: 0 0 8px; font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-heading); }
+    .item .act { margin-top: 10px; display: flex; gap: 8px; }
+    #log { position: fixed; right: 8px; bottom: 8px; width: 320px; max-height: 40vh; overflow: auto; font: 11px/1.4 monospace; background: var(--bg-panel); color: var(--text-soft); padding: 8px; border-radius: 10px; opacity: .92; z-index: 60; }
+    @media (max-width: 600px) { #log { display: none; } main { padding: 10px; } .item { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <button id="theme">Toggle theme</button>
+    <select id="mode"><option value="">mode: as authored</option><option>practice</option><option>coach</option><option>assess</option></select>
+    <select id="only"><option value="">all items</option></select>
+  </div>
+  <main id="main"></main>
+  <pre id="log"></pre>
+  <script type="module">
+    import { mountPlugin } from '/src/core/mountPlugin.js';
+    import { EventBus } from '/src/core/EventBus.js';
+    import { SAMPLES } from './samples.js';
+    await import('/src/plugins/questions/math-workspace/v1/index.js');
+    const params = new URLSearchParams(location.search);
+    const modeOverride = params.get('mode') || '';
+    const only = params.get('only') || '';
+    if (params.get('theme')) document.documentElement.dataset.theme = params.get('theme');
+    const main = document.getElementById('main');
+    const log = document.getElementById('log');
+    window.__mwEvents = [];
+    for (const name of ['math:step-checked', 'math:milestone', 'math:stuck', 'math:hint', 'math:goal', 'math:card-unlocked', 'math:construct-built', 'math:bug-found', 'math:reason', 'math:plan', 'math:estimate', 'math:self-check']) {
+      EventBus.on(name, (p) => { window.__mwEvents.push({ name, p }); log.textContent = `${name} ${JSON.stringify({ ...p, rect: undefined })}\n` + log.textContent; });
+    }
+    const sel = document.getElementById('only');
+    SAMPLES.forEach((s) => { const o = document.createElement('option'); o.value = s.id; o.textContent = s.id; if (s.id === only) o.selected = true; sel.appendChild(o); });
+    document.getElementById('mode').value = modeOverride;
+    window.__mw = {};
+    window.__tpl = {};
+    for (const s of SAMPLES) {
+      if (only && s.id !== only) continue;
+      const data = structuredClone(s);
+      window.__tpl[s.id] = s;
+      if (modeOverride) data.mode = modeOverride;
+      const box = document.createElement('section');
+      box.className = 'item';
+      box.innerHTML = `<h3>${s.id} - ${data.mode || 'practice'}</h3>`;
+      const host = document.createElement('div');
+      box.appendChild(host);
+      const act = document.createElement('div');
+      act.className = 'act';
+      const btn = document.createElement('button');
+      btn.textContent = 'Check (evaluate)';
+      act.appendChild(btn);
+      box.appendChild(act);
+      main.appendChild(box);
+      window.__cal = window.__cal || [];
+      const ctx = { profileId: 'dev-profile', questionKey: `dev::${s.id}`, lessonId: 'dev', logCalibration: (k, f) => { window.__cal.push({ k, f }); return Promise.resolve({ kind: k }); } };
+      const boundary = mountPlugin(data.type, data, host, ctx);
+      const el = boundary.firstElementChild;
+      window.__mw[s.id] = el;
+      btn.onclick = async () => { const r = await el.evaluate(); btn.textContent = `score ${r.score.toFixed(2)} ${r.isCorrect ? 'correct' : ''}`; };
+    }
+    document.getElementById('theme').onclick = () => {
+      const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark';
+    };
+    const reload = () => {
+      const q = new URLSearchParams();
+      if (document.getElementById('mode').value) q.set('mode', document.getElementById('mode').value);
+      if (sel.value) q.set('only', sel.value);
+      q.set('theme', document.documentElement.dataset.theme);
+      location.search = q.toString();
+    };
+    document.getElementById('mode').onchange = reload;
+    sel.onchange = reload;
+    window.__ready = true;
+  </script>
+</body>
+</html>

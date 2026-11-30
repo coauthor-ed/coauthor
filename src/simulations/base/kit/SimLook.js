@@ -107,7 +107,7 @@ export const COLOR_TOKEN_MAP = {
   raised:      ['--sim-surface-raised', '#22184a'],
   label:       ['--sim-label',          '#fdfaff'],
   labelMuted:  ['--sim-label-muted',    '#b6abd8'],
-  stroke:      ['--sim-stroke',         '#5b4f86'],
+  stroke:      ['--sim-stroke',         '#7062a3'],
   accent:      ['--sim-accent',         '#57ccff'],
   good:        ['--sim-good',           '#54e6a5'],
   bad:         ['--sim-bad',            '#ff8f7a'],

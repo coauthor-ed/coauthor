@@ -35,7 +35,7 @@ html[data-theme="dark"], :root {
   --sim-label-bg:         #1e293bcc; /* label background */
 
   /* Structure */
-  --sim-stroke:           #5b4f86;   /* generic outline/border, e.g. joints, panel edges */
+  --sim-stroke:           #7062a3;   /* generic outline/border, e.g. joints, panel edges. P-100: lifted (same hue) to 3:1 on bg-deep/surface/raised */
 
   /* State */
   --sim-accent:           #57ccff;   /* buttons, highlights */
@@ -139,7 +139,7 @@ html[data-theme="dark"], :root {
      roles, so they belong here rather than being pushed onto series-N.
      SimTheme.js's ROLE_ALIASES maps the invented names onto these, which is
      what makes ~600 existing references theme-aware with no scene edits. */
-  --sim-border:           #5b4f86;   /* outline around a filled shape */
+  --sim-border:           #7062a3;   /* outline around a filled shape. P-100: 3:1 like --sim-stroke */
   --sim-shape:            #57ccff;   /* the primary figure under discussion */
   --sim-shape-alt:        #ff5ca8;   /* a second figure compared with it */
   --sim-wedge:            #ffcf5c;   /* a part cut from / added to a shape */
@@ -219,7 +219,7 @@ html[data-theme="light"] {
   --sim-label-bg:         #e2e8f0cc;
 
   /* Structure */
-  --sim-stroke:           #94a3b8;
+  --sim-stroke:           #7a8ca7;   /* P-095: light stroke, border, series-2 darkened (same hue) to 3:1 on bg-deep/surface/raised */
 
   /* State */
   --sim-accent:           #0b6fa8;
@@ -280,7 +280,7 @@ html[data-theme="light"] {
 
   /* Categorical series */
   --sim-series-1: #0284c7;
-  --sim-series-2: #d97706;
+  --sim-series-2: #d07206;
   --sim-series-3: #059669;
   --sim-series-4: #db2777;
   --sim-series-5: #7c3aed;
@@ -305,7 +305,7 @@ html[data-theme="light"] {
   --sim-series-8-ink: #bc470a;
 
   /* Light values for the generic roles added by the sprint. */
-  --sim-border:           #9a8fc4;
+  --sim-border:           #8f82bd;
   --sim-shape:            #0b6fa8;
   --sim-shape-alt:        #c4327e;
   --sim-wedge:            #b07a00;

@@ -1,6 +1,7 @@
 import '../../ui/components/QuillLoader.js';
 import '../../ui/components/CoAuthorLogo.js';
 import '../../ui/components/QuillMascot.js';
+import { iconCompass, iconBulb } from '../../ui/icons/uiIcons.js';
 
 /**
  * The Quill look's brand module: what the neutral slots render while Quill
@@ -58,7 +59,7 @@ export const copy = {
   answerBuilt: 'Masterpiece complete!',
 };
 
-/** Marks the app places beside words, read with brandIcon(). */
+/** Marks the app places beside words, read with brandIcon(): text, or an SVG template. */
 export const icons = {
   hint: '\u{1F4A1}',
   sparkle: '\u2728',
@@ -70,7 +71,8 @@ export const icons = {
   rubricMissing: '\u274C',
   rubricNumeric: '\u{1F522}',
   scene: '\u{1F52C}',
-  setup: '\u{1F9E9}',
+  setup: iconCompass,
+  explanation: iconBulb,
   remote: '\u{1F310}',
 };
 

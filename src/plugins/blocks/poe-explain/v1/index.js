@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import '../../../../ui/components/MarkdownRenderer.js';
+import { renderChoiceText } from '../../../../core/components/choiceText.js';
 import { EventBus } from '../../../../core/EventBus.js';
 import { ProgressiveDisclosureMixin, progressiveDisclosureStyles } from '../../../../core/mixins/ProgressiveDisclosureMixin.js';
 
@@ -115,7 +116,7 @@ export class PoeExplainPlugin extends ProgressiveDisclosureMixin(LitElement) {
         <h3>Explain</h3>
         ${this._studentPrediction ? html`
           <div class="recap">
-            <strong>You predicted:</strong> ${this._studentPrediction}
+            <strong>You predicted:</strong> ${renderChoiceText(this._studentPrediction)}
             ${this._wasCorrect !== null ? html`
               <span class="verdict ${this._wasCorrect ? 'correct' : 'incorrect'}">
                 — ${this._wasCorrect ? 'correct!' : 'not quite.'}

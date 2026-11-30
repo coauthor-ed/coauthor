@@ -153,6 +153,8 @@ class GamificationServiceImpl {
   _onLessonComplete(payload) {
     const id = payload?.lessonId;
     if (!id) return;
+    // A first-screen example (showcase try lesson) is not a lesson finished.
+    if (String(id).includes('coauthor-showcase/')) return;
     return this._award(this._profile(payload), AWARD.LESSON, 'lesson',
       `lesson:${id}`, 'lesson finished');
   }
@@ -179,7 +181,8 @@ class GamificationServiceImpl {
     const points = Math.round(totalScore * AWARD.TEST_PER_CORRECT);
     if (!points) return this._advanceStreak(this._profile(payload));
     return this._award(this._profile(payload), points,
-      'test', `test:${attemptId}`, 'test submitted');
+      'test', `test:${attemptId}`,
+      payload.kind === 'check' ? 'check done' : 'test submitted');
   }
 
   _onMinigameSolved(payload) {

@@ -11,6 +11,9 @@ import { migration010 } from './010-course-notes.js';
 import { migration011 } from './011-enrollments.js';
 import { migration012 } from './012-question-attempts.js';
 import { migration013 } from './013-feedback.js';
+import { migration014 } from './014-calibration-events.js';
+import { migration015 } from './015-teacher-assignments.js';
+import { migration016 } from './016-answer-history.js';
 
 const MIGRATIONS = [
   { version: 1, run: migration001 },
@@ -26,6 +29,9 @@ const MIGRATIONS = [
   { version: 11, run: migration011 },
   { version: 12, run: migration012 },
   { version: 13, run: migration013 },
+  { version: 14, run: migration014 },
+  { version: 15, run: migration015 },
+  { version: 16, run: migration016 },
 ];
 
 /**

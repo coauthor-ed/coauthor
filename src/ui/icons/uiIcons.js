@@ -200,6 +200,9 @@ export const iconSliders = uiSvg(svg`
   <circle cx="9" cy="17" r="2.2"></circle>
 `, 18);
 
+/** Bulb: beside "Explanation" (the math workspace's hint bulb, at app size). */
+export const iconBulb = uiSvg(svg`<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"></path>`, 22);
+
 export const iconClose = uiSvg(svg`<path d="M6 6l12 12M18 6 6 18"></path>`, 18, 2.5);
 
 export const iconInfo = uiSvg(svg`<circle cx="12" cy="12" r="8.5"></circle><path d="M12 11v5.5"></path><circle cx="12" cy="7.8" r="1.1" fill="currentColor" stroke="none"></circle>`, 18);
@@ -227,6 +230,9 @@ export const iconShieldHome = uiSvg(svg`<path d="M12 2.8l7.5 3v5.6c0 4.6-3.1 8.3
 
 /** Open book with a ribbon: a guide. */
 export const iconGuide = uiSvg(svg`<path d="M12 6.5C10.2 5 7.5 4.5 3 4.8v13.4c4.5-.3 7.2.2 9 1.8"></path><path d="M12 6.5c1.8-1.5 4.5-2 9-1.7v13.4c-4.5-.3-7.2.2-9 1.8z"></path><path d="M12 6.5V20"></path><path d="M16 5v5l1.5-1.2L19 10V4.9"></path>`);
+
+/** A board on an easel with a tick: Teach (P-141). */
+export const iconTeach = uiSvg(svg`<rect x="3.5" y="4" width="17" height="11.5" rx="1.5"></rect><path d="M8 9.8l2.4 2.4L16 7"></path><path d="M9 15.5L7 20.5M15 15.5l2 5M12 15.5v3"></path>`);
 
 /** Arched door: the three doorways. */
 export const iconDoor = uiSvg(svg`<path d="M5.5 21V10a6.5 6.5 0 0 1 13 0v11"></path><path d="M3.5 21h17"></path><circle cx="15" cy="14.5" r="0.9" fill="currentColor" stroke="none"></circle>`);

@@ -1,0 +1,21 @@
+{
+  "id": "try-mw",
+  "type": "lesson",
+  "subject": "mathematics",
+  "grade": 9,
+  "title": {
+    "en": "Irrational Numbers"
+  },
+  "_comment": "Showcase mini-lesson (first screen v2, D48): opened from the poster wall, never enrolled. Slides copied from the approved source lesson; the core item is the shared showcase item.",
+  "blocks": [
+    {
+      "blockRef": "lessons/try-mw/blocks/L06/blk-l06-s01.json"
+    },
+    {
+      "blockRef": "lessons/try-mw/blocks/L06/blk-l06-s02.json"
+    },
+    {
+      "blockRef": "questions/landing-mw2.json"
+    }
+  ]
+}

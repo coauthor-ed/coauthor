@@ -1,31 +1,39 @@
+import { validateAgainstSchema } from '../../src/core/schemaCheck.js';
+
 const DIFFICULTY_LEVELS = ['easy', 'medium', 'hard', 'olympiad'];
 
 /**
- * Recursively checks `data` against a plugin's static schema, descending
- * into array-of-objects properties (e.g. match-categorize@1's
- * `chips[].correctCategoryId`, statement-judgment@1's `statements[].isTrue`)
- * instead of only the top-level `required` list. A real bank shipped 8
- * questions using the wrong nested field names (`categoryId`/`isCorrect`
- * instead of `correctCategoryId`/`isTrue`) that a top-level-only check can't
- * see, and which silently scored every attempt as 0 regardless of what the
- * student answered — this is the fix for that class of bug.
+ * Enum and array-size checks against a plugin's static schema (`enum`, `minItems`, `maxItems`),
+ * recursing like validateAgainstSchema(). Used by the decision-problem@1 branch only, so no
+ * existing plugin gains new errors.
  */
-function validateAgainstSchema(data, schema, path, errors) {
-  if (!schema || typeof schema !== 'object') return;
-  for (const req of schema.required || []) {
-    if (data == null || data[req] === undefined) {
-      errors.push(`Missing required field from schema: ${path ? `${path}.${req}` : req}`);
-    }
+function validateEnums(data, schema, path, errors) {
+  if (!schema || typeof schema !== 'object' || data === undefined) return;
+  if (Array.isArray(schema.enum) && !schema.enum.includes(data)) {
+    errors.push(`Invalid value at ${path || '(root)'}: ${JSON.stringify(data)} (must be one of ${schema.enum.join(', ')})`);
   }
-  if (schema.properties && data && typeof data === 'object') {
-    for (const [key, subSchema] of Object.entries(schema.properties)) {
-      if (data[key] !== undefined) {
-        validateAgainstSchema(data[key], subSchema, path ? `${path}.${key}` : key, errors);
-      }
-    }
+  if (schema.type === 'array' && Array.isArray(data)) {
+    if (Number.isFinite(schema.minItems) && data.length < schema.minItems) errors.push(`${path} needs at least ${schema.minItems} item(s) (has ${data.length})`);
+    if (Number.isFinite(schema.maxItems) && data.length > schema.maxItems) errors.push(`${path} allows at most ${schema.maxItems} item(s) (has ${data.length})`);
+    if (schema.items) data.forEach((item, i) => validateEnums(item, schema.items, `${path}[${i}]`, errors));
   }
-  if (schema.type === 'array' && schema.items && Array.isArray(data)) {
-    data.forEach((item, i) => validateAgainstSchema(item, schema.items, `${path}[${i}]`, errors));
+  if (schema.properties && data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [key, sub] of Object.entries(schema.properties)) validateEnums(data[key], sub, path ? `${path}.${key}` : key, errors);
+  }
+}
+
+/**
+ * decision-problem@1 (P-125): the schema's enums and counts (when the plugin loaded), then the
+ * scene-free FAIL / WARN rules of the shared lint core, decisionPath.itemProblems(item). The scene
+ * rules (dp-method, dp-outcome, dp-kind, dp-lever) need the scene class: the kit thinking-lint runs those.
+ */
+async function validateDecisionProblem(questionData, schema, errors, warnings) {
+  if (schema) validateEnums(questionData, schema, '', errors);
+  try {
+    const { itemProblems } = await import(new URL('../../src/core/metacog/decisionPath.js', import.meta.url).href);
+    for (const p of itemProblems(questionData)) (p.level === 'FAIL' ? errors : warnings).push(`${p.code}: ${p.msg}`);
+  } catch (e) {
+    warnings.push(`decision-problem@1: lint core not loaded (${e.message})`);
   }
 }
 
@@ -89,6 +97,7 @@ export async function validateQuestion(questionData, registry, curriculum = null
     return { valid: false, errors, warnings };
   }
 
+  let pluginSchema = null;
   try {
     // In browser, this would use absolute path, in node it might need file://
     // Registry entries are either a bare path string or { path, summaryKeys }.
@@ -100,15 +109,18 @@ export async function validateQuestion(questionData, registry, curriculum = null
     const ComponentClass = mod.QuestionComponent
       || Object.values(mod).find(v => typeof v === 'function' && v.schema);
     if (ComponentClass && ComponentClass.schema) {
+      pluginSchema = ComponentClass.schema;
       // Structural validation against plugin schema — recurses into
-      // array-of-objects properties too, see validateAgainstSchema() above.
-      validateAgainstSchema(questionData, ComponentClass.schema, '', errors);
+      // array-of-objects properties too, see validateAgainstSchema() in src/core/schemaCheck.js. Type, enum and size problems are warnings (live content), missing fields errors.
+      validateAgainstSchema(questionData, ComponentClass.schema, '', errors, warnings);
     } else {
       console.warn(`Plugin ${questionData.type} missing static schema`);
     }
   } catch (e) {
     errors.push(`Failed to load plugin for type ${questionData.type}: ${e.message}`);
   }
+
+  if (questionData.type === 'decision-problem@1') await validateDecisionProblem(questionData, pluginSchema, errors, warnings);
 
   return { valid: errors.length === 0, errors, warnings };
 }

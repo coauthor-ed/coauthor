@@ -11,10 +11,17 @@
 
 import { loadMathlive } from '../mathliveConfig.js';
 
-/** Sanitize raw string before handing to MathLive — strip non-LaTeX HTML. */
+/**
+ * Make raw LaTeX safe to put between the math-span tags of an HTML string.
+ * HTML-escape, never strip: stripping only removed complete tags, so an unclosed
+ * one (`<iframe srcdoc=...`) went in as a real element, after DOMPurify had run.
+ * MathLive renders from the element's textContent, which turns the entities back
+ * into the very characters the author wrote (so `a < b`, `\\lt` and `&` in an
+ * aligned environment all reach MathLive unchanged).
+ */
+const HTML_ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 function sanitizeLatex(input) {
-  // Only allow characters safe in LaTeX; strip bare HTML tags
-  return String(input).replace(/<[^>]*>/g, '');
+  return String(input).replace(/[&<>"]/g, (c) => HTML_ESC[c]);
 }
 
 // The vendored MathLive build's macro table has \ldots/\cdots/\mathellipsis

@@ -95,6 +95,7 @@ export class MwSolutionSet extends MwShapeBase {
     return { set: this._set.slice(), work, empty: this._empty || undefined, hintsUsed: this._hintsUsed };
   }
   setPartResponse(r) {
+    if (this.waitMath(() => this.setPartResponse(r), null, 'restore')) return;
     this._set = (r?.set || []).slice();
     this._work = this._set.map((_v, i) => r?.work?.[i] || null);
     this._empty = !!r?.empty;
@@ -156,6 +157,7 @@ export class MwSolutionSet extends MwShapeBase {
   _add(raw) {
     const typed = (raw ?? this.mf?.value ?? '').trim();
     if (!typed || this.locked) return;
+    if (this.waitMath(() => this._add(typed), () => { this._msg = this.waitNote; })) return;
     const got = this._read(typed);
     if (got.error) {
       this._msg = got.error;

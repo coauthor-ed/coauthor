@@ -128,6 +128,16 @@ export const plainLookStyles = css`
   :host([data-look="plain"]) .th-sep { background: var(--border-color); }
   :host([data-look="plain"]) .th.plain .th-narr { padding-right: 18px; }
 
+  /* ── The world lever's row (a phone): under the one rule, a hairline to the figure ── */
+  :host([data-look="plain"]) .cb-lever-row {
+    background: transparent;
+    border-radius: 0;
+    border-inline-color: transparent;
+    border-top-color: transparent;
+    border-bottom: 1px solid var(--border-color);
+    padding-inline: 0;
+  }
+
   /* ── Caption: "Fig. 1.4" then one sentence on what to see ── */
   :host([data-look="plain"]) .th-cap {
     margin: 0;

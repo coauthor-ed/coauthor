@@ -438,6 +438,8 @@ export const landingStyles = css`
     content: ''; position: absolute; left: 50%; bottom: -12px; width: 22px; height: 14px; margin-left: -11px;
     background: var(--landing-floe); clip-path: polygon(0 0, 100% 0, 40% 100%);
   }
+  /* Wide screens: the tail ends just above the head, not on it. */
+  @media (min-width: 961px) { .bubble { bottom: calc(100% - var(--quill-size) * 0.04); } }
   @keyframes bubble-in { from { opacity: 0; transform: translateY(8px) scale(0.85); } to { opacity: 1; transform: none; } }
   /* A fish jumps in the channel now and then. */
   .fish { position: absolute; left: 54.5%; top: 42%; width: 34px; height: 20px; }

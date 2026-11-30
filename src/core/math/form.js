@@ -381,6 +381,7 @@ export function toLatex(n, parent = 0) {
     case 'Abs': return `\\left|${toLatex(a[0])}\\right|`;
     case 'Factorial': return `${toLatex(a[0], 5)}!`;
     case 'Binomial': return `\\binom{${toLatex(a[0])}}{${toLatex(a[1])}}`;
+    case 'Permutation': return `{}^{${toLatex(a[0])}}P_{${toLatex(a[1])}}`;
     case 'Log': return a.length > 1 ? `\\log_{${toLatex(a[1])}}\\left(${toLatex(a[0])}\\right)` : `\\log\\left(${toLatex(a[0])}\\right)`;
     case 'Degrees': return `${toLatex(a[0], 5)}^\\circ`;
     case 'PlusMinus': return a.length === 1 ? `\\pm ${toLatex(a[0], 3)}` : `${toLatex(a[0], 1)}\\pm ${toLatex(a[1], 3)}`;

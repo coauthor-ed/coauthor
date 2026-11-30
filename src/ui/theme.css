@@ -1159,7 +1159,7 @@ html[data-theme="dark"] {
    under html[data-look="comic"], so no other look reads them. Light is the
    day edition (newsprint), dark the night edition (lamplit ink on midnight).
    Bubbles stay paper-coloured at night (D46). Appended as one block; nothing
-   above it changes. Contrast: untracked/november-impl/Q-106/contrast.md. */
+   above it changes. */
 :root {
   --comic-font-display: 'Dela Gothic One', 'Fredoka', system-ui, sans-serif;
   --comic-font-letter: 'Fredoka', 'Manrope', system-ui, sans-serif;
@@ -1267,3 +1267,220 @@ html[data-theme="dark"] {
   --comic-ahead-veil: rgb(17 19 28 / 0.6);
 }
 /* ==== Q-106 COMIC STORY LOOK TOKENS: END =========================================== */
+/* ==== Q-135 THINKING LAYER TOKENS: BEGIN ===========================================
+   The stake chip's rocks (src/core/components/thinking/StakeChip.js): a warm
+   grey stone with one cushion shade, one highlight and a darker rim (Quill
+   card rule 3), and the little ground line the rock settles on. Plain draws
+   pins in --primary-color instead; comic keeps these fills under --comic-ink. */
+:root {
+  --stake-rock: #b9b1a3;
+  --stake-rock-shade: #998f80;
+  --stake-rock-hi: #ddd7cb;
+  --stake-rock-rim: #5f574c;
+  --stake-ground: #cfc8b8;
+  --stake-word-on: var(--primary-hover); /* the picked chip's word on --primary-light: >=4.5:1 */
+  /* Tool belt (ToolBelt.js): a stitched leather strap, its loops and pouch,
+     a brass buckle, ink on the leather, and the dark rim of the tool glyphs. */
+  --belt-strap: #c99d6b;
+  --belt-strap-shade: #b0845359;
+  --belt-strap-rim: #7a5532;
+  --belt-stitch: #f1dcb8;
+  --belt-loop: #b88c5a;
+  --belt-buckle: #e2b453;
+  --belt-ink: #3b2714;
+  --belt-glyph-rim: #3a3730;
+  /* Skill stamp (SkillStamp.js, Q-135c): "proved" is a green rosette seal,
+     "lucky this time" a periwinkle die with a wink. Lucky is deliberately not
+     a verdict colour (no red, no amber): it is a wink, not a fail. */
+  --stamp-proved: #3f9a63;
+  --stamp-proved-shade: #328052;
+  --stamp-proved-rim: #1f5a37;
+  --stamp-proved-hi: #93d6ab;
+  --stamp-lucky: #6a86d8;
+  --stamp-lucky-shade: #5670c2;
+  --stamp-lucky-rim: #2c3f82;
+  --stamp-lucky-hi: #b4c6f4;
+  --stamp-mark: #ffffff;
+  /* Descriptive thinking layer (descriptiveThinking.js, Q-135c S2): the
+     highlighter behind the sentence a marker matched, and its ink. */
+  --think-highlight: #ffe48f;
+  --think-highlight-ink: #2b2a26;
+  /* predict-grid@1 showdown (Q-135c S3): the gold "Called it!" ribbon, its ink and lip. */
+  --pg-ribbon: #f5c451;
+  --pg-ribbon-ink: #2b2410;
+  --pg-ribbon-rim: #b8862a;
+}
+html[data-theme="dark"] {
+  --stake-rock: #8f877a;
+  --stake-rock-shade: #6f685d;
+  --stake-rock-hi: #b4ad9f;
+  --stake-rock-rim: #2a2620;
+  --stake-ground: #4a463d;
+  --stake-word-on: var(--primary-text);
+  --belt-strap: #6f4f32;
+  --belt-strap-shade: #4a331f99;
+  --belt-strap-rim: #2c1d10;
+  --belt-stitch: #c9a77a;
+  --belt-loop: #5e422a;
+  --belt-buckle: #c9a046;
+  --belt-ink: #f4e4cb;
+  --belt-glyph-rim: #17161a;
+  --stamp-proved: #47a56c;
+  --stamp-proved-shade: #398a59;
+  --stamp-proved-rim: #10301d;
+  --stamp-proved-hi: #95dcae;
+  --stamp-lucky: #7491e2;
+  --stamp-lucky-shade: #5c78c9;
+  --stamp-lucky-rim: #151f45;
+  --stamp-lucky-hi: #bccbf5;
+  --stamp-mark: #ffffff;
+  --think-highlight: #5c4a12;
+  --think-highlight-ink: #fff3cf;
+  --pg-ribbon: #efc261;
+  --pg-ribbon-ink: #241c08;
+  --pg-ribbon-rim: #8f6618;
+}
+/* Museum of retired theories (MuseumShelf.js, Q-135c S4): a warm gallery wall
+   and floor, wooden plinths, glass vitrines, a brass plaque, the velvet drape
+   over a theory still on trial, the retired idea (a dimmed bulb) and the gold
+   RETIRED ribbon. Day = a lit gallery; dark = the same gallery after hours. */
+:root {
+  --museum-wall: #f3e6cf;
+  --museum-wall-rail: #d9c29b;
+  --museum-floor: #c79f6e;
+  --museum-plinth: #e9dcc4;
+  --museum-plinth-shade: #d3c2a3;
+  --museum-plinth-hi: #fbf4e6;
+  --museum-plinth-rim: #7b6345;
+  --museum-glass: #d8eef266;
+  --museum-glass-rim: #6d8f96;
+  --museum-glass-glint: #ffffffcc;
+  --museum-brass: #d9a944;
+  --museum-brass-rim: #8a6418;
+  --museum-cloth: #a8434f;
+  --museum-cloth-shade: #85323d;
+  --museum-cloth-rim: #561c25;
+  --museum-bulb: #fff6d8;
+  --museum-bulb-rim: #8c7a52;
+  --museum-ribbon: #f2c14e;
+  --museum-ribbon-ink: #2b2208;
+  --museum-ribbon-rim: #a87b1c;
+  --museum-light: #fffaf0e6;
+}
+html[data-theme="dark"] {
+  --museum-wall: #2c2433;
+  --museum-wall-rail: #463a4f;
+  --museum-floor: #4a3826;
+  --museum-plinth: #5a4d42;
+  --museum-plinth-shade: #483d34;
+  --museum-plinth-hi: #74675a;
+  --museum-plinth-rim: #1d1712;
+  --museum-glass: #9fd3df2e;
+  --museum-glass-rim: #8fb6be;
+  --museum-glass-glint: #ffffff8c;
+  --museum-brass: #c99a3c;
+  --museum-brass-rim: #5e430c;
+  --museum-cloth: #8e3a46;
+  --museum-cloth-shade: #6e2a35;
+  --museum-cloth-rim: #2e0e14;
+  --museum-bulb: #e9dfbf;
+  --museum-bulb-rim: #2f2a1c;
+  --museum-ribbon: #e8b94c;
+  --museum-ribbon-ink: #221a05;
+  --museum-ribbon-rim: #7c5a12;
+  --museum-light: #f5d58a2e;
+}
+/* evidence-board@1 (Q-135c S4). Case skin: a cork board in a wooden frame, ruled
+   index cards with a paper lip, a manila claim card, red push pins (fill, shade,
+   highlight, rim), the red "supports" string and the navy "against" string, the
+   masking-tape bin labels and the evidence folder. Council skin: the wooden
+   hearing table and its rim. The gold tag marks the find (a load-bearing card).
+   Day = a lit office; dark = the same board under a desk lamp. */
+:root {
+  --eb-cork: #c99b64;
+  --eb-cork-speck: #b0824d;
+  --eb-cork-frame: #8b5d33;
+  --eb-cork-frame-hi: #a97646;
+  --eb-cork-line: #f0d7ad;
+  --eb-card: #fffaf0;
+  --eb-card-ink: #2b2620;
+  --eb-card-soft: #6b5f50;
+  --eb-card-rule: #d6e1f1;
+  --eb-card-edge: #d8c9ac;
+  --eb-claim: #f7dd95;
+  --eb-claim-edge: #c9a650;
+  --eb-claim-kicker: #b3261e;
+  --eb-pin: #d9473b;
+  --eb-pin-shade: #b2342a;
+  --eb-pin-hi: #f8b0a6;
+  --eb-pin-rim: #7d1f17;
+  --eb-string: #c62f28;
+  --eb-string-against: #2f4d86;
+  --eb-string-shadow: #5a3a1c66;
+  --eb-tape: #f3eacd;
+  --eb-tape-ink: #4a3a22;
+  --eb-folder: #ead29d;
+  --eb-folder-edge: #c4a466;
+  --eb-table: #b98a59;
+  --eb-table-hi: #cc9f6d;
+  --eb-table-rim: #7a5430;
+  --eb-find: #f5c451;
+  --eb-find-ink: #2b2410;
+  --eb-find-rim: #b8862a;
+}
+html[data-theme="dark"] {
+  --eb-cork: #6d5034;
+  --eb-cork-speck: #5b422a;
+  --eb-cork-frame: #3a2716;
+  --eb-cork-frame-hi: #4e351f;
+  --eb-cork-line: #b39168;
+  --eb-card: #ebe2cd;
+  --eb-card-ink: #231e17;
+  --eb-card-soft: #594f41;
+  --eb-card-rule: #c2cad8;
+  --eb-card-edge: #a6957a;
+  --eb-claim: #dcc17b;
+  --eb-claim-edge: #9b7f3f;
+  --eb-claim-kicker: #9a2019;
+  --eb-pin: #d65145;
+  --eb-pin-shade: #a93a30;
+  --eb-pin-hi: #f3a79e;
+  --eb-pin-rim: #4f120d;
+  --eb-string: #e35d50;
+  --eb-string-against: #a3bdef;
+  --eb-string-shadow: #0000008c;
+  --eb-tape: #d9cca8;
+  --eb-tape-ink: #33281a;
+  --eb-folder: #9a8051;
+  --eb-folder-edge: #5f4b2a;
+  --eb-table: #5e4531;
+  --eb-table-hi: #6e523b;
+  --eb-table-rim: #2b1d11;
+  --eb-find: #efc261;
+  --eb-find-ink: #241c08;
+  --eb-find-rim: #8f6618;
+}
+/* ==== Q-135 THINKING LAYER TOKENS: END ============================================= */
+
+/* ==== P-141 TEACH PRINT SHEET ======================================================
+   The class results print sheet (components/teach/ClassView.js) is black on white
+   in every theme, light or dark: paper does not follow the screen theme. One block,
+   read with getComputedStyle into the print frame. */
+:root {
+  --print-ink: #000000;
+  --print-paper: #ffffff;
+  --print-rule: #555555;
+  --print-muted: #333333;
+}
+/* ==== P-141 TEACH PRINT SHEET: END ================================================= */
+/* ==== P-152 DECISION-PROBLEM CHANGED NUMBER ========================================== */
+/* A number chip whose value changed in the final world (decision-problem@1 stem and new
+   numbers). Violet, same family as before (it read --sim-series-5-ink). Contrast >= 4.5:1
+   on every card surface/panel: light 5.6-7.1 (incl. story #efe3c8, plain), dark 5.1-6.5. */
+:root {
+  --dp-changed-ink: #6d28d9;
+}
+html[data-theme="dark"] {
+  --dp-changed-ink: #a78bfa;
+}
+/* ==== P-152 DECISION-PROBLEM CHANGED NUMBER: END ===================================== */

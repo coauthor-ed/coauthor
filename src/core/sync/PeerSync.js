@@ -22,13 +22,19 @@
  * Exchange per device pair (changes only, see syncDigest.js):
  *   hello   device id, name, schema version, its children (with personIds),
  *           its course sources (D61: added here by themselves, see
- *           courseAutoAdd.js; pairing is the parent's approval)
+ *           courseAutoAdd.js; pairing is the parent's approval), and
+ *           role: 'console' on a parent's device (labels only: "(parent)";
+ *           nothing in the exchange or the merge reads it)
  *   digest  for each of THEIR children I sync with: a hash per row I hold
  *   rows    for each child they asked about: only rows they lack or hold
  *           differently. Merged by SyncFileService.apply (the step-1 merge
  *           engine), through the deferral queue: never during a lesson, a
  *           test or a practice walk (mergeQueue.js).
- *   ctl     forget-a-device rotation notices.
+ *   ctl     forget-a-device rotation notices; and the parent-area lock
+ *           (parent-device design sec 6.4, parentLock.js): lock-code /
+ *           lock-code-ok / lock-off between a child's device and a console,
+ *           open-ask / open-reply for "Allow?" on the console. An older app
+ *           ignores ctl types it does not know (pairingState.onRotateNotice).
  *
  * "Which child is which" is asked once, on whichever device answers first;
  * the answer travels in the next hello (personIds), so the other side
@@ -38,6 +44,7 @@
  */
 import { ProgressStore } from '../ProgressStore.js';
 import { DeviceIdentity } from '../DeviceIdentity.js';
+import { AuthService } from '../AuthService.js';
 import { EventBus } from '../EventBus.js';
 import { ErrorReporter } from '../ErrorReporter.js';
 import { SyncFileService } from './SyncFileService.js';
@@ -52,8 +59,10 @@ import { createTierScheduler } from './tierScheduler.js';
 import { digestOf, rowsToSend, byProfile } from './syncDigest.js';
 import { createMergeQueue } from './mergeQueue.js';
 import * as P from './pairingState.js';
+import { ParentLock, noteCode, addAsk, pruneAsks, ASK_EVENT, ANSWERED_EVENT, LINK_TTL_MS, newLinkRequest, checkReply } from '../parentLock.js';
 
 export const PROTOCOL = 1;
+const LOCK_CTL = new Set(['lock-code', 'lock-code-ok', 'lock-off', 'open-ask', 'open-reply', 'open-cancel']);
 const MAX_PROFILES = 50;
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const okStr = (v, n = 256) => typeof v === 'string' && v.length > 0 && v.length <= n;
@@ -195,9 +204,19 @@ export class PeerSync {
     this._courseTimer = null;
     this._wasBusy = false;
     this._ready = null;
+    // Setting up a new device from one already in use (Q-133, onboarding):
+    // { hostId, pending, adopted, waiter }. See joinForSetup().
+    this.setup = null;
+    this.isConsole = false;
+    // Parent-area lock (sec 6.4). Console: asks waiting for "Allow?" and the
+    // recovery codes children sent. Child: replies being waited for.
+    this.asks = [];          // [{ deviceId, name, nonce, at }]
+    this.linkAsk = null;     // the child's ask by link (parentLock.js), or null
+    this.lockCodes = {};     // deviceId -> { code, deviceName, at }
+    this._waiters = new Map(); // key -> { resolve, timer }
     this.queue = createMergeQueue({
       canApply: () => SyncFileService.canMergeNow(),
-      apply: (item) => SyncFileService.apply(item.snap, item.decisions, { via: 'peer' }),
+      apply: (item, from) => SyncFileService.apply(item.snap, item.decisions, { via: 'peer', from: this._from(from) }),
       onApplied: (res, from) => this._merged(res, from),
       onError: (e) => { this.error = `Could not merge: ${e.message}`; ErrorReporter.reportError(e, { where: 'PeerSync.merge' }); this._emit(); },
     });
@@ -211,6 +230,8 @@ export class PeerSync {
   ready() {
     return (this._ready ||= (async () => {
       this.deviceId = await DeviceIdentity.getDeviceId();
+      this.isConsole = await AuthService.isConsole().catch(() => false);
+      if (this.isConsole) this.lockCodes = await ParentLock.codes().catch(() => ({}));
       const row = await ProgressStore.get('meta', P.PAIRING_KEY).catch(() => null);
       this.pairing = row?.value && row.value.v === P.PAIRING_VERSION ? row.value : null;
       this.courses = { added: [], pending: await pendingCourses().catch(() => []) };
@@ -229,6 +250,8 @@ export class PeerSync {
     const peers = [...this.peers.entries()].map(([id, e]) => ({ deviceId: id, name: e.hello?.name || 'Device', tier: e.links[0]?.tier }));
     const members = Object.entries(this.pairing?.members || {}).map(([id, m]) => ({
       deviceId: id, name: m.name, lastSeen: m.lastSeen, self: id === this.deviceId, online: id === this.deviceId || this.peers.has(id),
+      console: id === this.deviceId ? this.isConsole : (this.peers.get(id)?.hello?.role || this.pairing?.roles?.[id]) === 'console',
+      lockCode: this.isConsole ? this.lockCodes[id]?.code || null : null,
     })).sort((a, b) => (a.self ? -1 : b.self ? 1 : (b.lastSeen || 0) - (a.lastSeen || 0)));
     const choose = [...this.peers.entries()].find(([, e]) => e.unresolved)?.[1];
     let phase = 'off';
@@ -246,6 +269,10 @@ export class PeerSync {
       paired: !!this.pairing,
       deviceId: this.deviceId,
       deviceName: this.deviceName,
+      // A parent's console (AuthService): the panel offers Follow / Not mine
+      // for unmatched children instead of "which child is which".
+      console: this.isConsole,
+      asks: this.asks.map((a) => ({ deviceId: a.deviceId, name: a.name, nonce: a.nonce, expiresAt: a.expiresAt })),
       autoStart: this.pairing ? this.pairing.autoStart !== false : false,
       code: this.pair?.role === 'show' ? formatCode(this.pair.code) : null,
       pairLink: this.pair?.role === 'show' ? this.pairLink(this.pair.code) : null,
@@ -267,6 +294,7 @@ export class PeerSync {
       notice: this.notice,
       crypto: cryptoMode,
       running: !!this.group,
+      setup: this._setupState(),
     };
   }
 
@@ -309,6 +337,7 @@ export class PeerSync {
     const g = this.group;
     this.group = null;
     this.peers.clear();
+    if (this.asks.length) this._setAsks([]);
     this.linkToDevice.clear();
     this.early.clear();
     this.connectedAt = null;
@@ -331,13 +360,19 @@ export class PeerSync {
 
   async _helloPayload() {
     const db = await ProgressStore.getDB();
-    const profiles = (await SyncFileService.profilesForSync()).slice(0, MAX_PROFILES);
-    return {
+    // A device being set up (onboarding) has no learner of its own yet, only
+    // the unnamed placeholder AuthService made: it lists no children, so the
+    // other devices never ask "which child is which" about it.
+    const profiles = this.setup && !this.setup.adopted ? [] : (await SyncFileService.profilesForSync()).slice(0, MAX_PROFILES);
+    const hello = {
       v: PROTOCOL, kind: 'group', groupId: this.pairing.groupId, epoch: this.pairing.epoch,
       deviceId: this.deviceId, name: this.deviceName, schema: db.version,
       profiles, members: this.pairing.members,
       courses: await SyncFileService.coursesForSync().catch(() => []),
     };
+    // Labels only (parent-device design sec 5 item 2): old versions ignore it.
+    if (this.isConsole) hello.role = 'console';
+    return hello;
   }
 
   async _sendHello(link) {
@@ -369,7 +404,7 @@ export class PeerSync {
     if (!okStr(h.deviceId, 128) || h.deviceId === this.deviceId) return;
     const profiles = (Array.isArray(h.profiles) ? h.profiles : []).filter((p) => isObj(p) && okStr(p.profileId, 512)).slice(0, MAX_PROFILES)
       .map((p) => ({ ...p, personIds: Array.isArray(p.personIds) ? p.personIds.filter((x) => okStr(x, 512)) : undefined }));
-    const hello = { ...h, name: String(h.name || 'Device').slice(0, 60), profiles, courses: sanitizeCourses(h.courses) };
+    const hello = { ...h, name: String(h.name || 'Device').slice(0, 60), profiles, courses: sanitizeCourses(h.courses), role: h.role === 'console' ? 'console' : 'learner' };
     let e = this.peers.get(h.deviceId);
     const isNew = !e;
     if (!e) { e = { links: [], since: Date.now() }; this.peers.set(h.deviceId, e); }
@@ -387,9 +422,17 @@ export class PeerSync {
     const tier = e.links[0].tier;
     const relay = this.group?.tiers[tier]?.relays?.[0] || null;
     this.pairing = P.touchMember({ ...this.pairing, members: P.mergeMembers(this.pairing.members, h.members), sticky: { tier, relay } }, h.deviceId, hello.name, Date.now());
+    // Which members are a parent's console, for the "(parent)" label while
+    // they are offline too. Device-local, like the rest of the pairing record.
+    const roles = { ...(this.pairing.roles || {}) };
+    if (hello.role === 'console') roles[h.deviceId] = 'console'; else delete roles[h.deviceId];
+    this.pairing = { ...this.pairing, roles };
     this._save().catch(() => {});
     if (isNew) this._sendHello(link); // answer, in case its hello reached us first
     this._emit();
+    // A link's ask stands for 10 minutes: a console that connects later (the
+    // parent tapped the link) gets it too.
+    if (isNew && hello.role === 'console') this._sendLinkAsk(h.deviceId);
 
     const early = this.early.get(linkKey(link));
     if (early) { this.early.delete(linkKey(link)); early.forEach(([a, p]) => this._groupMessage(a, p, link)); }
@@ -419,6 +462,9 @@ export class PeerSync {
    * added, this device's next hello lists it.
    */
   async _coursePass() {
+    // A device being set up takes courses only once its learner is chosen,
+    // so going back from onboarding leaves none behind.
+    if (this.setup && !this.setup.adopted) return;
     let any = false;
     for (const [id, e] of [...this.peers.entries()]) {
       if (!e.hello) continue;
@@ -447,6 +493,7 @@ export class PeerSync {
       e.links = e.links.filter((l) => linkKey(l) !== linkKey(link));
       if (!e.links.length) this.peers.delete(id);
     }
+    if (!this.peers.has(id) && this.asks.some((x) => x.deviceId === id)) this._setAsks(this.asks.filter((x) => x.deviceId !== id));
     if (!this.peers.size) { this.connectedAt = null; this.group?.allLeft(); }
     this._emit();
   }
@@ -523,15 +570,27 @@ export class PeerSync {
     const db = await ProgressStore.getDB();
     if (Number(msg.schema) > db.version) return; // error already shown at hello
     const { snap } = sanitizeSnapshot(msg);
+    if (this.setup?.pending && !this.setup.adopted && deviceId === this.setup.hostId) {
+      const want = Object.keys(this.setup.pending.decisions);
+      if (want.every((id) => snap.profiles.some((p) => p.profileId === id))) { await this._adopt(snap, deviceId); return; }
+    }
     const decisions = {};
     for (const p of snap.profiles) if (e.decisions?.[p.profileId]) decisions[p.profileId] = e.decisions[p.profileId];
     const rows = SYNC_STORES.reduce((n, s) => n + snap[s].length, 0);
     if (!rows || !Object.keys(decisions).length) {
+      // Nothing new, but these children are up to date with that device now.
+      if (Object.keys(decisions).length) await SyncFileService.noteSeen(Object.values(decisions), this._from(deviceId)).catch(() => {});
       this._merged({ total: 0, counts: {} }, deviceId);
       return;
     }
     await this.queue.push(deviceId, snap, decisions);
     this._emit();
+  }
+
+  /** { deviceId, deviceName } of a connected (or known) device, for the freshness marks. */
+  _from(deviceId) {
+    if (!deviceId) return null;
+    return { deviceId, deviceName: this.peers.get(deviceId)?.hello?.name || this.pairing?.members?.[deviceId]?.name || null };
   }
 
   _merged(res, deviceId) {
@@ -655,7 +714,9 @@ export class PeerSync {
     } else if (pair.role === 'join' && action === 'welcome') {
       const fresh = P.pairingFromWelcome(msg, { deviceId: this.deviceId, deviceName: this.deviceName, now: Date.now() });
       if (!fresh) return;
-      const hostName = Object.entries(fresh.members).find(([id]) => id !== this.deviceId)?.[1]?.name || 'the other device';
+      const host = Object.entries(fresh.members).find(([id]) => id !== this.deviceId);
+      const hostName = host?.[1]?.name || 'the other device';
+      if (this.setup) { this.setup.hostId = host?.[0] || null; this.setup.hostName = hostName; this.setup.paired = true; }
       await this.stopGroup();
       this.pairing = fresh;
       await this._save();
@@ -673,6 +734,179 @@ export class PeerSync {
       await p.room.leave();
       if (p.role === 'join') this.failed = false;
     }
+    this._emit();
+  }
+
+  /* ------------------------------- a new device, set up from an old one */
+
+  /**
+   * Onboarding's "I already use CoAuthor on another device" (Q-133, D68).
+   * Joins the household of the device showing `input`, like joinWithCode,
+   * but this device takes its learner from that device instead of being
+   * asked "which child is which": the learner picks a name from
+   * state.setup.profiles, then adoptForSetup() brings that profile over
+   * whole (same personId, name, class, look, learner type, course choices)
+   * with its progress. Nothing is written to the profiles or progress here
+   * until the other device's rows have arrived; cancelSetup() then leaves no
+   * trace but the pairing it undoes.
+   * console (parent-device design sec 6.2, onboarding's "I'm a parent"):
+   * this device becomes a parent's console instead; adoptForSetup then adds
+   * every pick as itself and owns no learner.
+   */
+  async joinForSetup(input, { console: asConsole = false } = {}) {
+    await this.ready();
+    this.setup = { hostId: null, hostName: null, paired: false, pending: null, adopted: null, waiter: null, console: !!asConsole };
+    try {
+      await this.joinWithCode(input);
+    } catch (e) {
+      this.setup = null;
+      throw e;
+    }
+  }
+
+  _setupState() {
+    const s = this.setup;
+    if (!s) return null;
+    const hello = s.hostId ? this.peers.get(s.hostId)?.hello : null;
+    return {
+      paired: s.paired,
+      hostName: hello?.name || s.hostName || null,
+      // null until the other device's hello arrives (the list may be empty).
+      profiles: hello ? hello.profiles.map((p) => ({
+        profileId: p.profileId, name: typeof p.name === 'string' ? p.name.slice(0, 60) : '', avatar: typeof p.avatar === 'string' ? p.avatar.slice(0, 8) : '',
+        grade: p.grade ?? null, learner: p.learner || null, look: typeof p.look === 'string' ? p.look.slice(0, 40) : null,
+      })) : null,
+      bringing: !!s.pending && !s.adopted,
+      console: !!s.console,
+      adopted: s.adopted ? { localIds: s.adopted.localIds } : null,
+    };
+  }
+
+  /**
+   * Bring the chosen children of the other device here (remote profileIds
+   * from state.setup.profiles). Resolves with their local profileIds once
+   * the profiles and every row are merged and their courses added, or
+   * rejects (nothing written) when the other device does not answer within
+   * `timeoutMs`; calling it again asks again.
+   */
+  async adoptForSetup(remoteIds, { timeoutMs = 45000 } = {}) {
+    const s = this.setup;
+    if (!s) throw new Error('Not setting up this device.');
+    if (s.adopted) return s.adopted.localIds;
+    const hello = s.hostId ? this.peers.get(s.hostId)?.hello : null;
+    if (!hello) throw new Error(`${s.hostName || 'The other device'} is not connected. Keep CoAuthor open there and try again.`);
+    const remote = hello.profiles.filter((p) => remoteIds.includes(p.profileId));
+    if (!remote.length) throw new Error('Choose a name first.');
+    const local = (await ProgressStore.getAll('profiles')).filter((p) => p && p.profileId);
+    const decisions = {};
+    let placeholder = null;
+    let drop = [];
+    if (s.console) {
+      // A console owns no learner: every pick comes as itself (same
+      // profileId and personId), and the unnamed placeholder AuthService
+      // made before the role existed goes, unless something was done under it.
+      remote.forEach((r) => { decisions[r.profileId] = 'new'; });
+      drop = await this._emptyPlaceholders(local);
+    } else {
+      // The unnamed placeholder (AuthService, autoCreated) becomes the first
+      // child, as onboarding does, so anything already done under it stays.
+      placeholder = local.find((p) => p.autoCreated) || null;
+      remote.forEach((r, i) => { decisions[r.profileId] = i === 0 && placeholder ? placeholder.profileId : 'new'; });
+    }
+    s.pending = { decisions, placeholder, drop, skip: hello.profiles.filter((p) => !remoteIds.includes(p.profileId)) };
+    const done = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (s.waiter?.timer !== timer) return;
+        s.waiter = null;
+        if (!s.adopted) s.pending = null;
+        this._emit();
+        reject(new Error(`${s.hostName || 'The other device'} stopped answering. Keep CoAuthor open on both devices and try again.`));
+      }, timeoutMs);
+      s.waiter = { resolve, reject, timer };
+    });
+    this._emit();
+    // Ask for every row of these children (an empty digest: "I hold none").
+    await this._sendTo(s.hostId, 'digest', { v: PROTOCOL, want: remote.map((r) => r.profileId), have: {}, ask: false });
+    return done;
+  }
+
+  /** Placeholder profiles (autoCreated) with no progress rows at all. */
+  async _emptyPlaceholders(local) {
+    const out = [];
+    for (const p of local.filter((x) => x.autoCreated)) {
+      let rows = 0;
+      for (const st of ['lessonProgress', 'testAttempts', 'questionAttempts', 'answerSummaries', 'xpEvents']) {
+        // eslint-disable-next-line no-await-in-loop
+        rows += (await ProgressStore.getAllFromIndex(st, 'by_profile', p.profileId).catch(() => [])).length;
+      }
+      if (!rows) out.push(p.profileId);
+    }
+    return out;
+  }
+
+  /** The rows arrived: profiles and progress in one merge, then courses. */
+  async _adopt(snap, deviceId) {
+    const s = this.setup;
+    const { decisions, placeholder, skip, drop } = s.pending;
+    let res;
+    try {
+      if (placeholder) {
+        const r = snap.profiles.find((p) => decisions[p.profileId] === placeholder.profileId);
+        const take = {};
+        ['personId', 'name', 'avatar', 'grade', 'learner', 'look'].forEach((k) => { if (r[k] !== undefined) take[k] = r[k]; });
+        await ProgressStore.put('profiles', { ...placeholder, ...take, autoCreated: false });
+      }
+      try {
+        res = await SyncFileService.apply(snap, decisions, { via: 'peer', setup: true, from: this._from(deviceId), console: !!s.console, drop: drop || [] });
+      } catch (e) {
+        if (placeholder) await ProgressStore.put('profiles', placeholder).catch(() => {});
+        throw e;
+      }
+    } catch (e) {
+      s.pending = null;
+      const w = s.waiter;
+      s.waiter = null;
+      if (w) { clearTimeout(w.timer); w.reject(new Error(`Could not bring the profile here: ${e.message}`)); }
+      ErrorReporter.reportError(e, { where: 'PeerSync.adopt' });
+      this._emit();
+      return;
+    }
+    if (skip.length) {
+      const d = { ...(this.pairing?.decisions || {}) };
+      skip.forEach((r) => { d[r.personId || r.profileId] = 'skip'; });
+      this.pairing = { ...this.pairing, decisions: d };
+      await this._save().catch(() => {});
+    }
+    const localIds = Object.keys(decisions).map((id) => res.map[id]).filter(Boolean);
+    s.adopted = { localIds, at: Date.now() };
+    if (s.console) this.isConsole = true;
+    this._merged(res, deviceId);
+    // Courses: added (and the children enrolled) before the app reloads.
+    const e = this.peers.get(deviceId);
+    if (e) e.decisions = { ...(e.decisions || {}), ...res.map };
+    clearTimeout(this._courseTimer);
+    await this._coursePass().catch((err) => ErrorReporter.reportError(err, { where: 'PeerSync.setupCourses' }));
+    // From here on this device syncs as any other: its hello lists the
+    // children (same personIds), so every device matches them by itself.
+    await this._helloAll();
+    for (const id of this.peers.keys()) this._sendDigest(id);
+    const w = s.waiter;
+    s.waiter = null;
+    if (w) { clearTimeout(w.timer); w.resolve(localIds); }
+    this._emit();
+  }
+
+  /** Leave the setup. Undoes a pairing it made; never touches profiles. */
+  async cancelSetup() {
+    const s = this.setup;
+    if (!s) return;
+    this.setup = null;
+    if (s.waiter) { clearTimeout(s.waiter.timer); s.waiter.reject(new Error('Cancelled.')); }
+    if (s.adopted) { this._emit(); return; }
+    if (s.paired) await this.unpair();
+    else await this.cancelPairing();
+    this.notice = null;
+    this.error = null;
     this._emit();
   }
 
@@ -706,8 +940,159 @@ export class PeerSync {
     return { told, mustRepair };
   }
 
+  /* ------------------------------- parent-area lock (sec 6.4) */
+
+  /** Consoles connected right now: [{ deviceId, name }]. */
+  consolesOnline() {
+    return [...this.peers.entries()].filter(([, e]) => e.hello?.role === 'console').map(([deviceId, e]) => ({ deviceId, name: e.hello.name }));
+  }
+
+  _wait(key, ms) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this._waiters.delete(key); resolve(null); }, ms);
+      this._waiters.set(key, { resolve: (v) => { clearTimeout(timer); this._waiters.delete(key); resolve(v); }, timer });
+    });
+  }
+
+  _settle(key, value) { this._waiters.get(key)?.resolve(value); }
+
+  /** Child: hand the recovery code to a connected console. True once it confirmed. */
+  async sendLockCode(consoleId, code, { timeoutMs = 8000 } = {}) {
+    await this.ready();
+    if (!this.peers.has(consoleId)) return false;
+    const nonce = newId('k');
+    const wait = this._wait(`lock:${nonce}`, timeoutMs);
+    await this._sendTo(consoleId, 'ctl', { v: PROTOCOL, type: 'lock-code', nonce, code });
+    return !!(await wait);
+  }
+
+  /** Child: the lock is off; the console may forget the code (best effort). */
+  async sendLockOff() {
+    await this.ready();
+    await Promise.all(this.consolesOnline().map((c) => this._sendTo(c.deviceId, 'ctl', { v: PROTOCOL, type: 'lock-off' })));
+  }
+
+  /** Child: ask every connected console "Allow?". Resolves 'allow' | 'deny' | 'none' (no console) | 'timeout'. */
+  async askOpen({ timeoutMs = 90000 } = {}) {
+    await this.ready();
+    const consoles = this.consolesOnline();
+    if (!consoles.length) return 'none';
+    const nonce = newId('a');
+    const wait = this._wait(`ask:${nonce}`, timeoutMs);
+    this._askNonce = nonce;
+    await Promise.all(consoles.map((c) => this._sendTo(c.deviceId, 'ctl', { v: PROTOCOL, type: 'open-ask', nonce })));
+    const r = await wait;
+    if (this._askNonce === nonce) this._askNonce = null;
+    if (r == null) {
+      // Withdrawn on the consoles too.
+      consoles.forEach((c) => this._sendTo(c.deviceId, 'ctl', { v: PROTOCOL, type: 'open-cancel', nonce }));
+      return 'timeout';
+    }
+    return r ? 'allow' : 'deny';
+  }
+
+  /** Child: stop waiting (the person left the screen). */
+  cancelAsk() {
+    if (this._askNonce) this._settle(`ask:${this._askNonce}`, null);
+    if (this.linkAsk) this._settle(`ask:${this.linkAsk.nonce}`, 'cancel');
+  }
+
+  /**
+   * Child: an ask that waits for 10 minutes, for a link sent to the parent
+   * (parentLock.js, "approval by link"). Goes to every console connected now
+   * and to each one that connects later. Returns { request, result }; result
+   * resolves 'allow' | 'deny' | 'code' (a reply code was used) | 'cancel' |
+   * 'timeout'. The request (its challenge) is used up by any of these.
+   */
+  async askByLink({ timeoutMs = LINK_TTL_MS } = {}) {
+    await this.ready();
+    if (!this.pairing || !this.deviceId) throw new Error('This device does not sync with anyone yet.');
+    if (this.linkAsk) this.cancelAsk();
+    if (!this.group) await this.startGroup().catch(() => {});
+    const request = newLinkRequest(this.deviceId, Date.now());
+    request.expiresAt = request.at + timeoutMs;
+    this.linkAsk = request;
+    const wait = this._wait(`ask:${request.nonce}`, timeoutMs);
+    this.consolesOnline().forEach((c) => this._sendLinkAsk(c.deviceId));
+    const result = wait.then((v) => {
+      request.used = true;
+      if (this.linkAsk === request) this.linkAsk = null;
+      if (v !== true && v !== false) {
+        this.consolesOnline().forEach((c) => this._sendTo(c.deviceId, 'ctl', { v: PROTOCOL, type: 'open-cancel', nonce: request.nonce }).catch(() => {}));
+      }
+      return v === true ? 'allow' : v === false ? 'deny' : v === 'code' || v === 'cancel' ? v : 'timeout';
+    });
+    return { request, result };
+  }
+
+  _sendLinkAsk(consoleId) {
+    const r = this.linkAsk;
+    if (!r || r.used || !(r.expiresAt > Date.now())) return;
+    this._sendTo(consoleId, 'ctl', { v: PROTOCOL, type: 'open-ask', nonce: r.nonce, ttl: r.expiresAt - Date.now() }).catch(() => {});
+  }
+
+  /** Child: a reply code from the parent for the link's request. True once, then the request is used up. */
+  useReplyCode(input) {
+    const r = this.linkAsk;
+    if (!checkReply(input, r, this.pairing?.secret, Date.now())) return false;
+    this._settle(`ask:${r.nonce}`, 'code');
+    return true;
+  }
+
+  /**
+   * Console: the asks changed. They go out on the EventBus (ASK_EVENT) for
+   * the one shell-level prompt (ui/components/ConsoleAskPrompt.js), shown
+   * on every console route; a timer drops each one when it expires.
+   */
+  _setAsks(list) {
+    this.asks = list;
+    clearTimeout(this._askTimer);
+    if (list.length) {
+      const next = Math.min(...list.map((a) => a.expiresAt)) - Date.now();
+      this._askTimer = setTimeout(() => this._setAsks(pruneAsks(this.asks, Date.now())), Math.max(50, next + 20));
+    }
+    try { EventBus.emit(ASK_EVENT, this.asks.map((a) => ({ ...a }))); } catch (e) { console.warn('[PeerSync] asks', e); }
+    this._emit();
+  }
+
+  /** Console: answer one ask. */
+  async answerAsk(nonce, allow) {
+    const a = this.asks.find((x) => x.nonce === nonce);
+    this._setAsks(this.asks.filter((x) => x.nonce !== nonce));
+    if (a) { try { EventBus.emit(ANSWERED_EVENT, { nonce, deviceId: a.deviceId, allow: !!allow }); } catch { /* ignore */ } }
+    if (a && this.peers.has(a.deviceId)) await this._sendTo(a.deviceId, 'ctl', { v: PROTOCOL, type: 'open-reply', nonce, allow: !!allow });
+  }
+
+  async _onLockCtl(msg, fromDevice) {
+    const t = msg.type;
+    const name = this.peers.get(fromDevice)?.hello?.name || this.pairing.members[fromDevice]?.name || 'A device';
+    const nonce = okStr(msg.nonce, 64) ? msg.nonce : null;
+    if (t === 'lock-code' && this.isConsole && nonce) {
+      this.lockCodes = noteCode(this.lockCodes, fromDevice, name, msg.code, Date.now());
+      await ParentLock.putCodes(this.lockCodes).catch(() => {});
+      if (this.lockCodes[fromDevice]) await this._sendTo(fromDevice, 'ctl', { v: PROTOCOL, type: 'lock-code-ok', nonce });
+      this._emit();
+    } else if (t === 'lock-off' && this.isConsole) {
+      this.lockCodes = noteCode(this.lockCodes, fromDevice, name, null, Date.now());
+      await ParentLock.putCodes(this.lockCodes).catch(() => {});
+      this._emit();
+    } else if (t === 'open-ask' && this.isConsole && nonce) {
+      this._setAsks(addAsk(this.asks, { deviceId: fromDevice, name, nonce, ttl: msg.ttl }, Date.now()));
+    } else if (t === 'open-cancel' && nonce) {
+      this._setAsks(this.asks.filter((a) => a.nonce !== nonce));
+    } else if (t === 'lock-code-ok' && nonce) {
+      this._settle(`lock:${nonce}`, true);
+    } else if (t === 'open-reply' && nonce && this.peers.get(fromDevice)?.hello?.role === 'console') {
+      this._settle(`ask:${nonce}`, msg.allow === true);
+    }
+  }
+
   async _onCtl(msg, fromDevice) {
     if (!isObj(msg) || msg.v !== PROTOCOL || !this.pairing) return;
+    if (LOCK_CTL.has(msg.type)) {
+      if (this.pairing.members[fromDevice]) await this._onLockCtl(msg, fromDevice);
+      return;
+    }
     if (msg.type === 'forgotten' && msg.groupId === this.pairing.groupId && this.pairing.members[fromDevice]) {
       const by = this.pairing.members[fromDevice].name;
       await this.unpair();

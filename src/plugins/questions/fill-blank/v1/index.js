@@ -2,6 +2,7 @@ import { html, css } from 'lit';
 import { QuestionBase } from '../../../../core/components/QuestionBase.js';
 import { EventBus } from '../../../../core/EventBus.js';
 import { resolveTagName } from '../../../../core/resolveTagName.js';
+import { I18N } from '../../../../core/schemaParts.js';
 import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 
@@ -100,15 +101,17 @@ export class FillBlankQuestion extends QuestionBase {
     properties: {
       id: { type: "string" },
       type: { const: "fill-blank@1" },
-      template: { type: "object" }, // { en: "The capital of France is {b1}." }
+      template: I18N, // { en: "The capital of France is {b1}." }
+      explanation: I18N, // optional worked-solution prose
       blanks: {
         type: "array",
+        minItems: 1,
         items: {
           type: "object",
           required: ["id", "expected"],
           properties: {
             id: { type: "string" },
-            expected: { type: "array", items: { type: "string" } }, // accepted answers
+            expected: { type: "array", minItems: 1, items: { type: "string" } }, // accepted answers
             ignoreCase: { type: "boolean", default: true }
           }
         }

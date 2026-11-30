@@ -45,7 +45,7 @@ A few things that help:
 
 - Start every run in a **fresh session**. The kit is designed so each run starts with no memory; old conversation only costs money.
 - Let the agent run commands without asking for each one, if your agent allows it. The kit's tools are safe to run.
-- Keep web search **off** unless you need it. The kit works from your chapter, so facts come from your source, not from random websites. To allow it: `node tools/operator/web-mode.mjs on`.
+- Keep web search **off** unless you need it. The kit works from your chapter, so facts come from your source, not from random websites. To allow it: `node tools/operator/web-mode.mjs on`. The deny rules are written by `node tools/operator/harness-setup.mjs --harness <h>` (OpenCode gets both permission forms, V1 and V2).
 
 ## 4. Paste the first prompt
 

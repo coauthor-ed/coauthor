@@ -40,13 +40,14 @@ Rules:
 - It changes learner-record shapes only through numbered migrations, and only by adding to them.
 - It treats a missing `schemaVersion` as 1.
 - Optional features are switched on only by the course: narration (`narrationRef`), story cast (`cast`), practice (`chapterId` + banks). A course without the field behaves exactly as today.
+- `practice.bankFirst` (manifest.json, optional boolean, default true): daily/weekly practice uses a course's bank instead of the lesson questions of each lesson the bank covers (entry `afterLesson`, or `chapterId`). `false` keeps the lesson questions in too. A course without banks always uses its lesson questions. Never affects checks or practice tests. An object, not a `features` flag: `features` lists what a course has (catalog chips, all booleans); `practice` holds how it behaves and has room for later practice settings.
 
 ## 4. Checklist for a catalog listing
 
 `tools/validation` passes (manifest, module, lesson, bank) with no errors, plus:
 - ids are unique per bundle;
 - every `blockRef`, question ref and media path resolves;
-- any course-local renderers pass the renderer lint;
+- `renderer-lint` passes;
 - no script origins outside the course's own;
 - the course opens in the real app at phone width;
 - metadata v1 fields are filled: `audience`, `subjects`, `repository`, `license`, `version`.

@@ -13,6 +13,9 @@
  *   cover        path  16:9 image (also og:image on the landing page)
  *   sizeMB       number, download size (written by the staging tool)
  *   estHours     number (metadata v1)
+ *   taste        [blockRef] or { <module id>: [blockRef] }  the slides the
+ *                #/taste route plays (TasteService.js); bundle-relative .json refs,
+ *                at most 7. Absent: TasteService picks them itself.
  * The older `showcase` object (tagline, cover, shots/screenshots, clip) is still
  * read as a fallback.
  *
@@ -47,6 +50,25 @@ export function safeAssetPath(p, kinds) {
   return s;
 }
 
+const TASTE_MAX = 7;
+const tasteList = (v) => (Array.isArray(v) ? v : [])
+  .map((r) => safeAssetPath(typeof r === 'string' ? r : r?.blockRef, /\.json$/i))
+  .filter(Boolean)
+  .slice(0, TASTE_MAX);
+
+/** The "taste" field: a list of refs, or one list per module id. null when absent or empty. */
+export function readTaste(v) {
+  if (Array.isArray(v)) { const list = tasteList(v); return list.length ? { all: list, byModule: {} } : null; }
+  if (!v || typeof v !== 'object') return null;
+  const byModule = {};
+  for (const [id, refs] of Object.entries(v).slice(0, 200)) {
+    if (!/^[A-Za-z0-9._-]{1,120}$/.test(id)) continue;
+    const list = tasteList(refs);
+    if (list.length) byModule[id] = list;
+  }
+  return Object.keys(byModule).length ? { all: [], byModule } : null;
+}
+
 /** The store-page fields of one manifest, normalised. Paths stay bundle-relative (resolve them yourself). */
 export function readShowcase(manifest) {
   const m = manifest && typeof manifest === 'object' ? manifest : {};
@@ -71,6 +93,7 @@ export function readShowcase(manifest) {
     cover: safeAssetPath(m.cover, IMG_RX) || safeAssetPath(old.cover, IMG_RX),
     sizeMB: Number.isFinite(m.sizeMB) && m.sizeMB >= 0 ? m.sizeMB : null,
     estHours: Number.isFinite(m.estHours) && m.estHours >= 0 ? m.estHours : null,
+    taste: readTaste(m.taste !== undefined ? m.taste : old.taste),
   };
 }
 

@@ -8,11 +8,19 @@ export class BlockRegistry {
   static _registry = null;
   static _loaded = new Set();
 
-  static async init() {
-    if (BlockRegistry._registry) return;
-    const res = await fetch(appUrl('registry/blocks.json'));
-    const data = await res.json();
-    BlockRegistry._registry = data.blocks ?? {};
+  static _initP = null;
+
+  // One fetch per page: parallel callers (every first-screen card) share the
+  // same promise; a failed fetch clears it so a later call can retry.
+  static init() {
+    if (BlockRegistry._registry) return Promise.resolve();
+    if (!BlockRegistry._initP) {
+      BlockRegistry._initP = fetch(appUrl('registry/blocks.json'))
+        .then((res) => res.json())
+        .then((data) => { BlockRegistry._registry = data.blocks ?? {}; })
+        .catch((e) => { BlockRegistry._initP = null; throw e; });
+    }
+    return BlockRegistry._initP;
   }
 
   static async loadPlugin(type) {

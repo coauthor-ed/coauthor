@@ -4,7 +4,7 @@ import './FeedbackBanner.js';
 import { brandIcon } from '../../ui/components/LookSlots.js';
 import '../../ui/components/MarkdownRenderer.js';
 import './QuestionExplanation.js';
-import { blockImageLayoutStyles, renderBlockImage, blockLayoutClass, BlockImageFitController } from './blockImageLayout.js';
+import { blockImageLayoutStyles, companionStackStyles, renderBlockImage, blockLayoutClass, BlockImageFitController } from './blockImageLayout.js';
 import {
   mountQuestionSimulation, destroyQuestionSimulation, renderSimControls, renderSimCard, setupSimFitStyles, fitSetupSimAtRest,
 } from './simulationHost.js';
@@ -277,7 +277,7 @@ export class QuestionBase extends LookMixin(LitElement) {
         max-width: 100%;
       }
     }
-  `, setupSimFitStyles, plainAnswerPanelStyles];
+  `, setupSimFitStyles, plainAnswerPanelStyles, companionStackStyles];
 
   constructor() {
     super();
@@ -546,7 +546,7 @@ export class QuestionBase extends LookMixin(LitElement) {
     // and setup-sim visibility is the one with a reported bug to fix.
     if (hasSetupSim) {
       return html`
-        <div class="${blockLayoutClass(null, sim)}">
+        <div class="${blockLayoutClass(null, sim)} q-companion">
           <div class="cb-text">${content}</div>
           ${this._renderCompanionSimulation('setup')}
         </div>
@@ -558,7 +558,7 @@ export class QuestionBase extends LookMixin(LitElement) {
     // same immediate side-by-side treatment as a setup sim.
     if (graph) {
       return html`
-        <div class="${blockLayoutClass(null, graph)}">
+        <div class="${blockLayoutClass(null, graph)} q-companion">
           <div class="cb-text">${content}</div>
           ${renderGraphCard({ hostId: 'q-graph-host' })}
         </div>
@@ -570,7 +570,7 @@ export class QuestionBase extends LookMixin(LitElement) {
     // authors at most one companion visual in practice.
     if (diagram) {
       return html`
-        <div class="${blockLayoutClass(null, diagram)}">
+        <div class="${blockLayoutClass(null, diagram)} q-companion">
           <div class="cb-text">${content}</div>
           ${renderDiagramCard({ hostId: 'q-diagram-host' })}
         </div>

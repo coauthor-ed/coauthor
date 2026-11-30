@@ -8,7 +8,8 @@
  *                          find ring and twinkles, the note card and the stage fade on top)
  *   busy()                 true while something that matters is still moving (a
  *                          run, a scripted sequence, a ball easing to rest); the
- *                          loop parks SETTLE_MS after it goes false
+ *                          loop parks SETTLE_MS after it goes false; each change
+ *                          sends a 'sim-busy' DOM event (Focus autoplay waits on it)
  *   noteRows(c)            rows for the note (line by default), shown from stage NOTE_STAGE
  *   pointerDown/Move/Up(p) design-space pointer hooks (p = {x, y}); pointerMove
  *                          returns true when the control bar needs a refresh
@@ -80,7 +81,7 @@ import { CanvasSimulation } from 'simulations/base/CanvasSimulation.js';
 import { reducedMotion } from './SimAnim.js';
 import { normalizeBeatMap } from './beatMap.js';
 import { paperKindOf, settingOf, resolveSetting } from './paperKind.js';
-import { W, H, setFrame, setProfile, setPaper, setSetting, COLOR_TOKEN_MAP, loadColors, alpha, lighten, inOutSine, outBack, pill, Burst, drawNoteCard, drawNoteLine, keepAwake } from './SimLook.js';
+import { W, H, setFrame, setProfile, setPaper, setSetting, COLOR_TOKEN_MAP, loadColors, alpha, lighten, inOutSine, outBack, pill, Burst, drawNoteCard, drawNoteLine, keepAwake, paperOf } from './SimLook.js';
 import { lookOf } from './lookProfile.js';
 import { findMode, emitFind, canvasPoint } from './SimFind.js';
 
@@ -88,6 +89,15 @@ const FADE_S = 0.45;       // iris-in on every stage change
 const FLOAT_S = 1.1;       // a floating "+1" chip's life
 const FLASH_S = 0.28;
 const FIND_RING_R = 78;
+
+/** Tells the host the scene started or stopped moving: a 'sim-busy' DOM event
+ *  (bubbles, composed; detail { busy }) from the container. The scene host
+ *  relays it as sim:busy, so Focus autoplay waits for a run to settle. */
+function sendBusy(scene, busy) {
+  const el = scene.container;
+  if (!el?.dispatchEvent || typeof CustomEvent !== 'function') return;
+  try { el.dispatchEvent(new CustomEvent('sim-busy', { bubbles: true, composed: true, detail: { busy } })); } catch { /* a detached host: nobody listens */ }
+}
 
 export class SimScene extends CanvasSimulation {
   static WIDTH = W;
@@ -185,6 +195,7 @@ export class SimScene extends CanvasSimulation {
     k.mqPortrait?.removeEventListener?.('change', k.onPortrait);
     k.mqPortrait = null;
     k.timers = [];
+    if (k.wasBusy) { k.wasBusy = false; sendBusy(this, false); }
     super.destroy();
   }
 
@@ -264,6 +275,7 @@ export class SimScene extends CanvasSimulation {
     // this edge is always seen.
     const busy = !!this.busy();
     if (k.wasBusy && !busy) this.requestUiUpdate?.();
+    if (busy !== k.wasBusy) sendBusy(this, busy);
     k.wasBusy = busy;
     keepAwake(this, busy || k.fade < 1 || k.burst.alive || k.timers.length > 0
       || k.shake > 0 || k.flash > 0 || k.floats.length > 0);
@@ -330,6 +342,10 @@ export class SimScene extends CanvasSimulation {
   update() {}
   busy() { return false; }
   draw() {}
+
+  /** The colour the engine's Focus veil fades the picture toward (core/components/canvasFocus.js):
+   *  this scene's paper, so a dimmed part recedes into the page rather than under a grey scrim. */
+  narrVeilColor() { return this.colors ? paperOf(this.colors) : ''; }
   noteRows() { return []; }
   pointerDown() {}
   pointerMove() {}

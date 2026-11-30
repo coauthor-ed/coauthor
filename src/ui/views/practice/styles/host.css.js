@@ -32,4 +32,16 @@ export default String.raw`
 .review-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .review-list li { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-color); display: grid; gap: 4px; }
 .review-list .mix-a { color: var(--success-text); font-weight: 600; }
+
+/* ---- C2: the surprise jar (practice home, end screens) ---- */
+.pjar-card { display: block; }
+.pjar-card surprise-jar, .pjar-end surprise-jar, .pjar-sheet surprise-jar { margin: 0; }
+.pjar-empty { margin: 0; color: var(--text-soft); font-weight: 600; line-height: 1.45; }
+.pjar-end { padding: 16px; display: grid; gap: 8px; }
+.pjar-end-h { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+.pjar-end-p { margin: 0; color: var(--text-soft); font-weight: 600; line-height: 1.45; }
+.pjar-end surprise-jar { margin-top: 6px; }
+.pjar-chip.is-ready { border-color: var(--accent-gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-gold) 40%, transparent); animation: pjar-glow 2.4s ease-in-out 3; }
+@keyframes pjar-glow { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-gold) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .pjar-chip.is-ready { animation: none; } }
 `;

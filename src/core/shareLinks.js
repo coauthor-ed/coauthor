@@ -125,11 +125,11 @@ export function savePendingAdd({ hash, audience = null }) {
   try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ hash, audience, at: Date.now() })); } catch { /* storage off: the learner taps the link again */ }
 }
 
-/** The waiting #/add link, or null. Only a fresh #/add hash is returned. */
+/** The waiting #/add (or #/a, an assignment link) hash, or null. Only a fresh one is returned. */
 export function readPendingAdd() {
   try {
     const p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
-    if (!p || typeof p.hash !== 'string' || !p.hash.startsWith('#/add?')) return null;
+    if (!p || typeof p.hash !== 'string' || !(p.hash.startsWith('#/add?') || p.hash.startsWith('#/a?'))) return null;
     if (!(Date.now() - p.at < PENDING_MAX_AGE_MS)) return null;
     return p;
   } catch { return null; }

@@ -1,0 +1,17 @@
+{
+  "id": "blk-try-practice-payoff",
+  "type": "content-block@1",
+  "_comment": "Payoff slide: the stage shows the lamp lit on a right answer, waiting on a wrong one (EventBus question:graded).",
+  "markdown": {
+    "en": "## The first lamp\n\nA right answer lights the lamp and the fog pulls back. A wrong answer never puts a lamp out: it waits, still warm, and the question comes back another day.\n\nIn **Practice**, Chai brings back a few questions from lessons you finished, every day. Each lamp you light takes you further up the trail."
+  },
+  "simulation": {
+    "src": "lessons/try-practice/simulations/LampTrailPayoffScene.js",
+    "position": "right"
+  },
+  "authoring": {
+    "status": "human-approved",
+    "flags": [],
+    "reviewedBy": "lead (showcase copy, D66)"
+  }
+}

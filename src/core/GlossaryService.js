@@ -62,6 +62,9 @@ export class Glossary {
 
   get(id) { return this._byId.get(id) || null; }
 
+  /** Every surface form a term is marked by (narration keeps a multi-word one in one phrase). */
+  get forms() { return [...this._form.values()].map((x) => x.f); }
+
   /** id for a matched surface form, or null when a case-sensitive form
    *  matched in the wrong case. */
   _idFor(word) {

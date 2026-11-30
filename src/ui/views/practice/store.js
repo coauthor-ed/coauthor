@@ -19,8 +19,10 @@ export const profileId = () => S.pid;
 
 /** Load (or reload) the snapshot for a profile. */
 export async function boot(pid) {
+  // Keep today's plans while the profile is unchanged: boot() runs on every
+  // card reload and regenerating a plan re-reads the whole pool.
+  if (S.pid !== pid) S.plans = {};
   S.pid = pid;
-  S.plans = {};
   S.qinfo = new Map();
   S.dev = await R.deviceId();
   const [rec, ui] = await Promise.all([R.loadRecords(pid), R.loadUiState(pid)]);
@@ -31,10 +33,22 @@ export async function boot(pid) {
 
 async function chapterNames(rec) {
   const rows = rec.attempts.filter((a) => a.source === 'practice' && a.chapterId);
-  const ids = [...new Set(rows.map((a) => a.chapterId))];
+  // P-143: chapters of compacted practice rows (summary pch), older than every
+  // raw row, ordered by their first practice try (pft) as the raw rows were.
+  const old = new Map(), bundles = [];
+  for (const sd of (rec.seeds instanceof Map ? rec.seeds.values() : [])) {
+    const t0 = Array.isArray(sd?.pft) && sd.pft.length ? Number(sd.pft[0][0]) : Infinity;
+    for (const [ch, b] of sd?.pch || []) {
+      if (!ch) continue;
+      if (b) bundles.push(b);
+      if (!old.has(ch) || t0 < old.get(ch)) old.set(ch, t0);
+    }
+  }
+  const oldIds = [...old.keys()].sort((x, y) => old.get(x) - old.get(y) || (x < y ? -1 : x > y ? 1 : 0));
+  const ids = [...new Set([...oldIds, ...rows.map((a) => a.chapterId)])];
   if (!ids.length) return [];
   const { chapterLabels, tidyChapterId } = await import('../../../core/courseManifest.js');
-  const names = await chapterLabels(ids, rows.map((a) => a.bundleId)).catch(() => new Map());
+  const names = await chapterLabels(ids, [...bundles, ...rows.map((a) => a.bundleId)]).catch(() => new Map());
   return ids.map((id) => ({ chapterId: id, short: names.get(id) || tidyChapterId(id) }));
 }
 
@@ -60,6 +74,57 @@ export async function loadPlan(kind) {
   return out;
 }
 
+/**
+ * C2: a surprise run (the due surprise cards only, at most 5; `first` is the
+ * tapped card). Never cached: the jar changes with every answer.
+ */
+export async function loadSurprisePlan(first) {
+  const P = await import('../../../core/practice/index.js');
+  const plan = await P.generateSurprisePlan({ profileId: S.pid, dateLocal: today(), first });
+  const planId = P.planId({ kind: 'surprise', dateLocal: today() });
+  return plan && !plan.empty ? { ...plan, planId } : { empty: true, kind: 'surprise', planId };
+}
+
+/* ---- C2: the surprise jar ---- */
+
+/** The jar now: { cards, due, titles, chapterOf } from calibrationEvents (core surprise.js). */
+export async function loadJar(now = new Date()) {
+  const [{ Calibration }, { jar }] = await Promise.all([import('../../../core/metacog/calibration.js'), import('../../../core/metacog/surprise.js')]);
+  const events = await Calibration.list(S.pid, { kind: 'surprise' }).catch(() => []);
+  const j = jar(events, now);
+  return { ...j, events, titles: await jarTitles(j.cards, events) };
+}
+
+/** Short titles for cards: the question text the run remembered, else the chapter name. */
+export async function jarTitles(cards, events) {
+  const where = new Map();
+  for (const e of events || []) if (e?.data?.phase === 'found' && e.data.questionKey) where.set(e.data.questionKey, { chapterId: e.chapterId, bundleId: e.bundleId });
+  const need = cards.map((c) => ({ questionKey: c.questionKey, ...(where.get(c.questionKey) || {}) }));
+  const names = await chapterLabels(need.filter((x) => x.chapterId)).catch(() => new Map());
+  const out = {};
+  for (const x of need) {
+    const stem = questionInfo(x.questionKey)?.stem || '';
+    const t = stem.length > 70 ? `${stem.slice(0, 67).trimEnd()}...` : stem;
+    out[x.questionKey] = t || (x.chapterId ? names.get(x.chapterId) || '' : '') || '';
+  }
+  return out;
+}
+
+/** Cards found during a run ('thinking:surprise-found', counted by the run screen). */
+const FOUND = new Map();
+export const noteFound = (runId, card) => { if (!runId || !card?.cardId) return; if (!FOUND.has(runId)) FOUND.set(runId, new Set()); FOUND.get(runId).add(card.cardId); };
+export const foundIn = (runId) => [...(FOUND.get(runId) || [])];
+
+/** What a finished run did to the jar: { found, cracked, titles } (core surprise.js runNews). */
+export async function runSurprises(run, now = new Date()) {
+  if (!run) return { found: [], cracked: [], retried: [], titles: {} };
+  const [{ Calibration }, { runNews }] = await Promise.all([import('../../../core/metacog/calibration.js'), import('../../../core/metacog/surprise.js')]);
+  const events = await Calibration.list(S.pid, { kind: 'surprise' }).catch(() => []);
+  const since = Number(run.startedAt) || 0;
+  const news = runNews(events, { since, foundIds: foundIn(run.runId) }, now);
+  return { ...news, titles: await jarTitles([...news.found, ...news.cracked, ...news.retried], events) };
+}
+
 /* ---- derived ---- */
 
 export const streak = (now = today()) => D.streak(S.rec, now);
@@ -70,6 +135,7 @@ export function levelInfo(xp = D.xpTotal(S.rec)) {
 }
 export const stepsWalked = () => D.stepsWalked(S.rec);
 export const runDoneToday = () => D.planDone(S.rec, planIdFor());
+export const planDone = (planId) => D.planDone(S.rec, planId);
 export const weeklyDone = () => !!_weeklyId && D.planDone(S.rec, _weeklyId);
 export const lastRun = (kind) => D.lastRun(S.rec, kind);
 export const runSummary = (runId) => D.runSummary(S.rec, runId);

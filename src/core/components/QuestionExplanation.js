@@ -6,9 +6,18 @@ import { ContentLoader } from '../ContentLoader.js';
 import { hydrateProseRefs } from '../hydrateProseRefs.js';
 import { mountOrphanPreview } from '../preview/mountOrphanPreview.js';
 import { createDialogOverlay } from '../../ui/components/dialogs.js';
+import { EventBus } from '../EventBus.js';
+import { HELD_NOTE } from '../branching/spine.js';
+
+// P-085 (QUEUE 1065): while the lesson engine holds a fork with rejoin
+// "retry" for this answer, the explanation waits, so the retry is not given
+// away. The engine answers 'lesson:explanation-hold?' with
+// 'lesson:explanation-hold' { hold }; no engine (a test, a preview) = no hold.
+export const HOLD_EVENT = 'lesson:explanation-hold';
+export const HOLD_ASK = 'lesson:explanation-hold?';
 
 /**
- * <question-explanation> — the 💡 "Explanation" box every question plugin
+ * <question-explanation> — the "Explanation" box every question plugin
  * shows once revealed, extracted out of three byte-identical copies
  * (QuestionBase.js, mcq-single/v2, equation-input/v1 — see docs/sprints/wip/
  * dom-simulations-md-prose-and-explanation-slides.md §7.1) so this doesn't
@@ -53,6 +62,7 @@ export class QuestionExplanation extends LitElement {
     _slideLoading: { state: true },
     _slideError: { state: true },
     _inlineOpen: { state: true },
+    _held: { state: true },
   };
 
   static styles = css`
@@ -76,7 +86,7 @@ export class QuestionExplanation extends LitElement {
       font-size: 1.25rem; font-weight: var(--fw-black);
       display: flex; align-items: center; gap: 8px;
     }
-    .qx-box h4 span { font-size: 1.5rem; }
+    .qx-box h4 span { display: inline-flex; font-size: 1.5rem; }
     .qx-box-body { font-weight: var(--fw-strong); line-height: 1.6; font-size: 1.05rem; }
 
     .qx-slide-toggle {
@@ -94,6 +104,11 @@ export class QuestionExplanation extends LitElement {
     }
     .qx-slide-block-host { min-height: 40px; }
     .qx-slide-error { color: var(--error-text); font-size: 0.9rem; }
+    .qx-held {
+      margin-top: 1rem; padding: 10px 14px; border-radius: var(--radius-md);
+      border: 2px dashed var(--border-hover); color: var(--text-soft);
+      font-weight: var(--fw-strong); line-height: 1.45;
+    }
   `;
 
   constructor() {
@@ -106,6 +121,8 @@ export class QuestionExplanation extends LitElement {
     this._slideLoading = false;
     this._slideError = null;
     this._inlineOpen = false;
+    this._held = false;
+    this._onHold = (p) => { this._held = !!p?.hold; };
 
     this._dialog = null;      // <dialog> element, "slide" presentation only
     this._slideIndex = 0;
@@ -122,8 +139,15 @@ export class QuestionExplanation extends LitElement {
     }
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    EventBus.on(HOLD_EVENT, this._onHold);
+    EventBus.emit(HOLD_ASK, {});
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
+    EventBus.off(HOLD_EVENT, this._onHold);
     this._teardownMounted();
     this._closeDialog();
   }
@@ -253,16 +277,19 @@ export class QuestionExplanation extends LitElement {
 
   render() {
     if (!this.revealed) return html``;
+    if (this._held) {
+      return html`<div class="qx-held" role="status">${HELD_NOTE}</div>`;
+    }
     const exp = typeof this.explanation === 'object' && this.explanation !== null ? (this.explanation.en || '') : (this.explanation || '');
     const clean = typeof exp === 'string' ? exp.trim() : '';
     const showInline = clean && clean !== 'Explain here.' && clean !== 'Explain here';
     const hasSlide = this.hasSlide();
-    const hintMark = brandIcon('hint');
+    const mark = brandIcon('explanation');
 
     return html`
       ${showInline ? html`
         <div class="qx-box">
-          <h4>${hintMark ? html`<span>${hintMark}</span>` : ''} Explanation</h4>
+          <h4>${mark ? html`<span>${mark}</span>` : ''} Explanation</h4>
           <div class="qx-box-body"><markdown-renderer .content=${clean}></markdown-renderer></div>
         </div>
       ` : ''}

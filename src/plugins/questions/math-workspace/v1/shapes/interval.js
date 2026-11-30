@@ -142,6 +142,7 @@ export class MwInterval extends MwShapeBase {
     const v = unwrapPlaceholders(this._value);
     if (!v.trim()) return;
     if (this._checkedVal === v && this._st.status) return;
+    if (this.waitMath(() => this._check(how), () => { this._st = { ...this._st, status: '', msg: this.waitNote, quiet: true }; })) return;
     const mine = intervalSegments(v);
     if (!mine && how === 'blur') {
       this._st = { ...this._st, status: '', msg: 'I cannot read this yet. Finish it, then press Enter.', quiet: true };

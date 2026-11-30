@@ -122,10 +122,14 @@ function ensureSheet() {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
-export async function turnPage(update, { dir = 1, weight = 1 } = {}) {
+export async function turnPage(update, { dir = 1, weight = 1, sober = false } = {}) {
   if (!canTurnPage()) { await update(); return false; }
   const now = Date.now();
   const plan = turnPlan(now);
+  // sober: the new page is a test. The page still curls, but Quill never
+  // lands on it to cheer: confetti over question 1 is a celebration nobody
+  // earned, and he covered the answer buttons on a phone (P-141 review 5).
+  if (sober) plan.quill = false;
   noteTurn(weight, now);
   if (plan.tier === 'off') { await update(); return false; }
   busy = true;

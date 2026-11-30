@@ -1,10 +1,12 @@
 import { LitElement, html, css } from 'lit';
 import { EventBus } from '../../../../core/EventBus.js';
+import { speakable } from '../../../../core/speakable.js';
+import { I18N } from '../../../../core/schemaParts.js';
 import '../../../../ui/components/MarkdownRenderer.js';
 import '../../../../core/components/FeedbackBanner.js';
 import '../../../../core/components/QuestionExplanation.js';
 import { brandCopy, brandIcon } from '../../../../ui/components/LookSlots.js';
-import { blockImageLayoutStyles, renderBlockImage, blockLayoutClass, BlockImageFitController } from '../../../../core/components/blockImageLayout.js';
+import { blockImageLayoutStyles, companionStackStyles, renderBlockImage, blockLayoutClass, BlockImageFitController } from '../../../../core/components/blockImageLayout.js';
 import {
   mountQuestionSimulation, destroyQuestionSimulation, renderSimControls, renderSimCard, setupSimFitStyles, fitSetupSimAtRest,
 } from '../../../../core/components/simulationHost.js';
@@ -13,6 +15,16 @@ import { mountQuestionDiagram, renderDiagramCard } from '../../../../core/compon
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles, optionKeyStyles, optionKeyLetter, plainChoiceStyles } from '../../../../ui/sharedStyles.js';
 import { LookMixin } from '../../../../core/mixins/LookMixin.js';
 import { plainAnswerPanelStyles, renderPanelVerdict, renderPanelHints, renderPanelCheck, hintTexts } from '../../../../core/components/answerPanel.js';
+import {
+  modeOf, assessLike, features, hasThinking, initialPhase, afterFirstCheck, finalPick, whatIfFor, wantsProve, stampKind,
+  scoreExtras, responseOf, reasonEvent, recallEvent, probeEvent, misconceptionOf, optionMarks, explanationOpen,
+} from '../../../../core/metacog/mcqThinking.js';
+import { HOLD_EVENT, HOLD_ASK } from '../../../../core/components/QuestionExplanation.js';
+import { heldEvent } from '../../../../core/metacog/museum.js';
+import { choiceThinkingStyles, recallGate, probeCard, whatIfCard, reasonPicker, recallAsk } from '../../../../core/components/thinking/choiceThinking.js';
+import { hasWorld } from '../../../../simulations/base/SceneWorlds.js';
+import { worldTurn } from '../../../../core/components/thinking/worldTurn.js';
+import { matchWorld } from '../../../../core/components/thinking/simWorlds.js';
 
 export class MCQSingle extends LookMixin(LitElement) {
   static LOOK_RENDERERS = true;
@@ -25,22 +37,41 @@ export class MCQSingle extends LookMixin(LitElement) {
     properties: {
       id: { type: "string" },
       type: { const: "mcq-single@2" },
-      stem: { type: "object" }, // { en: "..." }
+      stem: I18N, // { en: "..." }
       options: {
         type: "array",
+        minItems: 2,
         items: {
           type: "object",
           required: ["id", "text"],
           properties: {
             id: { type: "string" },
-            text: { type: "object" }, // { en: "..." }
+            text: I18N, // { en: "..." }
             // Shown in the feedback banner when THIS option is picked (falls
             // back to the correct option's own feedback otherwise — see
             // static score()). Keyed by the option's own `id`, so it stays
             // correct under shuffle — unlike prose in `explanation` below,
             // this is the shuffle-safe place to say something specific to
             // one particular option.
-            feedback: { type: "object" } // { en: "..." } — optional
+            feedback: I18N, // { en: "..." } — optional
+            // Thinking layer (Q-135c S1), all optional, all id-keyed (shuffle-safe):
+            // misconception: a tag from the kit's docs/misconceptions-*.json. A
+            //   wrong pick of this option puts it on score()'s result as
+            //   `misconception` (a fork signal, core/branching/route.js).
+            misconception: { type: "string" },
+            // probe: { en, world? } a Socratic second chance (lesson only). A wrong FIRST
+            //   pick of this option withholds the verdict, asks this question and
+            //   offers one retry. The first pick still scores (Q-94). `world`
+            //   (Q-135c S3): a world id in the companion scene's static WORLDS; the
+            //   probe card offers "Try it in the sim" (needs a mounted scene, so in
+            //   practice simulation.role "setup"). Logs `world` via 'probe'.
+            probe: { type: "object" },
+            // whatIf: { text: { en }, world? } a counterfactual, shown with the
+            //   verdict of a wrong pick of this option (lesson only). `world`: a
+            //   world id in the companion scene's static WORLDS (SceneWorlds
+            //   hasWorld; "See that world", logs `world` via 'whatIf'). Never on
+            //   an option that has a probe (probe wins).
+            whatIf: { type: "object" }
           }
         }
       },
@@ -53,15 +84,59 @@ export class MCQSingle extends LookMixin(LitElement) {
       // screen. Refer to an option by its own content/text instead, or use
       // the per-option `feedback` field above for anything genuinely
       // option-specific (that one IS shuffle-safe, since it's id-keyed).
-      explanation: { type: "object" }, // { en: "..." } — optional
+      explanation: I18N, // { en: "..." } — optional
       explanationSlide: { type: "object" }, // optional — see QuestionExplanation.js
       hints: { type: "array" }, // optional — see getHint()/QuestionBase
       shuffle: { type: "boolean" }, // default true — display order only, see init()
       image: { type: "object" }, // { src, alt, caption?, position? } — optional
       simulation: { type: "object" }, // { src, position?, role? } — optional companion sim; role: "setup" (default "explanation") shows it immediately alongside the stem instead of gated behind reveal
       graph: { type: "object" }, // { functions?: [{expression, label?, color?}], points?: [{x,y,label?}], xDomain, yDomain, xLabel?, yLabel?, position? } — optional companion graph (mutually exclusive with simulation/image), always shown immediately, never reveal-gated
-      diagram: { type: "object" } // { points, segments?, angles?, rightAngles?, parallelMarks?, circles?, viewBox?, a11yCaption?, position? } — optional companion geometry figure (see GeometryDiagram.js), mutually exclusive with simulation/image/graph, always shown immediately, never reveal-gated
+      diagram: { type: "object" }, // { points, segments?, angles?, rightAngles?, parallelMarks?, circles?, viewBox?, a11yCaption?, position? } — optional companion geometry figure (see GeometryDiagram.js), mutually exclusive with simulation/image/graph, always shown immediately, never reveal-gated
+      // ---- Thinking layer (Q-135c S1; core/metacog/mcqThinking.js) ----
+      // Assess (a test, or hideHints: true) keeps only confidence + reasons.
+      // confidence: true -> the stake chip (A guess / Think so / Sure) before
+      //   Check. Optional, never a gate; never changes the score. The response
+      //   gains `confidence` (1|2|3); logged as a stake on the first try.
+      confidence: { type: "boolean" },
+      // recall: "commit" (lesson only) -> the options stay hidden until the
+      //   learner says "I have one, show the options" (the stake chip, if any,
+      //   is asked there); after the verdict, "Was yours among them?" Yes/No.
+      recall: { enum: ["commit"] },
+      // reasons: [{ id, text: { en }, feedback?: { en } }] + correctReasonId ->
+      //   two-tier. Lesson: "Prove it" after a right final answer; the right
+      //   reason earns a "proved" stamp, any other "lucky this time" (+ that
+      //   reason's feedback). Assess: a second pick under the options before
+      //   Check; the response gains `reasonId`. The score never changes.
+      reasons: { type: "array" },
+      correctReasonId: { type: "string" }
     }
+  };
+
+  // Teacher-made questions (assignment spec 4.1, 4.4): data only, read by core/assignment/build.js.
+  static editor = {
+    v: 1,
+    forms: [
+      {
+        id: 'mcq', label: { en: 'Multiple choice' }, help: { en: 'One question with 2 to 6 choices and one right answer.' },
+        fields: [
+          { key: 'stem', widget: 'text', to: 'stem', label: { en: 'Question' }, lines: 3, max: 600, required: true },
+          { key: 'choices', widget: 'choices', to: { list: 'options', correct: 'correctOptionId' }, label: { en: 'Choices (tick the right one)' }, min: 2, max: 6, each: 200, required: true },
+          { key: 'why', widget: 'text', to: 'explanation', label: { en: 'Why (shown at the end)' }, lines: 3, max: 600 },
+        ],
+        fixed: { shuffle: true }, marks: { default: 1, max: 5 },
+        example: { stem: 'Which is a chemical change?', choices: { list: ['Melting ice', 'Burning a candle', 'Dissolving salt', 'Cutting paper'], correct: 1 }, why: 'Burning makes new substances; the others only change shape or state.' },
+      },
+      {
+        id: 'true-false', label: { en: 'True or false' }, help: { en: 'A statement the student marks True or False.' },
+        fields: [
+          { key: 'stem', widget: 'text', to: 'stem', label: { en: 'Statement' }, lines: 3, max: 600, required: true },
+          { key: 'answer', widget: 'choices', to: { list: 'options', correct: 'correctOptionId' }, label: { en: 'The statement is' }, min: 2, max: 2, each: 200, preset: ['True', 'False'], locked: true, required: true },
+          { key: 'why', widget: 'text', to: 'explanation', label: { en: 'Why (shown at the end)' }, lines: 3, max: 600 },
+        ],
+        fixed: { shuffle: false }, marks: { default: 1, max: 5 },
+        example: { stem: 'Sound travels faster in air than in water.', answer: { list: ['True', 'False'], correct: 1 }, why: 'Sound is faster in water because particles are closer together.' },
+      },
+    ],
   };
 
   static styles = [btn3dStyles, feedbackAnimStyles, blockImageLayoutStyles, optionKeyStyles, css`
@@ -122,13 +197,20 @@ export class MCQSingle extends LookMixin(LitElement) {
     }
     .verdict-tag {
       flex: none;
-      font-size: 0.78rem;
+      font-size: 0.8125rem;
       font-weight: var(--fw-heavy);
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
     .verdict-tag.good { color: var(--success-text); }
     .verdict-tag.bad { color: var(--error-text); }
+    /* A narrow option (phone) gives the state tag its own line under the
+       text, so the text keeps the full width instead of a ragged column. */
+    .option { container-type: inline-size; }
+    @container (max-width: 420px) {
+      .option-text { flex-wrap: wrap; row-gap: var(--space-1); }
+      .option-text > markdown-renderer { flex: 1 0 100%; }
+    }
 
     @keyframes sd-option-thud {
       0%   { transform: translateY(calc(-4px * var(--bounce))); box-shadow: 0 calc(8px * var(--bounce)) 0 var(--error-text); }
@@ -356,7 +438,8 @@ export class MCQSingle extends LookMixin(LitElement) {
         max-width: 100%;
       }
     }
-  `, setupSimFitStyles, plainChoiceStyles, plainAnswerPanelStyles];
+    .options-list .opt-tag { margin-left: auto; }
+  `, setupSimFitStyles, plainChoiceStyles, plainAnswerPanelStyles, companionStackStyles, choiceThinkingStyles];
 
   static properties = {
     _data: { type: Object, state: true },
@@ -365,6 +448,21 @@ export class MCQSingle extends LookMixin(LitElement) {
     _revealed: { type: Boolean, state: true },
     _result: { type: Object, state: true },
     _hintLevel: { type: Number, state: true },
+    // Thinking layer (Q-135c S1): the step (core/metacog/mcqThinking.js) and
+    // the learner's thinking acts. Unused by an item without the fields.
+    _phase: { type: String, state: true },
+    _retryOptionId: { type: String, state: true },
+    _finalResult: { type: Object, state: true },
+    _confidence: { type: Number, state: true },
+    _reasonId: { type: String, state: true },
+    _reasonLocked: { type: Boolean, state: true },
+    // P-136 D8: Prove it left unanswered (skip link, or Next past it): the explanation opens.
+    _proveLeft: { type: Boolean, state: true },
+    _recallAnswer: { type: String, state: true },
+    _worldShown: { type: Boolean, state: true },
+    _probeWorldShown: { type: Boolean, state: true },
+    // P-136 item 5a: the lesson holds this answer for a fork retry (no right-option mark).
+    _held: { type: Boolean, state: true },
     // Set by LessonSession under plain (see answerPanel.js).
     panelCheck: { type: Boolean, attribute: false },
   };
@@ -377,6 +475,28 @@ export class MCQSingle extends LookMixin(LitElement) {
     this._revealed = false;
     this._result = null;
     this._hintLevel = 0;
+    this._phase = 'pick';
+    this._retryOptionId = null;
+    this._finalResult = null;
+    this._confidence = null;
+    this._reasonId = null;
+    this._reasonLocked = false;
+    this._proveLeft = false;
+    this._recallAnswer = null;
+    this._worldShown = false;
+    this._probeWorldShown = false;
+    this._held = false;
+    this._onHold = (p) => {
+      const was = this._held;
+      this._held = !!p?.hold;
+      // P-136 fix 10: the held verdict says what Next does; bring it on screen (it fell below the fold at 1280x720).
+      if (this._held && !was && this._revealed) this.updateComplete.then(() => this._scrollHeld());
+    };
+    this._worldBusy = false;
+    this._mode = 'lesson';
+    this._thinking = false;
+    this._probeText = '';
+    this._whatIf = null;
 
     // Companion simulation (optional `data.simulation.src`) — mounted
     // only once revealed. Plain instance fields, not Lit `properties`: the
@@ -439,6 +559,51 @@ export class MCQSingle extends LookMixin(LitElement) {
     if (data.shuffle !== false && isPrng) {
       prng.shuffle(this._options);
     }
+
+    // Thinking layer (Q-135c S1): a test host (PRNG) or hideHints is assess.
+    this._mode = modeOf(data, { test: isPrng, practice: this._ctx?.practice === true });
+    this._thinking = hasThinking(data);
+    this._phase = initialPhase(data, this._mode);
+    const f = features(data, this._mode);
+    if (f.confidence && !this._ctx?.previewOnly) import('../../../../core/components/thinking/StakeChip.js').catch(() => {});
+    if (f.twoTier && !assessLike(this._mode) && !this._ctx?.previewOnly) import('../../../../core/components/thinking/SkillStamp.js').catch(() => {});
+  }
+
+  /** The recall gate hides the options, so the shell's Check stays away
+   *  until the learner commits (LessonSession _canCheck reads this). */
+  get hideCheckButton() {
+    return this._phase === 'recall';
+  }
+
+  /** Probe and retry withhold the verdict; everything gated on "revealed"
+   *  (feedback, explanation, the explanation sim) waits for this instead. */
+  /** P-142: a host with its own Check (the practice run) waits while the
+   *  probe holds the verdict; 'question:verdict-final' says when it lands. */
+  get verdictPending() {
+    return this._revealed && (this._phase === 'probe' || this._phase === 'retry');
+  }
+
+  get _verdictShown() {
+    return this._revealed && this._phase !== 'probe' && this._phase !== 'retry';
+  }
+
+  /** P-136 item 5: the explanation and its sim wait for a held retry and for "That is why". */
+  get _proveOpen() {
+    return !!this._thinking && wantsProve(this._data, this._mode, this._finalCorrect()) && !this._reasonLocked;
+  }
+
+  /** <question-explanation> revealed: it shows the held line itself while held. */
+  get _explainRevealed() {
+    return explanationOpen({ verdictShown: this._verdictShown, proveOpen: this._proveOpen, proveLeft: this._proveLeft });
+  }
+
+  get _explainShown() {
+    return !this._held && this._explainRevealed;
+  }
+
+  /** The verdict on screen: the retry's, if there was one (first try scores). */
+  get _shownResult() {
+    return this._finalResult || this._result;
   }
 
   /**
@@ -446,7 +611,11 @@ export class MCQSingle extends LookMixin(LitElement) {
    * @returns {object} The current student state.
    */
   getState() {
-    return { selectedOptionId: this._selectedOptionId };
+    if (!this._thinking) return { selectedOptionId: this._selectedOptionId };
+    const st = responseOf({ selectedOptionId: this._selectedOptionId, confidence: this._confidence, reasonId: this._reasonId });
+    // P-136 D8: Next pressed with Prove it open counts as leaving it; a replay (Back from a detour) then shows the explanation.
+    if (this._proveLeft || (this._verdictShown && this._proveOpen)) st.proveLeft = true;
+    return st;
   }
 
   /**
@@ -457,6 +626,9 @@ export class MCQSingle extends LookMixin(LitElement) {
     if (state && state.selectedOptionId) {
       this._selectedOptionId = state.selectedOptionId;
     }
+    if (state?.confidence >= 1 && state.confidence <= 3) this._confidence = state.confidence;
+    if (state?.reasonId) this._reasonId = state.reasonId;
+    if (state?.proveLeft) this._proveLeft = true;
   }
 
   /** This plugin doesn't extend ChoiceListBase (its own from-scratch
@@ -472,7 +644,10 @@ export class MCQSingle extends LookMixin(LitElement) {
    * silently scored every mcq-single@2 as 0 regardless of the answer.
    */
   getResponse() {
-    return { selectedOptionId: this._selectedOptionId };
+    // The FIRST pick (Q-94: first try scores), plus confidence / reasonId
+    // once chosen (core/metacog/mcqThinking.js responseOf).
+    if (!this._thinking) return { selectedOptionId: this._selectedOptionId };
+    return responseOf({ selectedOptionId: this._selectedOptionId, confidence: this._confidence, reasonId: this._reasonId });
   }
 
   /**
@@ -502,7 +677,9 @@ export class MCQSingle extends LookMixin(LitElement) {
       feedbackStr = isCorrect ? 'Correct!' : 'Incorrect.';
     }
 
-    return { score: isCorrect ? 1 : 0, isCorrect, feedback: feedbackStr };
+    // Thinking layer: a wrong pick's `misconception` tag rides on the result
+    // (route.js signalsOf). Nothing is added for an untagged item.
+    return { score: isCorrect ? 1 : 0, isCorrect, feedback: feedbackStr, ...scoreExtras(itemData, response) };
   }
 
   /**
@@ -513,13 +690,216 @@ export class MCQSingle extends LookMixin(LitElement) {
     if (!this._data) {
       return { score: 0, isCorrect: false };
     }
+    if (this._thinking && this._revealed && this._result) return this._result;
     this._result = this.constructor.score(this._data, this.getResponse());
+    const first = !this._revealed;
     this._revealed = true;
+    if (first && this._thinking) this._afterFirstCheck(this._result);
     this.requestUpdate();
     return this._result;
   }
 
+  // ---- thinking layer (Q-135c S1) ----------------------------------------
+
+  /** One calibration row through the lesson's hook; silent without one. */
+  _calib(kind, data) {
+    const ctx = this._ctx;
+    if (!ctx?.logCalibration || ctx.previewOnly) return;
+    try { ctx.logCalibration(kind, { ref: this._data?.id ?? null, data }); } catch { /* never breaks a lesson */ }
+  }
+
+  _afterFirstCheck(result) {
+    const d = this._data;
+    const ctx = this._ctx;
+    // The stake, on the first (scored) try only.
+    if (this._confidence && ctx?.logCalibration && ctx.profileId && !ctx.previewOnly) {
+      import('../../../../core/metacog/thinkingLog.js').then((m) => m.logStake(
+        ctx.profileId, this._confidence, !!result.isCorrect,
+        { questionId: d.id ?? null, questionKey: ctx.questionKey ?? null },
+        { bundleId: ctx.bundleId, lessonId: ctx.lessonId, record: ctx.logCalibration },
+      )).catch(() => {});
+    }
+    // Assess: the reason was picked before Check.
+    if (assessLike(this._mode) && this._reasonId && features(d, this._mode).reasons) {
+      this._calib('reason', reasonEvent(d, this._reasonId, !!result.isCorrect));
+    }
+    // Museum (Q-135c S4): a first-try tagged wrong pick puts the theory on trial, once per mount.
+    if (!assessLike(this._mode) && !this._theoryHeld) {
+      const held = heldEvent({ misconception: misconceptionOf(d, this._selectedOptionId), questionKey: ctx?.questionKey, questionId: d.id ?? null, via: 'mcq' });
+      if (held) { this._theoryHeld = true; this._calib('theory', held); }
+    }
+    const step = afterFirstCheck(d, this._mode, this._selectedOptionId);
+    this._phase = step.phase;
+    this._probeText = step.probe || '';
+    if (step.phase === 'final') this._enterFinal();
+    else if (step.phase === 'probe') this.updateComplete.then(() => this._scrollProbe());
+  }
+
+  /** The probe card (and its Try again) brought on screen above the lesson nav bar, so it is not missed below the fold (P-144). */
+  _scrollProbe() {
+    const el = this.shadowRoot?.querySelector('.tk-probe');
+    if (!el?.isConnected) return;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      const room = window.innerHeight - 120; // the lesson nav bar sits over the bottom
+      if (r.top >= 0 && r.bottom <= room) return;
+      el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
+    }, 350);
+  }
+
+  _enterFinal() {
+    this._phase = 'final';
+    const id = finalPick(this._selectedOptionId, this._retryOptionId);
+    this._whatIf = whatIfFor(this._data, this._mode, id, { probed: !!this._retryOptionId });
+    if (this._whatIf) this._calib('probe', probeEvent(this._data, id, 'whatIf', { world: this._whatIf.world }));
+  }
+
+  _finalCorrect() {
+    return !!this._shownResult?.isCorrect;
+  }
+
+  _onCommit() {
+    this._phase = 'pick';
+    // The shell's Check was hidden by hideCheckButton; ask it to look again.
+    EventBus.emit('question:check-state', { questionId: this._data?.id ?? null });
+    this.updateComplete.then(() => this.shadowRoot?.querySelector('.option')?.focus?.());
+  }
+
+  _onStake(level) {
+    if (this._revealed) return;
+    this._confidence = level;
+    EventBus.emit('interaction:question', { questionId: this._data.id, state: this.getState() });
+  }
+
+  _onTry() {
+    this._phase = 'retry';
+    this._retryOptionId = null;
+  }
+
+  _onCheckAgain() {
+    if (this._phase !== 'retry' || !this._retryOptionId) return;
+    this._finalResult = this.constructor.score(this._data, { selectedOptionId: this._retryOptionId });
+    this._calib('probe', probeEvent(this._data, this._selectedOptionId, 'probe', { retryCorrect: !!this._finalResult.isCorrect }));
+    this._enterFinal();
+    EventBus.emit('question:verdict-final', { questionId: this._data?.id ?? null });
+  }
+
+  _onReasonPick(id) {
+    if (this._reasonLocked) return;
+    if (assessLike(this._mode) && this._revealed) return;
+    this._reasonId = id;
+    if (assessLike(this._mode)) EventBus.emit('interaction:question', { questionId: this._data.id, state: this.getState() });
+  }
+
+  _onReasonConfirm() {
+    if (!this._reasonId || this._reasonLocked) return;
+    this._reasonLocked = true;
+    const ev = reasonEvent(this._data, this._reasonId, this._finalCorrect());
+    if (this._retryOptionId) ev.retried = true;
+    this._calib('reason', ev);
+  }
+
+  _onRecall(answer) {
+    if (this._recallAnswer) return;
+    this._recallAnswer = answer;
+    this._calib('recall', recallEvent(this._data, answer === 'yes'));
+  }
+
+  /** The world the probe of the current first pick names (option probe.world), if any. */
+  _probeWorld() {
+    const opt = (this._data?.options || []).find((o) => o?.id === this._selectedOptionId);
+    const w = opt?.probe && typeof opt.probe === 'object' ? opt.probe.world : null;
+    return typeof w === 'string' && w ? w : null;
+  }
+
+  /** Turn the question's own sim to `world` (worldTurn on its frame), then log `world`. */
+  async _turnWorld(world, via) {
+    const scene = this._simScene;
+    if (!world || !hasWorld(scene, world) || this._worldBusy) return false;
+    const from = matchWorld(scene);
+    const frame = this.shadowRoot?.querySelector('.q-sim-host-container') || this.shadowRoot?.getElementById('q-sim-host');
+    this._worldBusy = true;
+    let ok = false;
+    this._scrollToSimCard();
+    try {
+      await worldTurn(frame, () => { ok = scene.setWorld(world, { source: via }) !== false; }, { look: this.look || 'quill' });
+    } catch (err) { console.warn('setWorld failed', err); }
+    this._worldBusy = false;
+    if (ok) this._calib('world', { questionId: this._data?.id ?? null, world, from, via });
+    return ok;
+  }
+
+  async _onWorld() {
+    const w = this._whatIf;
+    if (await this._turnWorld(w?.world, 'whatIf')) this._worldShown = true;
+  }
+
+  async _onProbeWorld() {
+    if (await this._turnWorld(this._probeWorld(), 'probe')) this._probeWorldShown = true;
+  }
+
+  _stakeTpl({ compact = true, label } = {}) {
+    if (!this._data?.confidence || this._ctx?.previewOnly) return '';
+    const locked = this._revealed || (this._data.recall === 'commit' && !assessLike(this._mode) && this._phase !== 'recall');
+    return html`<stake-chip class="tk-stake" ?compact=${compact} .label=${label || 'How sure are you?'} .value=${this._confidence ?? null}
+      ?disabled=${locked} @stake-chosen=${(e) => this._onStake(e.detail.level)}></stake-chip>`;
+  }
+
+  /** Before Check: the assess reason pick and the stake chip (in that order). */
+  _renderPreCheck() {
+    if (!this._thinking || this._phase === 'recall') return '';
+    const d = this._data;
+    const f = features(d, this._mode);
+    const assessReasons = assessLike(this._mode) && f.reasons;
+    if (this._revealed && !assessReasons && !d.confidence) return '';
+    return html`
+      ${assessReasons ? reasonPicker({
+        look: this.look, mode: 'assess', reasons: f.reasons, selected: this._reasonId, locked: this._revealed,
+        name: d.id, onPick: (id) => this._onReasonPick(id),
+      }) : ''}
+      ${this._stakeTpl()}
+    `;
+  }
+
+  /** Probe / retry card (verdict withheld). */
+  _renderProbe() {
+    if (this._phase !== 'probe' && this._phase !== 'retry') return '';
+    return probeCard({
+      look: this.look, text: this._probeText, phase: this._phase, canCheck: !!this._retryOptionId,
+      onTry: () => this._onTry(), onCheck: () => this._onCheckAgain(),
+      canWorld: hasWorld(this._simScene, this._probeWorld()), worldShown: this._probeWorldShown,
+      onWorld: () => this._onProbeWorld(),
+    });
+  }
+
+  /** With the final verdict: whatIf, Prove it, Was yours among them. */
+  _renderAfterVerdict() {
+    if (!this._thinking || !this._verdictShown) return '';
+    const d = this._data;
+    const w = this._whatIf;
+    const prove = wantsProve(d, this._mode, this._finalCorrect());
+    const kind = this._reasonLocked ? stampKind(d, this._reasonId) : null;
+    const picked = (d.reasons || []).find((r) => r.id === this._reasonId);
+    return html`
+      ${w ? whatIfCard({
+        text: w.text, canWorld: hasWorld(this._simScene, w.world),
+        worldShown: this._worldShown, onWorld: () => this._onWorld(),
+      }) : ''}
+      ${prove ? reasonPicker({
+        look: this.look, mode: 'prove', reasons: d.reasons, selected: this._reasonId, locked: this._reasonLocked,
+        theOne: kind === 'lucky' ? d.correctReasonId : null, name: d.id,
+        onPick: (id) => this._onReasonPick(id), onConfirm: () => this._onReasonConfirm(),
+        onSkip: () => { this._proveLeft = true; }, skipped: this._proveLeft,
+        stampTpl: kind ? html`<skill-stamp kind=${kind}></skill-stamp>` : '',
+        feedback: this._reasonLocked ? picked?.feedback : '',
+      }) : ''}
+      ${features(d, this._mode).recall ? recallAsk({ answer: this._recallAnswer, onAnswer: (a) => this._onRecall(a) }) : ''}
+    `;
+  }
+
   _handleSelect(id) {
+    if (this._phase === 'retry') { this._retryOptionId = id; return; }
     this._selectedOptionId = id;
 
     // Broadcast interaction to the TestEngine for analytics or enabling 'Next' button
@@ -543,7 +923,7 @@ export class MCQSingle extends LookMixin(LitElement) {
     if (!sim?.src) return;
     const isSetup = sim.role === 'setup';
     if (!isSetup) this._maybeObserveSimCard();
-    if (!isSetup && !this._revealed) return;
+    if (!isSetup && !this._explainShown) return;
     if (this._simScene || this._simMounting || this._simFailed) return;
     const host = this.shadowRoot?.getElementById('q-sim-host');
     if (!host) return;
@@ -564,8 +944,15 @@ export class MCQSingle extends LookMixin(LitElement) {
       });
   }
 
+  connectedCallback() {
+    super.connectedCallback?.();
+    EventBus.on(HOLD_EVENT, this._onHold);
+    EventBus.emit(HOLD_ASK, {});
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback?.();
+    EventBus.off(HOLD_EVENT, this._onHold);
     destroyQuestionSimulation(this._simScene);
     this._simScene = null;
     this._simCardObserver?.disconnect();
@@ -610,7 +997,7 @@ export class MCQSingle extends LookMixin(LitElement) {
    *  identical helper (see its comment for why this has to be a fixed,
    *  scroll-position-independent badge rather than an inline hint). */
   _maybeObserveSimCard() {
-    if (this._simCardObserver || this._simCardVisible || !this._revealed) return;
+    if (this._simCardObserver || this._simCardVisible || !this._explainShown) return;
     const card = this.shadowRoot?.querySelector('.q-sim-card');
     if (!card) return;
     this._simCardObserver = new IntersectionObserver((entries) => {
@@ -624,6 +1011,21 @@ export class MCQSingle extends LookMixin(LitElement) {
     this._simCardObserver.observe(card);
   }
 
+  /** The verdict and the held line, brought on screen (nothing moves when they already show). */
+  _scrollHeld() {
+    const box = this.shadowRoot?.querySelector('question-explanation');
+    if (!box?.isConnected) return;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // After the verdict settles (banner, Prove it, held line), so the measure is final.
+    setTimeout(() => {
+      const el = box.shadowRoot?.querySelector('.qx-held') || box;
+      const r = el.getBoundingClientRect();
+      const room = window.innerHeight - 120; // the lesson nav bar sits over the bottom
+      if (r.top >= 0 && r.bottom <= room) return;
+      el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
+    }, 350);
+  }
+
   _scrollToSimCard() {
     this.shadowRoot?.querySelector('.q-sim-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -632,7 +1034,7 @@ export class MCQSingle extends LookMixin(LitElement) {
    *  sim card — mirrors QuestionBase.js's identical helper. */
   _renderSimFab() {
     const sim = this._data?.simulation;
-    if (!sim?.src || sim.role === 'setup' || !this._revealed || this._simCardVisible) return '';
+    if (!sim?.src || sim.role === 'setup' || !this._explainShown || this._simCardVisible) return '';
     return html`
       <button type="button" class="q-sim-fab" @click=${() => this._scrollToSimCard()}>
         <span style="font-size: 1.1rem;">${brandIcon('scene')}</span> See it happen <span aria-hidden="true">↓</span>
@@ -654,7 +1056,7 @@ export class MCQSingle extends LookMixin(LitElement) {
     if (!sim?.src) return html``;
     const role = sim.role === 'setup' ? 'setup' : 'explanation';
     if (role !== slot) return html``;
-    if (role === 'explanation' && !this._revealed) return html``;
+    if (role === 'explanation' && !this._explainShown) return html``;
     const controlsTemplate = this._simSceneClass
       ? renderSimControls(
           this._simSceneClass,
@@ -691,7 +1093,7 @@ export class MCQSingle extends LookMixin(LitElement) {
     // and setup-sim visibility is the one with a reported bug to fix.
     if (hasSetupSim) {
       return html`
-        <div class="${blockLayoutClass(null, sim)}">
+        <div class="${blockLayoutClass(null, sim)} q-companion">
           <div class="cb-text">${content}</div>
           ${this._renderCompanionSimulation('setup')}
         </div>
@@ -703,7 +1105,7 @@ export class MCQSingle extends LookMixin(LitElement) {
     // immediate side-by-side treatment as a setup sim.
     if (graph) {
       return html`
-        <div class="${blockLayoutClass(null, graph)}">
+        <div class="${blockLayoutClass(null, graph)} q-companion">
           <div class="cb-text">${content}</div>
           ${renderGraphCard({ hostId: 'q-graph-host' })}
         </div>
@@ -713,7 +1115,7 @@ export class MCQSingle extends LookMixin(LitElement) {
     // `diagram` gets the same immediate treatment as `graph` above.
     if (diagram) {
       return html`
-        <div class="${blockLayoutClass(null, diagram)}">
+        <div class="${blockLayoutClass(null, diagram)} q-companion">
           <div class="cb-text">${content}</div>
           ${renderDiagramCard({ hostId: 'q-diagram-host' })}
         </div>
@@ -749,7 +1151,8 @@ export class MCQSingle extends LookMixin(LitElement) {
 
   _renderPlainPanel() {
     const d = this._data;
-    const result = this._revealed && this._result ? this._result : null;
+    const result = this._verdictShown && this._shownResult ? this._shownResult : null;
+    const gate = this._phase === 'recall';
     const stack = !!(d.image?.src || d.graph || d.diagram || (d.simulation?.src && d.simulation.role === 'setup'));
     return html`
       <div class="qp-layout ${stack ? 'qp-stack' : ''}">
@@ -759,9 +1162,12 @@ export class MCQSingle extends LookMixin(LitElement) {
         </div>
         <section class="qp-panel" aria-label="Your answer">
           <p class="qp-panel-head">Choose one</p>
-          ${this._renderOptions()}
-          ${!this._revealed ? renderPanelCheck(d.id, !!this._selectedOptionId) : ''}
+          ${gate ? this._renderGate() : this._renderOptions()}
+          ${this._renderPreCheck()}
+          ${!this._revealed && !gate ? renderPanelCheck(d.id, !!this._selectedOptionId) : ''}
+          ${this._renderProbe()}
           ${renderPanelVerdict(result)}
+          ${this._renderAfterVerdict()}
           ${renderPanelHints(hintTexts(d), this._hintLevel, this._revealed, () => { this._hintLevel++; })}
         </section>
         <div class="qp-explain">${result ? html`
@@ -769,7 +1175,7 @@ export class MCQSingle extends LookMixin(LitElement) {
             .explanation=${d.explanation}
             .explanationSlide=${d.explanationSlide}
             .bundleId=${this._ctx?.bundleId}
-            ?revealed=${this._revealed}
+            ?revealed=${this._explainRevealed}
           ></question-explanation>
           ${this._renderCompanionSimulation('explanation')}
         ` : ''}</div>
@@ -782,12 +1188,23 @@ export class MCQSingle extends LookMixin(LitElement) {
     return html`
       <ul class="options-list" role="radiogroup" aria-labelledby="stem">
         ${this._options.map((opt, i) => {
-          const isSelected = this._selectedOptionId === opt.id;
-          const disabled = this._revealed;
+          // Thinking layer: in a retry the learner's new pick is the selection
+          // and the options open again; the verdict marks wait for the final
+          // check and land on the final pick. Without the fields every value
+          // below is what it always was (_phase stays 'pick').
+          const retry = this._phase === 'retry';
+          const finalId = finalPick(this._selectedOptionId, this._retryOptionId);
+          const shownId = retry ? this._retryOptionId : (this._verdictShown ? finalId : this._selectedOptionId);
+          const verdict = this._verdictShown;
+          const isSelected = shownId === opt.id;
+          const disabled = this._revealed && !retry;
           const isActualCorrect = opt.id === this._data.correctOptionId;
-          const isCorrectMark = this._revealed && isActualCorrect;
-          const isIncorrectMark = this._revealed && isSelected && !isActualCorrect;
-          const isDim = this._revealed && !isSelected && !isActualCorrect;
+          const marks = optionMarks({ verdict, held: this._held, selected: isSelected, isCorrect: isActualCorrect });
+          const isCorrectMark = marks.correct;
+          const isIncorrectMark = marks.wrong;
+          const isDim = marks.dim;
+          const firstTag = this._thinking && this._revealed && opt.id === this._selectedOptionId
+            && (this._phase === 'probe' ? 'Your pick' : retry || (this._retryOptionId && finalId !== opt.id) ? 'First pick' : '');
           
           return html`
             <li 
@@ -802,13 +1219,14 @@ export class MCQSingle extends LookMixin(LitElement) {
                 .checked="${isSelected}"
                 ?disabled="${disabled}"
                 @change="${() => this._handleSelect(opt.id)}"
-                aria-label="${opt.text?.en || opt.text}"
+                aria-label="${speakable(opt.text?.en || opt.text)}"
               />
               <span class="opt-key" aria-hidden="true">${optionKeyLetter(i)}</span>
               <div class="option-text">
                 <markdown-renderer ?inline=${this._usesPlainPanel()} .content="${opt.text?.en || opt.text}"></markdown-renderer>
                 ${isCorrectMark ? html`<span class="verdict-tag good">Correct answer</span>` : ''}
                 ${isIncorrectMark ? html`<span class="verdict-tag bad">${brandCopy('wrongTag', 'Incorrect')}</span>` : ''}
+                ${firstTag && !isIncorrectMark ? html`<span class="opt-tag">${firstTag}</span>` : ''}
               </div>
             </li>
           `;
@@ -817,21 +1235,34 @@ export class MCQSingle extends LookMixin(LitElement) {
     `;
   }
 
+  /** The recall gate in place of the options (recall: "commit"). */
+  _renderGate() {
+    return recallGate({
+      look: this.look,
+      stakeTpl: this._data.confidence ? this._stakeTpl({ compact: false, label: 'How sure are you of it?' }) : '',
+      onCommit: () => this._onCommit(),
+    });
+  }
+
   _renderContent() {
     if (this._usesPlainPanel()) return this._renderPlainPanel();
+    const shown = this._verdictShown ? this._shownResult : null;
     return html`
       ${this._renderStem()}
-      ${this._renderOptions()}
-      ${this._revealed && this._result ? html`
+      ${this._phase === 'recall' ? this._renderGate() : this._renderOptions()}
+      ${this._renderPreCheck()}
+      ${this._renderProbe()}
+      ${shown ? html`
         <feedback-banner
-          .type="${this._result.isCorrect ? 'correct' : 'incorrect'}"
-          .message="${this._result.feedback || ''}"
+          .type="${shown.isCorrect ? 'correct' : 'incorrect'}"
+          .message="${shown.feedback || ''}"
         ></feedback-banner>
+        ${this._renderAfterVerdict()}
         <question-explanation
           .explanation=${this._data.explanation}
           .explanationSlide=${this._data.explanationSlide}
           .bundleId=${this._ctx?.bundleId}
-          ?revealed=${this._revealed}
+          ?revealed=${this._explainRevealed}
         ></question-explanation>
         ${this._renderCompanionSimulation('explanation')}
       ` : ''}

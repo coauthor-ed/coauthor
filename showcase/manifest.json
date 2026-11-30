@@ -1,0 +1,20 @@
+{
+  "bundleId": "coauthor-showcase",
+  "title": {
+    "en": "CoAuthor showcase"
+  },
+  "description": {
+    "en": "Examples shown on the first screen and in the tour. Not a course: it is never listed or enrolled."
+  },
+  "modules": [],
+  "lessons": [
+    "lessons/try-mw/lesson.json",
+    "lessons/try-dp/lesson.json",
+    "lessons/try-sd/lesson.json",
+    "lessons/try-practice/lesson.json",
+    "lessons/try-mm/lesson.json",
+    "lessons/try-fs/lesson.json"
+  ],
+  "tests": [],
+  "banks": []
+}

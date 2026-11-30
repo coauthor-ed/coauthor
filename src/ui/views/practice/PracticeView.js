@@ -28,7 +28,7 @@ import hostCss from './styles/host.css.js';
 import chaiCss from '../../../core/chai/chai.css.js';
 import jugnuCss from '../../../core/chai/jugnu.css.js';
 import map from './screens/map.js';
-import runScreen, { fogWalk, reviewWalk } from './screens/run.js';
+import runScreen, { fogWalk, reviewWalk, surpriseWalk } from './screens/run.js';
 import end from './screens/end.js';
 import fogEnd from './screens/fogend.js';
 import streak from './screens/streak.js';
@@ -49,8 +49,8 @@ const sheets = () => {
   return SHEETS;
 };
 
-const TRAIL = { '': null, map, run: runScreen, fog: fogWalk, end, fogend: fogEnd, streak, badges: cabinet, badge, prologue, epilogue, review: reviewWalk, 'review-end': reviewEnd };
-const PLAIN = { '': reviewHome, review: reviewWalk, 'review-end': reviewEnd };
+const TRAIL = { '': null, map, run: runScreen, fog: fogWalk, end, fogend: fogEnd, streak, badges: cabinet, badge, prologue, epilogue, review: reviewWalk, 'review-end': reviewEnd, surprise: surpriseWalk };
+const PLAIN = { '': reviewHome, review: reviewWalk, 'review-end': reviewEnd, surprise: surpriseWalk };
 
 class PracticeView extends HTMLElement {
   constructor() {
@@ -76,7 +76,7 @@ class PracticeView extends HTMLElement {
     // merge waits until it ends anyway).
     this._onMerged = () => {
       this._booted = null;
-      if (!['run', 'fog', 'review'].includes(this._screen.split('/')[0])) this._queue();
+      if (!['run', 'fog', 'review', 'surprise'].includes(this._screen.split('/')[0])) this._queue();
     };
   }
 
@@ -158,7 +158,7 @@ class PracticeView extends HTMLElement {
     this._measure();
     window.scrollTo(0, 0);
     try {
-      this._cleanup = fn(this._stage, { ...this._query, screen: this._screen, then }) || null;
+      this._cleanup = fn(this._stage, { ...this._query, screen: this._screen, then, trail }) || null;
     } catch (e) {
       ErrorReporter.reportError(e, { component: 'PracticeView', op: 'screen', screen: name });
       this._stage.innerHTML = `<p role="alert" style="padding:16px">${esc(str('view.error'))} <a href="#/">${esc(str('nav.backHome'))}</a></p>`;

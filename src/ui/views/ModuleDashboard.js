@@ -12,6 +12,9 @@ import { LessonModeMixin } from '../../core/mixins/LessonModeMixin.js';
 import { GamificationMixin } from '../../core/mixins/GamificationMixin.js';
 import { LookMixin } from '../../core/mixins/LookMixin.js';
 import '../components/ModuleHeroCard.js';
+import '../components/thinking/ModuleCheck.js';
+import '../components/thinking/ChapterCheckButton.js';
+import { nextStep, entryCheckOf, loadChecks } from '../../core/metacog/modulePlan.js';
 import { moduleLessonRefs, nextLessonIndex } from '../../core/lessonProgressRules.js';
 import { iconCheck, iconStar, iconArrowRight, iconOfflineReady, iconCloudOff } from '../icons/uiIcons.js';
 import { EventBus } from '../../core/EventBus.js';
@@ -670,6 +673,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
           map[r.lessonId] = r;
         }
         this._progressMap = map;
+        await this._loadCheckStep(seq);
       }
     } catch (err) {
       if (seq !== this._loadSeq) return;
@@ -681,6 +685,34 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
   }
 
   /** A part of a several-module bundle links back to its course page. */
+  /** Which module check (if any) the card should offer; decided in core/metacog/modulePlan.js. */
+  async _loadCheckStep(seq) {
+    this._checkPhase = null;
+    try {
+      if (!entryCheckOf(this._moduleData)) return;
+      const refs = moduleLessonRefs(this._moduleData, this._bundleId, CourseSourceManager.expandRef.bind(CourseSourceManager));
+      const allLessonsDone = refs.length > 0 && refs.every((r) => this._progressMap[r]?.completed);
+      const ev = await loadChecks(this.profileId, this.moduleId);
+      if (seq !== this._loadSeq) return;
+      this._checkPhase = nextStep(ev, this.moduleId, { hasCheck: true, allLessonsDone });
+    } catch { this._checkPhase = null; }
+    this.requestUpdate();
+  }
+
+  _renderCheck() {
+    if (!this._checkPhase || !this.profileId) return '';
+    return html`<module-check .moduleData=${this._moduleData} .moduleId=${this.moduleId} .bundleId=${this._bundleId}
+      .profileId=${this.profileId} .phase=${this._checkPhase}
+      @module-check-done=${(e) => { if (e.detail?.phase !== 'entry') this._loadCheckStep(this._loadSeq); }}
+      @module-check-close=${() => this._loadCheckStep(this._loadSeq)}></module-check>`;
+  }
+
+  /** The 2-minute chapter check (C1); the element hides itself until every lesson is done and 5 questions exist. */
+  _renderChapterCheck() {
+    if (!this.profileId || !this._moduleData?.chapterId) return '';
+    return html`<chapter-check-button .moduleRef=${this.moduleId} .profileId=${this.profileId} .moduleData=${this._moduleData}></chapter-check-button>`;
+  }
+
   async _loadCrumb(seq) {
     const manifest = await loadCourseManifest(this._bundleId);
     const mods = manifest?.modules || [];
@@ -753,7 +785,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
     const figsLabel = this._moduleData.keyNumbersLabel?.en || '';
 
     if (this.isStoryMode) {
-      return html`${this._renderCrumb()}${this._renderMap({ displayTitle, kicker, list, refs, nextIndex, routeFor, titleFor })}`;
+      return html`${this._renderCrumb()}${this._renderCheck()}${this._renderChapterCheck()}${this._renderMap({ displayTitle, kicker, list, refs, nextIndex, routeFor, titleFor })}`;
     }
 
     return html`
@@ -772,6 +804,8 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
         .coverSubject=${subjectLabel}
       ></module-hero-card>
 
+      ${this._renderCheck()}
+      ${this._renderChapterCheck()}
       <h2 class="section-title">${plain ? html`Contents${mapped && figsLabel ? html`<span class="section-figs">${figsLabel}</span>` : ''}<span class="section-count">${list.length} ${list.length === 1 ? 'lesson' : 'lessons'}</span>` : 'Lessons'}</h2>
       <ol class="lesson-list ${mapped ? 'mapped' : ''}">
         ${list.map((l, index) => {

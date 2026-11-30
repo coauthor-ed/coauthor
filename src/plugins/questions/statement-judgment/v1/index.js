@@ -11,6 +11,9 @@ import { html, css } from 'lit';
 import { A11yAnnouncer } from '../../../../core/A11yAnnouncer.js';
 import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
+import { EventBus } from '../../../../core/EventBus.js';
+import { HOLD_EVENT, HOLD_ASK } from '../../../../core/components/QuestionExplanation.js';
+import { optionMarks, showsAnswerKey } from '../../../../core/metacog/mcqThinking.js';
 
 export class StatementJudgment extends QuestionBase {
   static styles = [btn3dStyles, feedbackAnimStyles, 
@@ -118,8 +121,14 @@ export class StatementJudgment extends QuestionBase {
     }
   }
 
-  connectedCallback() { super.connectedCallback?.(); }
-  disconnectedCallback() { super.disconnectedCallback?.(); }
+  // P-138 item 3a: a fork retry holds the answer (no TF marks until the retry; mcqThinking showsAnswerKey).
+  connectedCallback() {
+    super.connectedCallback?.();
+    this._onHold ??= (p) => { this._held = !!p?.hold; this.requestUpdate(); };
+    EventBus.on(HOLD_EVENT, this._onHold);
+    EventBus.emit(HOLD_ASK, {});
+  }
+  disconnectedCallback() { super.disconnectedCallback?.(); EventBus.off(HOLD_EVENT, this._onHold); }
 
   reset() { this.init(this._data, this._prng, this._ctx); this.requestUpdate(); }
 
@@ -234,12 +243,14 @@ export class StatementJudgment extends QuestionBase {
       <div class="statements">
         ${(this._order || this._data.statements || []).map(s => {
           const j = this._judgments[s.id];
-          const trueClass = this._isRevealed
-            ? (s.isTrue === true ? 'correct-mark' : (j.tfValue === true ? 'incorrect-mark' : ''))
-            : (j.tfValue === true ? 'selected-true' : '');
-          const falseClass = this._isRevealed
-            ? (s.isTrue === false ? 'correct-mark' : (j.tfValue === false ? 'incorrect-mark' : ''))
-            : (j.tfValue === false ? 'selected-false' : '');
+          // Held: no per-button mark at all; True/False is binary, so a wrong mark gives the answer away.
+          const mark = (v) => {
+            if (!showsAnswerKey({ verdict: true, held: !!this._held })) return j.tfValue === v ? (v ? 'selected-true' : 'selected-false') : '';
+            const m = optionMarks({ verdict: true, selected: j.tfValue === v, isCorrect: s.isTrue === v });
+            return m.correct ? 'correct-mark' : m.wrong ? 'incorrect-mark' : '';
+          };
+          const trueClass = this._isRevealed ? mark(true) : (j.tfValue === true ? 'selected-true' : '');
+          const falseClass = this._isRevealed ? mark(false) : (j.tfValue === false ? 'selected-false' : '');
           return html`
             <div class="stmt" role="group" aria-label="Statement: ${s.text?.en ?? s.id}">
               <div class="stmt-text"><markdown-renderer .content=${s.text?.en ?? s.id}></markdown-renderer></div>

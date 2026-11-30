@@ -4,7 +4,7 @@
 // stale-while-revalidate and serves a cached copy immediately, catching up to
 // new JSON on the NEXT load. A returning student would otherwise run the old
 // engine against new content.
-const CACHE_NAME = 'coauthor-shell-v266';
+const CACHE_NAME = 'coauthor-shell-v438';
 // Bumped alongside CACHE_NAME here: catalog.json removal changed
 // HomeDashboard.js/TestDashboard.js's fetch behavior, but stale-while-
 // revalidate (see staleWhileRevalidate() below) serves whatever's already
@@ -65,6 +65,12 @@ const SHELL_ASSETS = [
   'src/ui/UpdateToast.js',
   'src/ui/pageTurn.js',
   'src/ui/Router.js',
+  'src/ui/first/firstVisit.js',
+  'src/ui/first/FirstScreen.js',
+  'src/ui/first/LessonFragment.js',
+  'src/ui/first/criticalChain.js',
+  'src/ui/first/TryCard.js',
+  'src/ui/first/discoverDoor.js',
   'src/core/resolveTagName.js',
   'src/core/EventBus.js',
   'src/core/PRNG.js',
@@ -81,6 +87,10 @@ const SHELL_ASSETS = [
   'src/core/lessonEntries.js',
   'src/ui/components/MediaWait.js',
   'src/core/shareLinks.js',
+  'src/core/assignment/format.js',
+  'src/core/assignment/clean.js',
+  'src/core/assignment/slip.js',
+  'src/core/assignment/run.js',
   'src/core/InstallPrompt.js',
   'src/core/mathliveConfig.js',
   'src/core/LoadingIndicator.js',
@@ -95,6 +105,7 @@ const SHELL_ASSETS = [
   'src/core/mixins/LookMixin.js',
   'src/core/components/stageAnswer.js',
   'src/core/components/narrationCover.js',
+  'src/core/components/canvasFocus.js',
   'src/looks/quill/reactor.js',
   'src/looks/quill/stage.js',
   'src/looks/quill/brand.js',
@@ -105,6 +116,7 @@ const SHELL_ASSETS = [
   'src/looks/plain/brand.js',
   'src/looks/comic/look.css',
   'src/core/comic/comicPanels.js',
+  'src/core/narration/lensCover.js',
   'src/simulations/base/kit/looks/plain.js',
   'src/simulations/base/kit/TapLight.js',
   'vendor/fonts/plain-fonts.css',
@@ -160,6 +172,7 @@ const SHELL_ASSETS = [
   'src/core/DeviceIdentity.js',
   'src/core/GamificationService.js',
   'src/core/LessonModeManager.js',
+  'src/core/i18nProvider.js',
   'src/core/PracticeTestBuilder.js',
   'src/core/ShowcaseService.js',
   'src/core/SimViewPrefs.js',
@@ -169,6 +182,7 @@ const SHELL_ASSETS = [
   'src/core/themePref.js',
   'src/core/themeBoot.js',
   'src/core/UpdateManager.js',
+  'src/core/appVersion.js',
   'src/core/basePath.js',
   'src/core/components/PluginErrorBoundary.js',
   'src/core/hydrateProseRefs.js',
@@ -189,6 +203,7 @@ const SHELL_ASSETS = [
   'src/core/mixins/LessonModeMixin.js',
   'src/engines/lesson/POEController.js',
   'src/ui/components/GuideHelp.js',
+  'src/ui/components/NameStep.js',
   'src/ui/components/ModuleHeroCard.js',
   'src/ui/components/ProgressRing.js',
   'src/ui/components/StreakBadge.js',
@@ -198,10 +213,23 @@ const SHELL_ASSETS = [
   'src/ui/sharedStyles.js',
   'src/ui/views/HomeDashboard.js',
   'src/ui/views/AddCourseView.js',
+  'src/ui/views/TasteView.js',
+  'src/core/TasteService.js',
+  // A child's "Open here" link and the console's Allow? prompt (parent-device sec 6.4).
+  'src/ui/views/ApproveLinkView.js',
+  'src/ui/components/ConsoleAskPrompt.js',
   'src/ui/views/LessonSession.js',
   'src/ui/views/ModuleDashboard.js',
   'src/ui/views/CourseDashboard.js',
   'src/ui/views/TestSession.js',
+  'src/ui/views/CheckView.js',
+  'src/ui/views/AssignmentView.js',
+  'src/ui/views/SlipIntakeView.js',
+  'src/ui/components/AssignmentSlipCard.js',
+  'src/ui/components/thinking/CheckResult.js',
+  'src/ui/components/thinking/ChapterCheckButton.js',
+  'src/core/metacog/check.js',
+  'src/core/metacog/checkRun.js',
   // Q-94 practice game (Lamp Trail; plain Daily review), lazy via AppShell.
   'src/core/practice/index.js',
   'src/core/practice/plan.js',
@@ -210,9 +238,77 @@ const SHELL_ASSETS = [
   'src/core/practice/eligibility.js',
   'src/core/migrations/012-question-attempts.js',
   'src/core/migrations/013-feedback.js',
+  'src/core/migrations/014-calibration-events.js',
+  'src/core/migrations/015-teacher-assignments.js',
+  'src/core/assignment/teach.js',
+  'src/core/assignment/teacherResponse.js',
+  'src/ui/views/TeachView.js',
+  'src/ui/components/teach/teachStyles.js',
+  'src/ui/components/teach/TeachHome.js',
+  'src/ui/components/teach/TeachBuilder.js',
+  'src/ui/components/teach/TeachPicker.js',
+  'src/ui/components/teach/TeachPreview.js',
+  'src/ui/components/teach/teachLook.js',
+  'src/ui/components/teach/TeachSend.js',
+  'src/ui/components/teach/QuestionForm.js',
+  'src/ui/components/teach/ClassView.js',
+  'src/ui/components/teach/PasteSheet.js',
+  'src/ui/components/teach/widgets/widgetStyles.js',
+  'src/ui/components/teach/widgets/TeachText.js',
+  'src/ui/components/teach/widgets/TeachNumber.js',
+  'src/ui/components/teach/widgets/TeachChoices.js',
+  'src/ui/components/teach/widgets/TeachAnswers.js',
+  'src/ui/components/teach/widgets/TeachBlanks.js',
+  'src/ui/components/teach/widgets/TeachPoints.js',
+  'src/core/metacog/calibration.js',
+  'src/core/metacog/askBeats.js',
+  'src/core/metacog/recallSlot.js',
+  'src/core/metacog/arms.js',
+  'src/core/metacog/modulePlan.js',
+  'src/core/metacog/measure.js',
+  'src/ui/components/thinking/ModuleCheck.js',
+  'src/core/metacog/stakes.js',
+  'src/core/metacog/surprise.js',
+  'src/core/components/thinking/StakeChip.js',
+  'src/core/components/thinking/SurpriseJar.js',
+  'src/core/metacog/compass.js',
+  'src/core/components/thinking/CalibrationCompass.js',
+  'src/core/metacog/routeMap.js',
+  'src/core/components/thinking/RouteMap.js',
+  'src/core/metacog/toolBelt.js',
+  'src/core/components/thinking/ToolBelt.js',
+  'src/core/metacog/teachQuill.js',
+  'src/core/components/thinking/TeachQuill.js',
+  'src/core/metacog/mcqThinking.js',
+  'src/core/schemaParts.js',
+  'src/core/schemaCheck.js',
+  'src/core/assignment/build.js',
+  'src/core/assignment/classRoll.js',
+  'src/core/assignment/paste.js',
+  'src/core/assignment/prompt.js',
+  'src/core/metacog/chainOrder.js',
+  'src/core/components/thinking/SkillStamp.js',
+  'src/core/components/thinking/choiceThinking.js',
+  'src/core/components/thinking/UnderstandRate.js',
+  'src/core/metacog/descriptiveThinking.js',
+  'src/core/components/thinking/descriptiveThinking.js',
+  'src/core/metacog/predictGrid.js',
+  'src/core/components/thinking/worldTurn.js',
+  'src/core/components/thinking/WorldLever.js',
+  'src/core/components/thinking/BreakIt.js',
+  'src/core/components/thinking/simWorlds.js',
+  'src/core/metacog/evidenceBoard.js',
+  'src/core/metacog/museum.js',
+  'src/core/MuseumService.js',
+  'src/core/components/thinking/MuseumShelf.js',
+  'src/ui/components/MuseumSheet.js',
+  'src/core/branching/route.js',
+  'src/core/branching/spine.js',
   'src/core/practice/run.js',
   'src/core/practice/derive.js',
   'src/core/practice/records.js',
+  'src/core/parentSettings.js',
+  'src/core/sync/metaRows.js',
   'src/core/sync/mergeRules.js',
   'src/core/sync/SyncFileService.js',
   'src/config/syncRelays.js',
@@ -258,7 +354,18 @@ const SHELL_ASSETS = [
   'src/ui/views/practice/screens/tale.js',
   'src/ui/views/practice/screens/home.js',
   'src/ui/views/practice/screens/review.js',
-  'src/ui/views/practice/screens/fogMarkup.js'
+  'src/ui/views/practice/screens/fogMarkup.js',
+  // Welcome page (landing revamp) and the first-visit device role.
+  'src/ui/views/LandingView.js',
+  'src/ui/views/landing/heroQuill.js',
+  'src/ui/views/landing/landingArt.js',
+  'src/ui/views/landing/landingBeats.js',
+  'src/ui/views/landing/landingDescriptive.js',
+  'src/ui/views/landing/landingMore.js',
+  'src/ui/views/landing/landingStyles.js',
+  'src/ui/views/landing/landingStylesDescriptive.js',
+  'src/ui/views/landing/landingStylesMore.js',
+  'src/core/deviceRole.js'
 ].map((p) => BASE + p);
 
 self.addEventListener('install', (event) => {
@@ -295,6 +402,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'skipWaiting') {
     self.skipWaiting();
+    return;
+  }
+  // App version for the student menu (src/core/appVersion.js). A waiting
+  // worker answers too, so the page can name the downloaded version.
+  if (event.data && event.data.type === 'get-version') {
+    const reply = { type: 'version', version: CACHE_NAME };
+    const port = event.ports && event.ports[0];
+    if (port) port.postMessage(reply);
+    else if (event.source && event.source.postMessage) event.source.postMessage(reply);
   }
 });
 
@@ -312,7 +428,15 @@ self.addEventListener('message', (event) => {
  * network every single time, which is what made a remote course source
  * feel persistently slow even after the first load warmed the cache.
  */
+//
+// Exception: a request made with `cache: 'reload'` (ContentLoader's
+// `fresh` option, e.g. the practice-test wizard's bank listing) is asking
+// for the server's current copy, so it goes network-first: a good GET
+// response replaces the cached entry under the same request (no new
+// entries) and is returned; the cached copy answers only when the network
+// fails, so offline still works.
 function staleWhileRevalidate(request, cacheName) {
+  if (request.cache === 'reload') return networkFirstReload(request, cacheName);
   return caches.open(cacheName).then((cache) =>
     cache.match(request).then((cached) => {
       const network = fetch(request).then((networkResponse) => {
@@ -325,6 +449,16 @@ function staleWhileRevalidate(request, cacheName) {
       }).catch(() => cached);
       return cached || network;
     })
+  );
+}
+
+/** The `cache: 'reload'` branch of staleWhileRevalidate() above. */
+function networkFirstReload(request, cacheName) {
+  return caches.open(cacheName).then((cache) =>
+    fetch(request).then((networkResponse) => {
+      if (networkResponse.ok && request.method === 'GET') cache.put(request, networkResponse.clone());
+      return networkResponse;
+    }).catch(() => cache.match(request).then((cached) => cached || Promise.reject(new TypeError('offline and not cached'))))
   );
 }
 
@@ -513,6 +647,9 @@ self.addEventListener('fetch', (event) => {
     // so a background fetch would only ever waste a request on a guaranteed
     // 404. A miss falls through to the normal CONTENT_CACHE
     // stale-while-revalidate path for genuinely local content, unchanged.
+    // A `cache: 'reload'` request (ContentLoader `fresh`) still answers from
+    // a bridged entry: it has no real network copy to prefer, and keeping it
+    // first keeps bridged content working offline too.
     event.respondWith(
       caches.open(BRIDGE_CACHE)
         .then((bridge) => bridge.match(event.request, { ignoreSearch: true }))

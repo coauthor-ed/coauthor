@@ -2,7 +2,9 @@ import { html, css } from 'lit';
 import { QuestionBase } from '../../../../core/components/QuestionBase.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 import { EventBus } from '../../../../core/EventBus.js';
+import { I18N } from '../../../../core/schemaParts.js';
 import { parseAnswer, matchWrongValue, escapeOutsideMath, nextValue, spokenValue, ANSWER_FORMS, PARSE_FEEDBACK, EPS } from './lib/answer.js';
+import { validDp, dpMatch } from '../../../../core/math/rounding.js';
 
 /**
  * <numeric-value-v1> — Numeric answer question plugin.
@@ -20,21 +22,46 @@ export class NumericValue extends QuestionBase {
     properties: {
       id: { type: "string" },
       type: { const: "numeric-value@1" },
-      stem: { type: "object" }, // { en: "..." }
+      stem: I18N, // { en: "..." }
       expectedValue: { type: "number" },
-      tolerance: { type: "number" },
+      tolerance: { type: "number", minimum: 0 },
+      explanation: I18N, // optional worked-solution prose
       unit: { type: "string" },
       simulation: { type: "object" }, // { src, position?, role? } — optional companion sim (rendered by QuestionBase); role: "setup" (default "explanation") shows it immediately alongside the stem instead of gated behind reveal
       graph: { type: "object" }, // { functions?: [{expression, label?, color?}], points?: [{x,y,label?}], xDomain, yDomain, xLabel?, yLabel?, position? } — optional companion graph (rendered by QuestionBase, mutually exclusive with simulation/image), always shown immediately, never reveal-gated
       answerForm: { enum: ["decimal", "fraction"] }, // opt-in on-screen keypad (lib/answer.js); "fraction" adds the fraction bar. Absent: the plain number field, unchanged.
       wrongValues: { type: "array" }, // [{ value: number, tol?: number, feedback: { en } }]: a wrong answer within tol of value shows that feedback (escaped) instead of the generic one. Opt-in.
+      plan: { type: "object" }, // { tools: [{ id, label:{en}, asks:{en} }] (2-6), need: tool id, ask?: {en}, beltId? } - optional "which tool fits?" belt above the answer (Q-135b P-050). Same shape and fading as math-workspace's item plan. Not shown in a test.
+      dp: { type: "integer", minimum: 0, maximum: 10 }, // P-108: also accept expectedValue rounded to dp decimal places (core/math/rounding.js: fewer places fail, more places must round the same and be right to the places typed). Opt-in.
+      estimate: { type: "object" }, // P-108: { kind: sign|size|range, target, prompt?, options?, slack? } - estimate before the answer, same shape as math-workspace's; never scored, the outcome shows after Check. Not shown when hints are hidden (tests).
       diagram: { type: "object" } // { points, segments?, angles?, rightAngles?, parallelMarks?, circles?, viewBox?, a11yCaption?, position? } — optional companion geometry figure (see GeometryDiagram.js), mutually exclusive with simulation/image/graph, always shown immediately, never reveal-gated
     }
+  };
+
+  // Teacher-made questions (assignment spec 4.1): data only, read by core/assignment/build.js.
+  static editor = {
+    v: 1,
+    forms: [{
+      id: 'number', label: { en: 'Number' }, help: { en: 'The student types a number. Set how close counts as right.' },
+      fields: [
+        { key: 'stem', widget: 'text', to: 'stem', label: { en: 'Question' }, lines: 3, max: 600, required: true },
+        { key: 'answer', widget: 'number', to: { value: 'expectedValue', unit: 'unit', tolerance: 'tolerance' }, label: { en: 'Answer' }, required: true },
+        { key: 'why', widget: 'text', to: 'explanation', label: { en: 'Why (shown at the end)' }, lines: 3, max: 600 },
+      ],
+      fixed: {}, marks: { default: 1, max: 5 },
+      example: { stem: 'A car goes 120 km in 2 hours. What is its speed in km/h?', answer: { value: 60, unit: 'km/h', tolerance: 0 }, why: 'Speed = distance / time = 120 / 2.' },
+    }],
   };
 
   static styles = [btn3dStyles, feedbackAnimStyles, 
     QuestionBase.styles,
     css`
+      /* The tool belt sits in .input-row (a flex-wrap row) above the field: it takes its own
+         full line, or a container-sized belt shrinks to 0 px wide (QUEUE 1066 / 1068, P-085). */
+      .input-row > tool-belt { flex: 1 0 100%; width: 100%; min-width: 0; }
+      /* The plain answer panel keeps its row on one line (field + unit): with a belt it wraps.
+         A host attribute, not :has(): Firefox does not apply :has() under :host() here. */
+      :host([data-look="plain"][data-belt]) .qp-panel .input-row { flex-wrap: wrap; }
       input[type="number"] {
         padding: 12px 16px;
         font-size: 1.05rem;
@@ -170,12 +197,115 @@ export class NumericValue extends QuestionBase {
       .nv-key.is-point { font-size: 1.9rem; line-height: 1; }
       .nv-key.is-wide { grid-column: span 2; }
       .nv-key.is-wider { grid-column: span 3; }
+      .nv-est { flex: 1 1 100%; width: 100%; margin-bottom: var(--space-2); }
       .nv-key svg { width: 24px; height: 24px; vertical-align: middle; }
       .nv-fkey { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; vertical-align: middle; }
       .nv-fkey i { display: block; width: 12px; height: 10px; border: 2px solid currentColor; border-radius: 3px; }
       .nv-fkey b { display: block; width: 22px; height: 3px; border-radius: 2px; background: currentColor; }
     `,
   ];
+
+  /** P-019: a localized `unit` ({ en }) is resolved to its string here, once,
+   *  so every render site (keypad, input row, plain panel) shows text, never
+   *  "[object Object]". A string unit passes through untouched. The caller's
+   *  data object is not mutated. */
+  init(data, prng, ctx) {
+    this._plan = null;
+    this._planEvents = [];
+    this._est = null;
+    this._estOutcome = null;
+    const u = data?.unit;
+    if (u !== null && typeof u === 'object') {
+      data = { ...data, unit: typeof u.en === 'string' ? u.en : '' };
+    }
+    super.init(data, prng, ctx);
+    if (data?.plan && typeof data.plan === 'object') this._planReady = this._loadPlan();
+    if (data?.estimate && typeof data.estimate === 'object') this._loadEstimate();
+  }
+
+  /** Optional estimate (P-108): math-workspace's <mw-estimate> and the core judge, lazy. */
+  async _loadEstimate() {
+    try {
+      const [, core] = await Promise.all([
+        import('../../math-workspace/v1/lib/estimate.js'),
+        import('../../../../core/math/estimate.js'),
+      ]);
+      this._estCore = core;
+      this.requestUpdate();
+    } catch { /* an extra: the item still works without it */ }
+  }
+
+  _estimateTpl() {
+    const est = this._data?.estimate;
+    if (!est || this._data.hideHints || !customElements.get('mw-estimate')) return '';
+    return html`<mw-estimate class="nv-est" .est=${est} .picked=${this._est} .outcome=${this._estOutcome}
+      ?disabled=${this._isRevealed} @estimate=${(e) => this._onEstimate(e.detail.pick)}></mw-estimate>`;
+  }
+
+  _onEstimate(pick) {
+    if (this._est != null || this._isRevealed) return;
+    this._est = pick;
+    EventBus.emit('interaction:question', { questionId: this._data?.id, state: this.getState() });
+    this.requestUpdate();
+  }
+
+  /** The estimate is never scored: after Check it only says whether it held. */
+  evaluate() {
+    const r = super.evaluate();
+    const est = this._data?.estimate;
+    if (est && this._est != null && this._estCore) {
+      const j = this._estCore.judgeEstimate(est, { ...this._data, estimate: est }, this._est);
+      this._estOutcome = j.right ? 'right' : 'off';
+      this._ctx?.logCalibration?.('math-move', { ref: this._data.id ?? null, data: { itemId: this._data.id ?? null, move: 'estimate', kind: est.kind, right: !!j.right, width: j.width, ratio: j.ratio, finalCorrect: !!r?.isCorrect } });
+      this.requestUpdate();
+    }
+    return r;
+  }
+
+  /** Optional plan belt (P-050): lazy, so an item without `plan` loads nothing extra. */
+  async _loadPlan() {
+    try {
+      const [tb, , cal] = await Promise.all([
+        import('../../../../core/metacog/toolBelt.js'),
+        import('../../../../core/components/thinking/ToolBelt.js'),
+        import('../../../../core/metacog/calibration.js'),
+      ]);
+      this._toolBelt = tb;
+      const c = this._ctx;
+      if (c?.profileId && !c.previewOnly) this._planEvents = await cal.Calibration.list(c.profileId, { kind: 'plan' });
+      this.requestUpdate();
+    } catch { /* the belt is an extra: the item still works without it */ }
+  }
+
+  _planTpl() {
+    const pl = this._data?.plan;
+    if (!pl || !this._toolBelt || this._data.hideHints || !customElements.get('tool-belt')) return '';
+    const key = pl.beltId ?? this._data.id ?? null;
+    const tools = this._toolBelt.belt(pl.tools || [], this._planEvents, key);
+    const need = tools.find((t) => t.id === pl.need);
+    if (!this._plan && need?.inHand && !this._isRevealed) return '';
+    const label = typeof pl.ask === 'string' ? pl.ask : (pl.ask?.en || 'Which tool fits this problem?');
+    return html`<tool-belt mode="pick" .tools=${tools} .picked=${this._plan} .revealRight=${this._plan ? pl.need : null}
+      .label=${label} ?disabled=${!!this._plan}
+      @tool-picked=${(e) => this._onPlan(e.detail)}></tool-belt>`;
+  }
+
+  _onPlan(d) {
+    const pl = this._data?.plan;
+    if (!pl || this._plan || !this._toolBelt) return;
+    this._plan = d.id;
+    const data = this._toolBelt.pickData(pl.beltId ?? this._data.id ?? null, pl.need, d.id, d.level);
+    this._planEvents = [...this._planEvents, { kind: 'plan', at: new Date().toISOString(), data }];
+    this._ctx?.logCalibration?.('plan', { ref: this._data.id ?? null, data: { itemId: this._data.id ?? null, ...data } });
+    EventBus.emit('interaction:question', { questionId: this._data?.id, state: this.getState() });
+    this.requestUpdate();
+  }
+
+  getState() {
+    const s = super.getState();
+    return { ...s, ...(this._plan ? { plan: this._plan } : {}), ...(this._est != null ? { estimate: this._est } : {}) };
+  }
+  setState(s) { super.setState(s); if (s?.plan) this._plan = s.plan; if (s?.estimate != null) this._est = s.estimate; }
 
   /** The opted-in keypad form, or null (the plain number field). */
   _form() {
@@ -276,9 +406,14 @@ export class NumericValue extends QuestionBase {
 
   /** Renders the numeric input control */
   renderInput() {
+    const plan = this._planTpl();
+    const est = this._estimateTpl();
+    // Read by the plain panel CSS (the row wraps under the belt or estimate). Set here, where both are decided.
+    const wraps = !!plan || !!est;
+    if (this.hasAttribute('data-belt') !== wraps) queueMicrotask(() => this.toggleAttribute('data-belt', wraps));
     const form = this._form();
-    if (form) return this._renderKeypad(form);
-    return html`
+    if (form) return html`${plan}${est}${this._renderKeypad(form)}`;
+    return html`${plan}${est}
       <input
         type="number"
         step="any"
@@ -294,6 +429,18 @@ export class NumericValue extends QuestionBase {
    *  Items with neither `answerForm` nor `wrongValues` take _scoreLegacy()
    *  unchanged (Q-123: byte-identical to before). */
   static score(itemData, response) {
+    const r = NumericValue._scoreCore(itemData, response);
+    if (r.isCorrect || !validDp(itemData?.dp)) return r;
+    // P-108 dp: the value rounded to dp places also counts (a typed decimal only;
+    // a fraction is checked exactly above).
+    if (!dpMatch(response, itemData.expectedValue, itemData.dp)) return r;
+    const rawFeedback = itemData.correctFeedback;
+    const feedback = typeof rawFeedback === 'object' && rawFeedback !== null ? (rawFeedback.en || '') : (rawFeedback || 'Correct!');
+    return { isCorrect: true, score: 1, feedback, rounded: true };
+  }
+
+  /** The scorer before dp (P-108), unchanged. */
+  static _scoreCore(itemData, response) {
     const form = ANSWER_FORMS.includes(itemData?.answerForm) ? itemData.answerForm : null;
     const hasWrong = Array.isArray(itemData?.wrongValues) && itemData.wrongValues.length > 0;
     if (!form && !hasWrong) return NumericValue._scoreLegacy(itemData, response);

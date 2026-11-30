@@ -4,18 +4,17 @@ import { SHOWCASE_BUNDLE } from '../../../core/ShowcaseService.js';
 import '../../components/TryBlock.js';
 
 /**
- * The explorer stop for long answers (structured-descriptive@1): a drawn
- * answer sheet that coaches itself point by point, then the real question
- * from the showcase bundle to try. The drawn sheet mirrors what the plugin
- * really does: one box per rubric point, keyword matching that reads "not",
- * and a hint for a missed point only (coached mode).
+ * The explorer stop for long answers (semantic-descriptive@1): a drawn
+ * answer sheet that coaches itself, then the real question from the showcase
+ * bundle to try. The drawn sheet mirrors what the plugin really does: ONE
+ * answer box in the student's own words, a checklist of model points
+ * (covered or missing), and a hint for a missing point only.
  */
 
-// Each answer is typed word by word; *word* marks a key word that lights up
-// when the point is checked.
-const P1 = 'Water moves *into* the raisin by *osmosis.*';
-const P2_WRONG = 'Because the raisin gets wet.';
-const P2_FIX = 'There is *less water* inside the raisin than outside, so water moves in.';
+// The answer is typed word by word, in two goes: the first sentence covers
+// one model point, the second is added after the hint.
+const A1 = 'Water moves into the raisin by osmosis.';
+const A2 = 'There is more water outside the raisin than inside it.';
 
 /** Words that appear one after another from `start` seconds; a *key
  *  phrase* (one or more words) lights up at `checkAt` seconds. */
@@ -28,9 +27,9 @@ function typed(text, start, step, checkAt) {
 }
 
 const FEATURES = [
-  ['Split into points', 'The question is broken into the points an examiner looks for. You answer one point at a time.'],
-  ['A hint, not the answer', 'If a point is missing, you get a hint for that point only. Then you fix it yourself.'],
-  ['It reads "not" carefully', 'Writing "water does not move by osmosis" will not earn the osmosis point.'],
+  ['Your own words', 'The coach compares the meaning of your answer with the points an examiner looks for. You do not need the textbook wording.'],
+  ['See what is missing', 'A checklist shows the points you covered and the points you left out.'],
+  ['A hint, not the answer', 'For a point you left out, you get a hint for that point only. Then you fix it yourself.'],
 ];
 
 /**
@@ -38,40 +37,41 @@ const FEATURES = [
  */
 export function stopDescriptive(v) {
   return html`
-    <article class="stop desc-stop" data-rv>
+    <article class="stop desc-stop tall-stop" data-rv>
       <span class="node" aria-hidden="true"></span>
       <div class="copy">
-        <span class="num rv" aria-hidden="true">06</span>
+        <span class="num rv" aria-hidden="true">05</span>
         <span class="tag rv" style="--i:1">${iconClipboard} Explain in words</span>
         <h3 class="display rv" style="--i:2">Long answers, <span class="key">coached.</span></h3>
-        <p class="lede rv" style="--i:3">Most learning apps only check one-word answers. Here you also practise the <b>3-mark and 5-mark answers</b> from your board exam, with help at every step.</p>
+        <p class="lede rv" style="--i:3">Most learning apps only check one-word answers. Here you also practise the <b>3-mark and 5-mark answers</b> from your board exam. The coach compares the meaning of your answer with the model points, right on your phone. Your words are not sent anywhere.</p>
         <ul class="d-feats rv" style="--i:4" role="list">
           ${FEATURES.map(([h, p], i) => html`<li style="--n:${i}"><span class="d-ic" aria-hidden="true">${iconCheck}</span><span><b>${h}</b>${p}</span></li>`)}
         </ul>
-        <p class="d-fine rv" style="--i:5">It looks for key words, so it is a coach, not an examiner. A parent or teacher can still read your answer.</p>
+        <p class="d-fine rv" style="--i:5">It compares meaning and it can be wrong, so it is a coach, not an examiner. For an important answer, ask a parent or teacher to read it too.</p>
       </div>
       <div class="art rv" style="--i:2">
-        <div class="sheet" role="img" aria-label="An answer sheet with two points. The first point is right and gets a tick. The second answer misses the reason, so Quill gives a hint. The student fixes it, and both points get a tick.">
+        <div class="sheet" role="img" aria-label="An answer sheet with one answer box. The student writes one sentence in their own words. A checklist shows one point covered and one point missing, and Quill gives a hint for the missing point. The student adds a sentence, and both points get a tick.">
           <div class="sh-head">
             <p class="sh-q">A dry raisin swells up when you leave it in water. Why?</p>
             <span class="marks" aria-hidden="true"><i class="pip a"></i><i class="pip b"></i><b>2 marks</b></span>
           </div>
-          <div class="pt p1">
-            <span class="pt-label">1. Which way does the water move?</span>
-            <div class="ans-box"><p class="ans">${typed(P1, 0.5, 0.17, 2.0)}</p><span class="tick">${iconCheck}</span></div>
+          <div class="pt">
+            <span class="pt-label">Your answer, in your own words</span>
+            <div class="ans-box"><p class="ans">${typed(A1, 0.5, 0.17, 99)}${typed(A2, 4.7, 0.11, 99)}</p></div>
           </div>
-          <div class="pt p2">
-            <span class="pt-label">2. Why does it move that way?</span>
-            <div class="ans-box"><p class="ans"><span class="wrong">${typed(P2_WRONG, 2.4, 0.12, 9)}</span>${typed(P2_FIX, 4.8, 0.1, 6.3)}</p><span class="tick">${iconCheck}</span></div>
-            <div class="d-hint">
-              <quill-mascot size="mini" .idle=${false} expression="surprised"></quill-mascot>
-              <p><b>Hint for this point</b>Where is there more water: inside the raisin, or outside it?</p>
-            </div>
+          <span class="pt-label pts-label">Points in a full answer</span>
+          <ul class="mpts" role="list">
+            <li class="p1"><span class="ck">${iconCheck}</span><span class="pt-name">Which way the water moves</span></li>
+            <li class="p2"><span class="ck">${iconCheck}</span><span class="pt-name">Why it moves that way</span><span class="miss">Missing</span></li>
+          </ul>
+          <div class="d-hint">
+            <quill-mascot size="mini" .idle=${false} expression="surprised"></quill-mascot>
+            <p><b>Hint for the missing point</b>Where is there more water: inside the raisin, or outside it?</p>
           </div>
-          <p class="sh-say"><quill-mascot size="mini" .idle=${false} expression="heart"></quill-mascot>Both points covered. Full marks!</p>
+          <p class="sh-say"><quill-mascot size="mini" .idle=${false} expression="heart"></quill-mascot>Both points covered. Well explained!</p>
           <button class="replay" @click=${v.replay} aria-label="Play the answer sheet again">${iconArrowRight} Play again</button>
         </div>
-        ${v.question ? html`<try-block class="desc-try" lazy label="Your turn" .data=${v.question} .bundleId=${SHOWCASE_BUNDLE}></try-block>` : ''}
+        ${v.stage || ''}
         <a class="guide-link" href="#/guides/answering-descriptive-questions">${iconGuide} How long answers are checked ${iconArrowRight}</a>
       </div>
     </article>`;

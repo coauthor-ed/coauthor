@@ -9,6 +9,7 @@ import { badgeMarkup } from '../../../../core/chai/badges.js';
 import { esc } from '../ui.js';
 import { fogMarkup } from './fogMarkup.js';
 import { startHref } from '../route.js';
+import { tr, trn } from '../../../../core/i18nProvider.js';
 
 const DOW = () => str('days.short').split(' ');
 
@@ -121,4 +122,84 @@ export function fogCardMarkup({ weekly, fogDone, resume = null }) {
         ${resume ? `<a class="btn is-wide" href="${esc(resume.href || `#/test/${resume.testId}`)}" data-resume>${icon('lamp')} ${esc(str('fogcard.resume'))}</a>` : `<a class="btn is-wide" href="#/practice/fog" data-fog>${icon('lamp')} ${esc(str('fogcard.cta'))}</a>`}`}
     </div>
   </article>`;
+}
+
+/* ---- C2: the surprise jar on the practice home (spec 3.1.2) ---- */
+
+/** Load <surprise-jar> once (it defines itself). */
+export const loadJarView = () => import('../../../../core/components/thinking/SurpriseJar.js');
+
+/** Where a due card leads: a surprise run that starts with that card. */
+export const surpriseHref = (cardId) => `#/practice/surprise${cardId ? `?card=${encodeURIComponent(cardId)}` : ''}`;
+
+/** The one line an empty jar shows (never an empty box). */
+export const jarEmptyLine = () => tr('surprise.jar.empty', 'Your jar is empty. When you feel sure of an answer and it turns out wrong, a surprise card lands here.');
+
+/**
+ * Fill `host` with the jar: the cards (sealed say "opens in N days", due ones
+ * can be tapped), or the one-line help when there are none. `data` is
+ * store.loadJar(). A tap on a due card goes to the surprise run.
+ */
+export async function fillJar(host, data) {
+  if (!host) return;
+  if (!data || !data.cards.length) {
+    host.innerHTML = `<p class="pjar-empty">${esc(jarEmptyLine())}</p>`;
+    return;
+  }
+  await loadJarView();
+  host.innerHTML = '';
+  const el = document.createElement('surprise-jar');
+  el.cards = data.cards;
+  el.titles = data.titles || {};
+  el.now = new Date();
+  el.addEventListener('surprise-open', (e) => { location.hash = surpriseHref(e.detail?.cardId); });
+  host.appendChild(el);
+}
+
+/** "Surprise jar · 2 ready": the chip that opens the jar sheet on a phone. */
+export function jarChipMarkup(due = 0) {
+  const label = due ? trn('surprise.jar.chipReady', due, 'Surprise jar: 1 ready', 'Surprise jar: {n} ready') : tr('surprise.jar.chip', 'Surprise jar');
+  return `<button class="chip pjar-chip ${due ? 'is-ready' : ''}" data-open="jar">${icon('star', 16)} ${esc(label)}</button>`;
+}
+
+/* ---- C2: the end screens' jar news (spec 3.1.3) ---- */
+
+/** An empty, hidden slot; fillSurpriseEnd() fills it when the run touched the jar. */
+export const surpriseEndSlot = () => '<section class="pjar-end panel" hidden aria-live="polite"></section>';
+
+/**
+ * "You cracked 1 surprise" (the crack plays on that card), "2 new surprises
+ * went into your jar" (the cards found in this run), and any card asked again
+ * but not cracked. Nothing at all when the run did not touch the jar.
+ * run: the finished run row (store.lastRun()).
+ */
+export async function fillSurpriseEnd(sec, run, { alive = () => true } = {}) {
+  if (!sec || !run) return;
+  const news = await store.runSurprises(run).catch(() => null);
+  if (!news || !alive() || !sec.isConnected) return;
+  const { found, cracked, retried } = news;
+  if (!found.length && !cracked.length && !retried.length) return;
+  const kept = retried.filter((c) => c.state === 'kept').length, again = retried.length - kept;
+  const lines = [
+    cracked.length ? trn('surprise.end.cracked', cracked.length, 'You cracked 1 surprise.', 'You cracked {n} surprises.') : '',
+    found.length ? trn('surprise.end.found', found.length, '1 new surprise went into your jar. It comes back in 2 days.', '{n} new surprises went into your jar. They come back in 2 days.') : '',
+    again ? trn('surprise.end.again', again, '1 card did not crack this time. You get one more try in a few days.', '{n} cards did not crack this time. You get one more try in a few days.') : '',
+    kept ? trn('surprise.end.kept', kept, '1 card stays in your jar as a puzzle to think about.', '{n} cards stay in your jar as puzzles to think about.') : '',
+  ].filter(Boolean);
+  await loadJarView();
+  if (!alive() || !sec.isConnected) return;
+  sec.innerHTML = `<h2 class="pjar-end-h">${esc(lines[0])}</h2>${lines.slice(1).map((l) => `<p class="pjar-end-p">${esc(l)}</p>`).join('')}`;
+  const el = document.createElement('surprise-jar');
+  el.cards = [...cracked, ...found.filter((c) => !cracked.includes(c)), ...retried];
+  el.titles = news.titles || {};
+  el.now = new Date();
+  sec.appendChild(el);
+  sec.hidden = false;
+  await el.updateComplete;
+  await new Promise((r) => setTimeout(r, 700)); // the screen settles first
+  for (const c of cracked) {
+    if (!alive()) return;
+    await el.crack(c.cardId);
+    await new Promise((r) => setTimeout(r, 400));
+  }
 }

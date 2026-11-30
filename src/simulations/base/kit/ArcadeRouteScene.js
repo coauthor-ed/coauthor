@@ -16,6 +16,10 @@
  * Skins (CONFIG.skin): 'road' (default: an ice road, the item on a sled, barrier doors) and
  * 'rail' (two tracks over the snow, the item on a little train, signal gantries).
  *
+ * Set-piece hooks (a course's own world, ArcadeScene header): drawTrack(ctx, c, t) the ground to the horizon
+ * (helpers: _px, _py, _strip, this.play.scroll); drawSide(ctx, c, x, base, h, a, k, side) one roadside thing (a pine);
+ * drawRunner(ctx, c, x, y, t) what the item rides (sled or wagon).
+ *
  * CONFIG = {
  *   title: 'Work or not? Key run',
  *   groups: [{ id: 'zero', label: 'Zero work', tone?, why? }],   every key leaf
@@ -212,7 +216,7 @@ export class ArcadeRouteScene extends ArcadeScene {
   drawPlay(ctx, c, t) {
     const pl = this.play;
     const rail = this.cfg.skin === 'rail';
-    if (rail) this._drawRail(ctx, c); else this._drawRoad(ctx, c);
+    this.drawTrack(ctx, c, t);
     this._drawSides(ctx, c);
     if (pl.cur && !pl.keyed) this._drawBeam(ctx, c, pl.rx);
     this._drawTrail(ctx, c);
@@ -221,12 +225,20 @@ export class ArcadeRouteScene extends ArcadeScene {
     if (pl.cur) {
       const bob = Math.sin(t * 9) * (rail ? 1 : 2.5);
       const lean = (pl.rx - 340) / 700;
-      if (rail) this._drawEngine(ctx, c, pl.rx, RUN_Y + 14, t);
-      else this._drawSled(ctx, c, pl.rx, RUN_Y + 30, t);
+      this.drawRunner(ctx, c, pl.rx, rail ? RUN_Y + 14 : RUN_Y + 30, t);
       this.drawToken(ctx, c, pl.cur.item, pl.rx, RUN_Y + bob, 190, 58, { glow: !pl.keyed, t, tilt: lean, tint: c.accent, mood: pl.keyed ? 'happy' : pl.gate?.hit && pl.gate.hit.lane < 0 ? 'oops' : 'smile' });
     }
     if (pl.gate) this._drawAsk(ctx, c, pl.gate);
   }
+
+  /** The ground from the horizon to the bottom edge: the ice road, or the two tracks (default per skin). */
+  drawTrack(ctx, c) { if (this.cfg.skin === 'rail') this._drawRail(ctx, c); else this._drawRoad(ctx, c); }
+
+  /** One roadside thing at (x, base), h tall, alpha a; k 0..2 its size class, side -1 left / 1 right. Default: a snow pine. */
+  drawSide(ctx, c, x, base, h, a) { drawPine(ctx, c, x, base, h, a); }
+
+  /** What the item rides, seen from behind, at (x, y): the sled on the road, the last wagon on the rail. */
+  drawRunner(ctx, c, x, y, t) { if (this.cfg.skin === 'rail') this._drawEngine(ctx, c, x, y, t); else this._drawSled(ctx, c, x, y, t); }
 
   /** The ice road: a ploughed strip of packed snow between two banks, its centre line running to the horizon. */
   _drawRoad(ctx, c) {
@@ -276,7 +288,7 @@ export class ArcadeRouteScene extends ArcadeScene {
       const f = 1 / tr.z;
       if (f > F_NEAR) continue;
       const x = this._px(VP_X + tr.side * (236 + tr.k * 30), f);
-      drawPine(ctx, c, x, this._py(f) + 2 * f, (52 + tr.k * 14) * f, Math.min(1, (f - 0.07) * 8));
+      this.drawSide(ctx, c, x, this._py(f) + 2 * f, (52 + tr.k * 14) * f, Math.min(1, (f - 0.07) * 8), tr.k, tr.side);
     }
   }
 

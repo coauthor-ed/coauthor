@@ -1,9 +1,12 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, svg } from 'lit';
 import {
   classify, scoreFullAnswer, detectAnswerMode, normalizeLatexSubscripts,
   extractMathSpans, computeChainConsistency,
+  acceptedList,
 } from 'core/evaluators/semanticSimilarityEvaluator.js';
+import { rubricList, level3List } from '../v1/dataGuards.js';
 import { sdTokens, sdButtons, sdKeyframes } from '../v1/styles.js';
+import { scoreFullAnswerNoEcho } from '../v1/echoGuard.js';
 import { loadEmbedder } from '../v1/modelLoader.js';
 import { makeStepConsistencyChecker } from '../v1/mathConsistency.js';
 import { EventBus } from 'core/EventBus.js';
@@ -21,7 +24,18 @@ import '../../../../ui/components/MarkdownRenderer.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 import { brandIcon } from '../../../../ui/components/LookSlots.js';
 import { countWords, scoreWordLimit, evaluateFormatChecks, scoreFormatChecks, combineScores } from './scoring.js';
-import { blockImageLayoutStyles, blockLayoutClass } from 'core/components/blockImageLayout.js';
+import { blockImageLayoutStyles, companionStackStyles, blockLayoutClass } from 'core/components/blockImageLayout.js';
+import {
+  mustNotHits, verdictsOf, resultExtras, features, sentencesOf, matchWrongIdeas, probePlan, compareMarks,
+  calibrationLine, whatIfVerdict, checkContrast, checkSample, kindPattern, eventData, bestAnchor,
+  MAX_SAMPLES,
+} from 'core/metacog/descriptiveThinking.js';
+import { LookMixin } from 'core/mixins/LookMixin.js';
+import { CourseSourceManager } from 'core/CourseSourceManager.js';
+import { choiceThinkingStyles } from 'core/components/thinking/choiceThinking.js';
+import {
+  descriptiveThinkingStyles, selfMarkPanel, comparePanel, probeCard, examinerStrip,
+} from 'core/components/thinking/descriptiveThinking.js';
 import { mountQuestionDiagram, renderDiagramCard } from 'core/components/diagramHost.js';
 
 const DEFAULT_THRESHOLDS = { high: 0.60, low: 0.40, blank: 0.78 };
@@ -62,7 +76,19 @@ function resolveText(field) {
  * writing question shouldn't pay for a ~23MB model download it has no use
  * for.
  */
-export class SemanticDescriptiveV2 extends LitElement {
+
+// Status marks as SVG, not emoji: emoji are tofu boxes where no emoji font exists (P-077).
+const ICON_PATHS = {
+  ready: svg`<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>`,
+  error: svg`<path d="M12 3.5L21.5 20h-19z"/><path d="M12 10v4.5"/><path d="M12 17.4v.1"/>`,
+  loading: svg`<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>`,
+};
+function statusIcon(state) {
+  const d = ICON_PATHS[state] || ICON_PATHS.loading;
+  return html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">${d}</svg>`;
+}
+
+export class SemanticDescriptiveV2 extends LookMixin(LitElement) {
   static schema = {
     $id: 'semantic-descriptive@2',
     type: 'object',
@@ -91,6 +117,30 @@ export class SemanticDescriptiveV2 extends LitElement {
             level2Template: { type: 'object' },
             accepted: { type: 'array', items: { type: 'string' }, minItems: 1 },
             expectedMath: { type: 'string' },
+            // Q-135c S2 thinking layer (all opt-in; doc in core/metacog/descriptiveThinking.js).
+            // literal (the kit schema exporter evaluates this object alone); = ALL_POINT_KINDS in core/metacog/descriptiveThinking.js
+            kind: { type: 'string', enum: ['definition', 'cause', 'effect', 'mechanism', 'example', 'equation', 'point', 'consequence', 'perspective'] },
+            wrongIdeas: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['id', 'anchors', 'probe'],
+                properties: {
+                  id: { type: 'string' },
+                  anchors: { type: 'array', items: { type: 'string' }, minItems: 1 },
+                  probe: { type: 'object' }, // a probe: { kind: 'ask'|'whatIf'|'contrast', ... }
+                  tag: { type: 'string' }, // kit misconception id
+                  threshold: { type: 'number' },
+                },
+              },
+            },
+            probes: {
+              type: 'object',
+              properties: {
+                missing: { type: ['object', 'array'] }, // a probe or a list (rotates per attempt)
+                partial: { type: ['object', 'array'] },
+              },
+            },
           },
         },
       },
@@ -108,7 +158,11 @@ export class SemanticDescriptiveV2 extends LitElement {
       },
       thresholds: {
         type: 'object',
-        properties: { high: { type: 'number' }, low: { type: 'number' }, blank: { type: 'number' } },
+        properties: {
+          high: { type: 'number' }, low: { type: 'number' }, blank: { type: 'number' },
+          wrongIdea: { type: 'number' }, // Q-135c S2: wrong-idea anchor threshold (copy one value across a bank)
+          whatIf: { type: 'object', properties: { high: { type: 'number' }, low: { type: 'number' } } },
+        },
       },
       mode: { type: 'string', enum: ['full-answer', 'coach'] },
       wordLimit: {
@@ -129,6 +183,33 @@ export class SemanticDescriptiveV2 extends LitElement {
             flags: { type: 'string' },
             weight: { type: 'number' },
             label: { type: 'object' },
+            // Q-135c S2: passes when the pattern does NOT match; with `point` it is a
+            // content rule (a match caps that point at partial, optional ask `probe`).
+            mustNot: { type: 'boolean' },
+            point: { type: 'string' },
+            probe: { type: 'object' },
+          },
+        },
+      },
+      /** Q-135c S2, lesson only, full-answer mode: mark each point yourself
+       *  first, then the machine "second marker"; calibration line. */
+      selfMark: { type: 'boolean' },
+      /** Q-135c S2, lesson only: examiner mode, up to 3 cast sample answers
+       *  to mark before writing. marks values: covered | partial | missed. */
+      samples: {
+        type: 'array',
+        maxItems: 3, // = MAX_SAMPLES (literal for the kit schema exporter)
+        items: {
+          type: 'object',
+          required: ['id', 'text', 'marks'],
+          properties: {
+            id: { type: 'string' },
+            by: { type: 'string' },
+            name: { type: 'object' },
+            avatar: { type: 'string' }, // bundle-relative image
+            text: { type: 'object' },
+            marks: { type: 'object' },
+            note: { type: 'object' },
           },
         },
       },
@@ -152,11 +233,22 @@ export class SemanticDescriptiveV2 extends LitElement {
     _evaluated: { state: true },
     _grading: { state: true },
     _answerSims: { state: true },
+    _ruleHits: { state: true },
     _matchedSentence: { state: true },
     _numericMismatch: { state: true },
     _tier3Complete: { state: true },
     _mathToolsOn: { state: true },
     _chainWarnings: { state: true },
+    // Q-135c S2 thinking layer
+    _selfPhase: { state: true },
+    _selfMarks: { state: true },
+    _selfSentences: { state: true },
+    _cmp: { state: true },
+    _teacher: { state: true },
+    _pattern: { state: true },
+    _probes: { state: true },
+    _probeState: { state: true },
+    _ex: { state: true },
   };
 
   static styles = [btn3dStyles, feedbackAnimStyles, blockImageLayoutStyles,
@@ -231,7 +323,7 @@ export class SemanticDescriptiveV2 extends LitElement {
       .sd-format-check-row.sd-check-fail { color: var(--sd-ink-soft); }
       .sd-math-tools-row { margin-bottom: 8px; }
       .sd-math-toggle {
-        font-family: var(--sd-font); font-weight: var(--fw-heavy); font-size: 12px; padding: 5px 12px;
+        font-family: var(--sd-font); font-weight: var(--fw-heavy); font-size: 13px; padding: 5px 12px;
         border: 2px solid var(--sd-border); border-radius: var(--radius-sm); background: var(--sd-card); color: var(--sd-ink-soft);
         cursor: pointer;
       }
@@ -255,7 +347,7 @@ export class SemanticDescriptiveV2 extends LitElement {
         background: var(--sd-card); display: flex; flex-direction: column; max-height: 260px;
       }
       .sd-answer-preview-label {
-        margin: 0 0 6px; font-size: 10.5px; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em;
+        margin: 0 0 6px; font-size: 13px; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em;
         color: var(--sd-ink-faint); flex-shrink: 0;
       }
       .sd-answer-preview-scroll { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
@@ -265,6 +357,9 @@ export class SemanticDescriptiveV2 extends LitElement {
       }
       .sd-chain-warning code { font-weight: var(--fw-medium); }
     `,
+    companionStackStyles,
+    choiceThinkingStyles,
+    descriptiveThinkingStyles,
   ];
 
   constructor() {
@@ -277,6 +372,7 @@ export class SemanticDescriptiveV2 extends LitElement {
     this._evaluated = false;
     this._grading = false;
     this._answerSims = {};
+    this._ruleHits = {};
     this._matchedSentence = {};
     this._numericMismatch = {};
     this._tier3Complete = false;
@@ -288,6 +384,25 @@ export class SemanticDescriptiveV2 extends LitElement {
     this._attemptId = this._instanceId;
     this._attemptStartedAt = Date.now();
     this._diagramMounted = false;
+    // Q-135c S2 thinking layer (all inert unless the item opts in)
+    this._f = {};
+    this._windows = {};
+    this._ideaHits = {};
+    this._selfPhase = 'write'; // write | marking | compared
+    this._selfMarks = {};
+    this._selfSentences = {};
+    this._pendingSelf = false;
+    this._cmp = null;
+    this._calLine = null;
+    this._passSentences = [];
+    this._teacher = null;
+    this._pattern = null;
+    this._probes = [];
+    this._probeState = {};
+    this._attempt = 0;
+    this._used = [];
+    this._ex = null;
+    this._samples = [];
   }
 
   /** See semantic-descriptive@1's identical methods for the full doc
@@ -316,14 +431,15 @@ export class SemanticDescriptiveV2 extends LitElement {
     this._ctx = isPrng ? (ctx || null) : (prng || null);
     this._data = {
       ...data,
-      rubric: (data.rubric || []).map((r) => ({
+      rubric: rubricList(data.rubric, 'semantic-descriptive@2', data.id).map((r) => ({
         ...r,
+        accepted: acceptedList(r.accepted, 'semantic-descriptive@2 init'),
         label: resolveText(r.label),
         level1: resolveText(r.level1),
         clue: resolveText(r.clue),
         level2Template: resolveText(r.level2Template),
       })),
-      level3: (data.level3 || []).map((s) => ({ ...s, eyebrow: resolveText(s.eyebrow), text: resolveText(s.text) })),
+      level3: level3List(data.level3, 'semantic-descriptive@2', data.id).map((s) => ({ ...s, eyebrow: resolveText(s.eyebrow), text: resolveText(s.text) })),
       thresholds: { ...DEFAULT_THRESHOLDS, ...(data.thresholds || {}) },
       mode: data.mode === 'coach' ? 'coach' : 'full-answer',
       formatChecks: (data.formatChecks || []).map((c) => ({ ...c, label: resolveText(c.label) })),
@@ -335,6 +451,17 @@ export class SemanticDescriptiveV2 extends LitElement {
     // _renderFullAnswerMode() lets the student override either direction.
     this._mathToolsOn = this._data.answerMode === 'math';
     this._hasRubric = this._data.rubric.length > 0;
+    // Q-135c S2: assess = hideHints (as S1); TestEngine passes no ctx, so no writes there.
+    this._f = features(data, { assess: data.hideHints === true, previewOnly: !!this._ctx?.previewOnly });
+    this._hasWrongIdeas = this._data.rubric.some((r) => Array.isArray(r.wrongIdeas) && r.wrongIdeas.length > 0);
+    if (this._f.samples) {
+      this._samples = data.samples.slice(0, MAX_SAMPLES).filter((x) => x && x.id).map((x) => ({
+        ...x,
+        _name: resolveText(x.name) || x.by || 'A classmate',
+        _src: x.avatar ? CourseSourceManager.resolveRef(x.avatar, this._ctx?.bundleId) : '',
+      }));
+      this._ex = { open: this._samples.length > 0, active: 0, marks: {}, results: {} };
+    }
     // Bank-preview, or a pure format/word-limit question with no content
     // rubric at all: no free-text answer to grade against the model, so no
     // need to wake the embedder — see class doc comment.
@@ -360,11 +487,15 @@ export class SemanticDescriptiveV2 extends LitElement {
     } catch (err) {
       this._modelState = 'error';
       this._modelError = err.message;
+      // The raw loader text (paths, flags) means nothing to a learner: log it, show plain words (P-077).
+      console.warn('[semantic-descriptive@2] answer checker did not load:', err);
     }
   }
 
   _onAnswerInput(e) {
     this._fullAnswer = e.target.value;
+    // Q-135c S2: tapped sentences point at the old text; drop them while marking.
+    if (this._selfPhase === 'marking' && Object.keys(this._selfSentences).length) this._selfSentences = {};
     EventBus.emit('interaction:question', { questionId: this._data?.id, state: this.getState() });
   }
 
@@ -452,7 +583,7 @@ export class SemanticDescriptiveV2 extends LitElement {
       && text.includes('$')
       && this._data.rubric.some((r) => r.expectedMath);
     const mathCheckers = needsMathCheck ? await this._loadMathCheckers() : undefined;
-    const results = await scoreFullAnswer(this._embed, text, this._data.rubric, {
+    const results = await scoreFullAnswerNoEcho(this._embed, text, this._data.rubric, resolveText(this._data.prompt), {
       checkMathEquivalence: mathCheckers?.checkMathEquivalence,
       checkStepConsistency: mathCheckers?.checkStepConsistency,
       classifySpan: mathCheckers?.classifySpan,
@@ -466,8 +597,18 @@ export class SemanticDescriptiveV2 extends LitElement {
       numericMismatch[rubricId] = r.numericMismatch;
     }
     this._answerSims = sims;
+    // mustNot caps from the graded text, so checklist/announce/build pre-fill match score().
+    this._ruleHits = mustNotHits(text, this._data.formatChecks);
     this._matchedSentence = matched;
     this._numericMismatch = numericMismatch;
+    // Q-135c S2: the best window per point (for "tap the sentence") and the
+    // wrong ideas that beat the point's own score (route signals + probes).
+    const windows = {};
+    for (const [rubricId, r] of Object.entries(results)) windows[rubricId] = { start: r.start ?? null, len: r.len ?? 0 };
+    this._windows = windows;
+    if (this._hasWrongIdeas) {
+      this._ideaHits = await matchWrongIdeas(this._embed, text, this._data.rubric, this._data.thresholds, sims);
+    }
     // See semantic-descriptive@1's identical comment.
     this._chainWarnings = [];
     if (mathCheckers?.checkStepConsistency) {
@@ -478,9 +619,168 @@ export class SemanticDescriptiveV2 extends LitElement {
       }));
     }
     this._evaluated = true;
-    const addressedCount = this._data.rubric.filter((r) => classify(sims[r.id], this._data.thresholds) === 'addressed').length;
+    const verdictsNow = this._verdicts();
+    const addressedCount = this._data.rubric.filter((r) => verdictsNow[r.id] === 'addressed').length;
     A11yAnnouncer.announce(`Graded. ${addressedCount} of ${this._data.rubric.length} rubric points nailed.`);
+    if (this._f.selfMark || this._f.probes) this._afterPass(text);
     this._persistAnalytics();
+  }
+
+  /** Per-point verdicts with the graded text's mustNot caps (same as score()). */
+  _verdicts() {
+    return verdictsOf(this._data?.rubric, this._answerSims, this._data?.thresholds, this._ruleHits || {});
+  }
+
+  /** { <pointId>: [label] } for the mustNot rules that fired on the graded text. */
+  _capReasons() {
+    const out = {};
+    for (const [pid, checks] of Object.entries(this._ruleHits || {})) out[pid] = checks.map((c) => c.label).filter(Boolean);
+    return out;
+  }
+
+  // --- Q-135c S2 thinking layer --------------------------------------------
+
+  /** Calibration rows: lesson ctx only; no ctx or previewOnly = no writes. */
+  _logCal(kind, data) {
+    const ctx = this._ctx;
+    if (!ctx?.logCalibration || ctx.previewOnly) return;
+    try { ctx.logCalibration(kind, { ref: this._data?.id ?? null, data }); } catch { /* never breaks a lesson */ }
+  }
+
+  /** After a grading pass: the self-mark comparison (when this pass was self-marked) and the probes. */
+  _afterPass(text) {
+    const rubric = this._data.rubric;
+    const selfMarked = this._pendingSelf;
+    this._pendingSelf = false;
+    const sentences = sentencesOf(text);
+    this._passSentences = sentences;
+    const ruleHits = mustNotHits(text, this._data.formatChecks);
+    const verdicts = verdictsOf(rubric, this._answerSims, this._data.thresholds, ruleHits);
+    if (this._f.selfMark) {
+      if (selfMarked) {
+        this._cmp = compareMarks(rubric, this._selfMarks, verdicts, { selfSentences: this._selfSentences, machineWindows: this._windows });
+        this._calLine = calibrationLine(this._cmp);
+        this._teacher = null;
+        this._selfPhase = 'compared';
+        this._logCal('self-mark', eventData.selfMark(this._data.id, this._cmp));
+        this._loadPattern();
+      } else {
+        this._cmp = null;
+      }
+    }
+    if (this._f.probes) {
+      const machineSentences = {};
+      for (const [pid, w] of Object.entries(this._windows)) if (Number.isInteger(w?.start)) machineSentences[pid] = w.start;
+      const plan = probePlan({
+        rubric, verdicts, ruleHits, machineSentences,
+        selfMarks: selfMarked ? this._selfMarks : {},
+        ideaHits: this._ideaHits, attempt: this._attempt, used: this._used,
+      });
+      this._probes = plan;
+      this._probeState = {};
+      this._used = [...new Set([...this._used, ...plan.map((p) => p.key)])];
+      for (const p of plan) this._logCal('probe', eventData.probe(this._data.id, p));
+    }
+    this._attempt += 1;
+  }
+
+  /** "Pattern over time" from earlier self-mark rows (lazy; lesson ctx with a profile only). */
+  async _loadPattern() {
+    const pid = this._ctx?.profileId;
+    if (!pid || this._ctx?.previewOnly) return;
+    try {
+      const { Calibration } = await import('core/metacog/calibration.js');
+      const rows = await Calibration.list(pid, { kind: 'self-mark' });
+      this._pattern = kindPattern(rows);
+    } catch { /* no store here (a preview, a test page): no pattern line */ }
+  }
+
+  _onMarkYourself() {
+    if (this._selfPhase === 'compared' || this._selfText !== this._fullAnswer) this._selfSentences = {};
+    this._selfText = this._fullAnswer;
+    this._selfPhase = 'marking';
+  }
+
+  _onSelfMark(pid, mark) {
+    this._selfMarks = { ...this._selfMarks, [pid]: mark };
+    if (mark === 'missed' && this._selfSentences[pid]) {
+      const next = { ...this._selfSentences }; delete next[pid]; this._selfSentences = next;
+    }
+  }
+
+  _onSelfSentence(pid, i) {
+    const cur = this._selfSentences[pid] || [];
+    const next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort((a, b) => a - b);
+    this._selfSentences = { ...this._selfSentences, [pid]: next };
+  }
+
+  async _onShowSecond() {
+    this._pendingSelf = true;
+    await this._gradeAnswer();
+    this._pendingSelf = false;
+  }
+
+  _onTeacher() {
+    if (!this._cmp) return;
+    this._logCal('self-mark', eventData.teacher(this._data.id, this._cmp));
+    this._teacher = 'noted';
+  }
+
+  _focusAnswer() {
+    const ta = this.shadowRoot?.querySelector('textarea.sd-answer-box');
+    if (!ta) return;
+    const smooth = !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    ta.scrollIntoView?.({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+    ta.focus({ preventScroll: true });
+    const end = ta.value.length;
+    ta.setSelectionRange?.(end, end);
+  }
+
+  _setProbe(key, patch) {
+    this._probeState = { ...this._probeState, [key]: { ...(this._probeState[key] || {}), ...patch } };
+  }
+
+  async _onWhatIfCheck(p) {
+    const st = this._probeState[p.key] || {};
+    const sentence = (st.text || '').trim();
+    if (!sentence || st.busy || st.verdict || !this._embed) return;
+    this._setProbe(p.key, { busy: true });
+    this._busy = true;
+    try {
+      const best = await bestAnchor(this._embed, sentence, p.probe.expected);
+      const verdict = whatIfVerdict(best.sim, this._data.thresholds);
+      this._setProbe(p.key, { busy: false, verdict });
+      this._logCal('probe', eventData.probe(this._data.id, p, { result: verdict }));
+    } catch (err) {
+      this._setProbe(p.key, { busy: false });
+      ErrorReporter.reportError(err, { source: 'semantic-descriptive@2', phase: 'what-if', questionId: this._data?.id });
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _onContrastPick(p, i) {
+    if (Number.isInteger(this._probeState[p.key]?.picked)) return;
+    const res = checkContrast(p.probe, i);
+    this._setProbe(p.key, { picked: i, result: res.correct });
+    this._logCal('probe', eventData.probe(this._data.id, p, { result: res.correct }));
+  }
+
+  _exPatch(patch) { this._ex = { ...this._ex, ...patch }; }
+
+  _onExMark(sid, pid, mark) {
+    this._exPatch({ marks: { ...this._ex.marks, [sid]: { ...(this._ex.marks[sid] || {}), [pid]: mark } } });
+  }
+
+  _onExCheck(sample) {
+    const res = checkSample(sample, this._ex.marks[sample.id] || {}, this._data.rubric);
+    this._exPatch({ results: { ...this._ex.results, [sample.id]: res } });
+    this._logCal('examiner', eventData.examiner(this._data.id, sample, res));
+  }
+
+  _onExSkip() {
+    this._exPatch({ open: false });
+    this.updateComplete.then(() => this._focusAnswer());
   }
 
   /** See semantic-descriptive@1's identical doc comment. */
@@ -572,11 +872,12 @@ export class SemanticDescriptiveV2 extends LitElement {
       for (const r of this._data.rubric) {
         const rec = this._perRubricAnalytics[r.id];
         if (rec) {
-          rec.initialVerdict = classify(this._answerSims[r.id] ?? -1, this._data.thresholds);
+          rec.initialVerdict = this._verdicts()[r.id];
           rec.initialScore = this._answerSims[r.id] ?? -1;
         }
       }
-      const addressedOnFirstPass = this._data.rubric.filter((r) => classify(this._answerSims[r.id] ?? -1, this._data.thresholds) === 'addressed').length;
+      const vNow = this._verdicts();
+      const addressedOnFirstPass = this._data.rubric.filter((r) => vNow[r.id] === 'addressed').length;
       await ProgressStore.put('semanticAttempts', {
         profileId: user.profileId,
         attemptId: this._attemptId,
@@ -597,7 +898,7 @@ export class SemanticDescriptiveV2 extends LitElement {
   isAnswered() { return this._data?.mode === 'coach' ? this._tier3Complete : this._evaluated; }
 
   getResponse() {
-    return {
+    const r = {
       mode: this._data?.mode || 'full-answer',
       fullAnswerText: this._fullAnswer,
       evaluated: this._evaluated,
@@ -609,6 +910,13 @@ export class SemanticDescriptiveV2 extends LitElement {
       mathToolsOn: this._mathToolsOn,
       chainWarnings: this._chainWarnings,
     };
+    // Q-135c S2: keys only when the item opts in, so an ordinary item's response is unchanged.
+    const f = this._f || {};
+    if (this._hasWrongIdeas) r.ideaHits = { ...this._ideaHits };
+    if (f.selfMark) { r.selfMarks = { ...this._selfMarks }; r.selfSentences = { ...this._selfSentences }; }
+    if (f.selfMark || f.probes) { r.attempt = this._attempt; r.windows = { ...this._windows }; }
+    if (f.probes) r.probesUsed = [...this._used];
+    return r;
   }
 
   getState() { return this.getResponse(); }
@@ -618,12 +926,29 @@ export class SemanticDescriptiveV2 extends LitElement {
     this._fullAnswer = s.fullAnswerText || '';
     this._evaluated = !!s.evaluated;
     this._answerSims = { ...(s.answerSims || {}) };
+    this._ruleHits = this._data ? mustNotHits(this._fullAnswer, this._data.formatChecks) : {};
     this._matchedSentence = { ...(s.matchedSentence || {}) };
     this._numericMismatch = { ...(s.numericMismatch || {}) };
     this._perRubricAnalytics = { ...(s.rubricAnalytics || {}) };
     this._tier3Complete = !!s.tier3Complete;
     this._chainWarnings = Array.isArray(s.chainWarnings) ? s.chainWarnings : [];
     if (typeof s.mathToolsOn === 'boolean') this._mathToolsOn = s.mathToolsOn;
+    // Q-135c S2
+    if (s.ideaHits && typeof s.ideaHits === 'object') this._ideaHits = { ...s.ideaHits };
+    if (s.windows && typeof s.windows === 'object') this._windows = { ...s.windows };
+    if (Number.isInteger(s.attempt)) this._attempt = s.attempt;
+    if (Array.isArray(s.probesUsed)) this._used = [...s.probesUsed];
+    if (s.selfMarks && typeof s.selfMarks === 'object') this._selfMarks = { ...s.selfMarks };
+    if (s.selfSentences && typeof s.selfSentences === 'object') this._selfSentences = { ...s.selfSentences };
+    if (this._f?.selfMark && this._evaluated && Object.keys(this._selfMarks).length && this._data) {
+      // The comparison is pure: rebuild it (no new log row).
+      const text = this._fullAnswer;
+      const verdicts = verdictsOf(this._data.rubric, this._answerSims, this._data.thresholds, mustNotHits(text, this._data.formatChecks));
+      this._passSentences = sentencesOf(text);
+      this._cmp = compareMarks(this._data.rubric, this._selfMarks, verdicts, { selfSentences: this._selfSentences, machineWindows: this._windows });
+      this._calLine = calibrationLine(this._cmp);
+      this._selfPhase = 'compared';
+    }
   }
 
   /**
@@ -634,7 +959,8 @@ export class SemanticDescriptiveV2 extends LitElement {
    * cheap, deterministic, and need no model.
    */
   static score(itemData, response) {
-    const rubric = itemData.rubric || [];
+    // P-019: raw item data can reach here (not only init()'s normalised copy).
+    const rubric = rubricList(itemData?.rubric, 'semantic-descriptive@2', itemData?.id);
     const mode = itemData.mode === 'coach' ? 'coach' : 'full-answer';
     const text = response?.fullAnswerText || '';
 
@@ -647,7 +973,10 @@ export class SemanticDescriptiveV2 extends LitElement {
       } else {
         const thresholds = { ...DEFAULT_THRESHOLDS, ...(itemData.thresholds || {}) };
         const sims = response?.answerSims || {};
-        const addressed = rubric.filter((r) => classify(sims[r.id] ?? -1, thresholds) === 'addressed').length;
+        // Q-135c S2: a fired mustNot content rule (formatChecks[].mustNot + point)
+        // caps that point at 'partial'. No such checks = classify() exactly as before.
+        const verdicts = verdictsOf(rubric, sims, thresholds, mustNotHits(text, itemData.formatChecks));
+        const addressed = rubric.filter((r) => verdicts[r.id] === 'addressed').length;
         contentScore = addressed / rubric.length;
       }
     }
@@ -665,6 +994,8 @@ export class SemanticDescriptiveV2 extends LitElement {
       isCorrect: null,
       score,
       feedback: parts.length ? parts.join(' · ') : `Score: ${Math.round(score * 100)}%`,
+      // Q-135c S2: route signals `idea` / `misconception` from the first wrong-idea hit (none = nothing added).
+      ...resultExtras(rubric, response?.ideaHits),
     };
   }
 
@@ -687,6 +1018,9 @@ export class SemanticDescriptiveV2 extends LitElement {
     this._tier3Complete = false;
     this._attemptId = `${this._instanceId}-${Date.now()}`;
     this._attemptStartedAt = Date.now();
+    this._probes = [];
+    this._probeState = {};
+    this._cmp = null;
     this.shadowRoot.querySelector('sd-rubric-checklist')?.reset();
     this.shadowRoot.querySelector('sd-chained-blank-builder')?.reset();
   }
@@ -703,12 +1037,14 @@ export class SemanticDescriptiveV2 extends LitElement {
   _renderFormatChecklist() {
     if (!this._data?.formatChecks?.length) return html``;
     const results = evaluateFormatChecks(this._fullAnswer, this._data.formatChecks);
+    // Q-135c S2: mustNot content rules (with a point) are not format rows; none left = no box.
+    if (!results.length) return html``;
     return html`
       <div class="sd-format-checklist">
         <p class="sd-format-checklist-title">Format checklist</p>
         ${results.map((r) => html`
-          <div class="sd-format-check-row ${r.matched ? 'sd-check-pass' : 'sd-check-fail'}">
-            <span class="sd-format-check-icon" aria-hidden="true">${r.matched ? '✅' : '⬜'}</span>
+          <div class="sd-format-check-row ${r.passed ? 'sd-check-pass' : 'sd-check-fail'}">
+            <span class="sd-format-check-icon" aria-hidden="true">${r.passed ? '✅' : '⬜'}</span>
             <span><markdown-renderer inline .content=${resolveText(r.label)}></markdown-renderer></span>
           </div>
         `)}
@@ -726,14 +1062,14 @@ export class SemanticDescriptiveV2 extends LitElement {
     // sits beside the diagram.
     const promptSection = html`
       ${this._hasRubric ? html`
-        <div class="sd-model-status ${this._modelState}" role="status">
+        <div class="sd-model-status ${this._modelState}" role="status" title="${this._modelState === 'error' ? (this._modelError || '') : ''}">
           <span class="sd-status-icon ${this._modelState === 'loading' ? 'pulse' : ''}" aria-hidden="true">
-            ${this._modelState === 'ready' ? '✅' : this._modelState === 'error' ? '⚠️' : '⏳'}
+            ${statusIcon(this._modelState)}
           </span>
           <span>
-            ${this._modelState === 'ready' ? (this._data.mode === 'coach' ? 'AI tutor ready — let\'s build the answer together!' : 'AI tutor ready — go ahead and answer!')
-              : this._modelState === 'error' ? `Model failed to load: ${this._modelError}`
-              : `Waking up the AI tutor… ${this._modelProgress}%`}
+            ${this._modelState === 'ready' ? (this._data.mode === 'coach' ? 'Answer checker ready. Let\'s build the answer together!' : 'Answer checker ready. Go ahead and answer!')
+              : this._modelState === 'error' ? 'The answer checker could not start on this device. Reload the page to try again.'
+              : `Waking up the answer checker... ${this._modelProgress}%`}
           </span>
         </div>
       ` : ''}
@@ -743,7 +1079,7 @@ export class SemanticDescriptiveV2 extends LitElement {
     const answerSection = html`${this._data.mode === 'coach' ? this._renderCoachMode() : this._renderFullAnswerMode()}`;
     if (this._data.diagram) {
       return html`
-        <div class="${blockLayoutClass(null, this._data.diagram)}">
+        <div class="${blockLayoutClass(null, this._data.diagram)} q-companion">
           <div class="cb-text">${promptSection}</div>
           ${renderDiagramCard({ hostId: 'q-diagram-host' })}
         </div>
@@ -780,11 +1116,63 @@ export class SemanticDescriptiveV2 extends LitElement {
     `;
   }
 
+  /** Q-135c S2: "Mark it yourself" first; the panel replaces the button while marking. */
+  _renderSelfMarkRow(canGrade) {
+    const hasText = !!this._fullAnswer.trim();
+    if (this._selfPhase === 'marking') {
+      const rubric = this._data.rubric;
+      return selfMarkPanel({
+        look: this.look, rubric, sentences: sentencesOf(this._fullAnswer),
+        marks: this._selfMarks, picks: this._selfSentences,
+        onMark: (pid, m) => this._onSelfMark(pid, m), onSentence: (pid, i) => this._onSelfSentence(pid, i),
+        onShow: () => this._onShowSecond(), busy: this._grading,
+        canShow: hasText && this._modelState === 'ready' && rubric.every((r) => this._selfMarks[r.id]),
+      });
+    }
+    if (this._selfPhase === 'compared') {
+      return html`
+        <div class="sd-row">
+          <button class="sd-btn3d sd-btn-indigo sd-btn-wide" ?disabled=${!canGrade} @click=${this._gradeAnswer}
+          >${this._grading ? 'Grading…' : `Grade Again ${brandIcon('sparkle')}`}</button>
+          <button type="button" class="btn-3d btn-secondary sd-remark" ?disabled=${!hasText || this._grading} @click=${this._onMarkYourself}>Mark it yourself again</button>
+        </div>`;
+    }
+    return html`
+      <div class="sd-row">
+        <button class="sd-btn3d sd-btn-indigo sd-btn-wide sd-markself" ?disabled=${!hasText} @click=${this._onMarkYourself}
+        >Mark it yourself ${brandIcon('sparkle')}</button>
+      </div>`;
+  }
+
+  _renderProbes() {
+    const byId = Object.fromEntries(this._data.rubric.map((r) => [r.id, r]));
+    return html`<div class="sd-probes">${this._probes.map((p) => probeCard({
+      look: this.look, p, st: this._probeState[p.key] || {}, label: byId[p.pointId]?.label, sentences: this._passSentences,
+      onAdd: () => this._focusAnswer(),
+      onInput: (v) => this._setProbe(p.key, { text: v }),
+      onCheck: () => this._onWhatIfCheck(p),
+      onPick: (i) => this._onContrastPick(p, i),
+    }))}</div>`;
+  }
+
+  _renderExaminer() {
+    return examinerStrip({
+      look: this.look, samples: this._samples, rubric: this._data.rubric, st: this._ex,
+      onTab: (i) => this._exPatch({ active: i }),
+      onNext: (i) => this._exPatch({ active: i }),
+      onMark: (sid, pid, m) => this._onExMark(sid, pid, m),
+      onCheck: (sample) => this._onExCheck(sample),
+      onSkip: () => this._onExSkip(),
+      onOpen: () => this._exPatch({ open: true }),
+    });
+  }
+
   _renderFullAnswerMode() {
     const inTest = !!this._data.hideHints;
     const canGrade = this._hasRubric ? (this._modelState === 'ready' && !this._grading && !!this._fullAnswer.trim()) : !this._evaluated;
     const locked = inTest && this._evaluated;
     return html`
+      ${this._f.samples && this._ex && !inTest ? this._renderExaminer() : ''}
       ${locked ? '' : html`
         <div class="sd-math-tools-row">
           <button
@@ -819,7 +1207,7 @@ export class SemanticDescriptiveV2 extends LitElement {
         ` : ''}
       </div>
       ${this._renderWordCount()}
-      ${inTest ? '' : html`
+      ${inTest ? '' : this._f.selfMark ? this._renderSelfMarkRow(canGrade) : html`
         <div class="sd-row">
           <button
             class="sd-btn3d sd-btn-indigo sd-btn-wide"
@@ -831,6 +1219,11 @@ export class SemanticDescriptiveV2 extends LitElement {
 
       ${this._evaluated ? html`
         <div class="sd-results">
+          ${this._f.selfMark && this._cmp ? comparePanel({
+            look: this.look, rubric: this._data.rubric, cmp: this._cmp, line: this._calLine, sentences: this._passSentences,
+            teacher: this._teacher, onTeacher: () => this._onTeacher(), pattern: this._pattern,
+          }) : ''}
+          ${this._f.probes && this._probes.length ? this._renderProbes() : ''}
           ${this._chainWarnings.length ? html`
             <div class="sd-chain-warning" role="status">
               ⚠️ ${this._chainWarnings[0].status === 'unverifiable'
@@ -847,6 +1240,8 @@ export class SemanticDescriptiveV2 extends LitElement {
             <sd-rubric-checklist
               .rubric=${this._data.rubric}
               .answerSims=${this._answerSims}
+              .verdicts=${this._verdicts()}
+              .capReasons=${this._capReasons()}
               .matchedSentence=${this._matchedSentence}
               .numericMismatch=${this._numericMismatch}
               .thresholds=${this._data.thresholds}
@@ -863,6 +1258,7 @@ export class SemanticDescriptiveV2 extends LitElement {
               .level3=${this._data.level3}
               .rubric=${this._data.rubric}
               .answerSims=${this._answerSims}
+              .verdicts=${this._verdicts()}
               .evaluated=${this._evaluated}
               .thresholds=${this._data.thresholds}
               .embed=${this._embed}

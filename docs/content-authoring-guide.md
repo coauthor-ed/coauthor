@@ -22,7 +22,7 @@ All content lives under the `/content/` directory:
   /subjects.json                  # Registry of subject codes
   /courses/                       # Self-contained course bundles (local dev/test fixtures — the
                                    # runtime discovers real courses via CourseSourceManager, not this
-                                   # path)
+                                   # path; see docs/HighLevelDesign.md Appendix D)
     /<course-bundle>/             # e.g., ramesh-biology-grade9
       /modules/                   # Module manifests (composes lessons/questions)
       /lessons/                   # Lesson manifests and slides
@@ -35,7 +35,7 @@ All content lives under the `/content/` directory:
 
 Every learner-facing text field in content JSON must be an object keyed by language code, even though only en is populated in v1. 
 
-Exception: `"_comment"` (any object level - item, part, block) is a plain-string note for authors and tools. It is never rendered, never localised, and ignored by the engine and validators. Its `.md` counterpart is a stand-alone `<!-- AUTHOR NOTE: ... -->` comment, which `splitSteps` drops so it never costs a beat.
+Exception: `"_comment"` (any object level - item, part, block) is a plain-string note for authors and agents. It is never rendered, never localised, and ignored by the engine and validators. Its `.md` counterpart is a stand-alone `<!-- AUTHOR NOTE: ... -->` comment, which `splitSteps` drops so it never costs a beat. `content-repo-template/courses/math-workspace-showcase/` uses both.
 
 Correct:
 ```json
@@ -102,7 +102,7 @@ A course bundle's `manifest.json` may carry an optional `"simSetting"`: the worl
 
 A module may also carry an optional top-level `"gamification": true|false`. While the module is open it decides whether XP, streaks, stars and similar show, over `site.json`'s `gamification` and the look's default; the course's tests follow its first module. Omit it to follow them. Only display changes: XP and streaks are always recorded, and anything else is a validator error. Plain progress (lesson X of Y, percent complete, scores) always shows.
 
-Because cardinality differs, a parent's topics are never blindly copied onto its children wholesale. The authoring app's "Push Tags to Children" action only *seeds* a child's topics when it has none yet (an editable starting point), and never overwrites a child that already has topics assigned.
+Because cardinality differs, a parent's topics are never blindly copied onto its children wholesale. The authoring app's "Push Tags to Children" action only *seeds* a child's topics when it has none yet (an editable starting point), and never overwrites a child that already has topics assigned — see `docs/ui-ux-design-system.md` and `authoring-app/modules/forms/shared/tag-propagation.js`.
 
 **Linear Lesson Example:**
 ```json
@@ -121,7 +121,7 @@ Because cardinality differs, a parent's topics are never blindly copied onto its
 }
 ```
 
-**Branching Flow Lesson Example:**
+**Branching Flow Lesson Example (FROZEN: flow mode is deprecated and no content uses it; author a linear lesson with forks and detours instead, see content-repo-template/docs/thinking-layer.md). Note the engine reads `branches`, not `next`, for a branching node:**
 ```json
 {
   "lessonId": "quad-eq-factoring-explore",
@@ -130,7 +130,7 @@ Because cardinality differs, a parent's topics are never blindly copied onto its
   "flowStart": "step0",
   "flow": {
     "step0": { "block": "qeq-b001-intro", "next": "step1" },
-    "step1": { "block": "qeq-decision-1", "next": { "correct-standard-form": "step2", "alt-formula-method": "alt-step2a" } }
+    "step1": { "block": "qeq-decision-1", "branches": { "correct-standard-form": "step2", "alt-formula-method": "alt-step2a" } }
   }
 }
 ```
@@ -155,7 +155,7 @@ Real content uses a flat envelope — fields sit directly on the block object, n
 
 A `poe-predict@1` (or question) may carry `"simulation": { "src": "...", "role": "setup" }`: the scene mounts immediately beside the prompt (a snapshot to predict from). Without `role: "setup"` the scene appears only after the learner answers.
 
-`content-block@1.simulation.position` is `"right"` (default) | `"left"` | `"above"` | `"below"` | `"flow"` — see `blockLayoutClass()`/`resolveSimLayout()` (`src/core/components/blockImageLayout.js`) for the full adaptive-layout chain. `"below"` (or `"above"`) may add `"fullWidth": true` for a slide whose simulation IS the content, with only a short line or two of markdown alongside it rather than progressive-disclosure beats (a mini-game with no side text competing for room, e.g. a real-time arcade game) — it renders the scene at up to ~1400px instead of the shared 820px `above`/`below` cap. A scene opting into this should declare a properly widescreen `static WIDTH`/`HEIGHT` (e.g. 960x540, not the common ~620x520): `fullWidth` renders at that width regardless of the resulting height, so a near-square design ends up unnecessarily tall.
+`content-block@1.simulation.position` is `"right"` (default) | `"left"` | `"above"` | `"below"` | `"flow"` — see `blockLayoutClass()`/`resolveSimLayout()` (`src/core/components/blockImageLayout.js`) for the full adaptive-layout chain. `"below"` (or `"above"`) may add `"fullWidth": true` for a slide whose simulation IS the content, with only a short line or two of markdown alongside it rather than progressive-disclosure beats (a mini-game with no side text competing for room, e.g. the diversity course's real-time arcade games — `content-repo-template/docs/games.md`) — it renders the scene at up to ~1400px instead of the shared 820px `above`/`below` cap. A scene opting into this should declare a properly widescreen `static WIDTH`/`HEIGHT` (e.g. 960x540, not the common ~620x520): `fullWidth` renders at that width regardless of the resulting height, so a near-square design ends up unnecessarily tall.
 
 `content-block@1.simulation` may also carry optional `title` and `caption`, each `{ "en": "..." }` (a plain string is tolerated at runtime): the engine renders `title` as a head strip above the simulation frame and `caption` as a line below it. Anything other than an `{en}` object or a string is a validator error (`tools/validation/block.js`).
 
@@ -172,7 +172,26 @@ A `poe-predict@1` (or question) may carry `"simulation": { "src": "...", "role":
 }
 ```
 
-`poeRole` is `"observe"` or `"explain"`. Both fields can be set by a converter from the source lesson markdown's `[observe]`/`[explain]`/`[predict]` slide roles, or by hand, via the "POE Role" selector (content-block editor) / "Defer verdict to next block" checkbox (POE-Predict editor) in the authoring app. See `src/engines/lesson/POEController.js` for the runtime hand-off.
+`poeRole` is `"observe"` or `"explain"`. Both fields are set automatically by AI Studio's converter from the source lesson markdown's `[observe]`/`[explain]`/`[predict]` slide roles — a hand author can set them directly too, via the "POE Role" selector (content-block editor) / "Defer verdict to next block" checkbox (POE-Predict editor) in the authoring app. See `src/engines/lesson/POEController.js` for the runtime hand-off.
+
+### Ask beats and the `recall` slot (thinking layer)
+
+A `content-block@1` may carry `asks`: Socratic questions the learner answers on the way through a slide. Each ask is its own beat, inserted after the beat named by `after` (a STEP id or a 0-based beat index; missing or unknown = after the last beat):
+
+```json
+"asks": [{
+  "id": "a1", "after": "s2", "ask": { "en": "Why do both lists have 12 items?" },
+  "options": [
+    { "id": "x", "text": { "en": "Order does not matter" }, "reply": { "en": "Not quite: ABC and BAC are different here." }, "tag": "order-ignored" },
+    { "id": "y", "text": { "en": "Each choice multiplies the next" }, "reply": { "en": "Yes. 3 starters times 4 mains." } }
+  ],
+  "then": "next"
+}]
+```
+
+2 to 4 options, one reply per option (no sub-trees). Narration speaks only the question. The tap is logged to `calibrationEvents` (`kind: ask`, with `tag`). `then: "same"` keeps the options live so the learner can read the other replies.
+
+To bring a learner's own earlier answer back, write `{{recall:<blockId>}}` (optionally `{{recall:<blockId>|your guess}}`) in the prose. `<blockId>` is the `id` of a `poe-predict@1` or question block earlier in the same lesson. The answer is shown as plain text; with no answer yet the fallback shows. A `poeRole` block still recalls the predict right before it, with no field needed.
 
 ### Progressive disclosure, color-coded math, and the "result" callout
 
@@ -209,6 +228,18 @@ A sentinel takes three optional attributes, in this order — `id`, then
   building toward, not for every beat.
 - **`line`** — the short line Quill speaks when the `callout="result"` beat
   becomes current. Omit it for a silent reaction (no speech bubble).
+
+**Per-beat image framing (`reveal.focus`).** A block with an `image` can
+frame a region of it per beat: `"reveal": { "focus": { "<step id>": { "x":
+0.4, "y": 0.2, "w": 0.5, "h": 0.5 } } }`, fractions of the image (0-1). A
+beat with no entry shows the whole image. By default the rect is a
+spotlight (the rest is dimmed, with a light zoom). `"focusMode": "camera"`
+makes it a comic camera instead: no dimming, the image pans and zooms (up
+to 2x, eased over about a second) so the rect fills the frame; draw the
+rect at roughly the image's own aspect for an exact fit. Reduced motion
+cuts instead of panning. Story stills under several beats use `camera`.
+The same `reveal.focus` / `focusMode` fields work on a `poe-predict@1`
+image (its stem beats are the steps).
 
 Splitting a derivation into beats this way is the single biggest lever for
 making it feel less like a wall of symbols — a student taps through one
@@ -260,7 +291,7 @@ for the measured contrast ratios.
 
 ### Prose in a sibling `.md` file
 
-`content-block@1.markdown`, `poe-explain@1.prompt`, and `poe-observe-sim@1.prompt` (all `{en:...}`) may instead be authored as `markdownRef`/`promptRef` — a path to a sibling `.md` file, resolved the same bundle-relative way as `image.src`/`simulation.src` (`CourseSourceManager.resolveRef()`, anchored at the bundle root, not the referencing file). `poe-predict@1.prompt` has the same `promptRef` alternative, but its inline shape is a bare string, not `{en:...}` — `hydrateProseRefs.js` (`src/core/hydrateProseRefs.js`) produces the shape each plugin already expects, per field. Inline and ref are mutually exclusive; inline wins if a block somehow carries both, and a course repo's validator fails that case. Existing inline content keeps working untouched — this is the preferred form for new authoring, not a migration.
+`content-block@1.markdown`, `poe-explain@1.prompt`, and `poe-observe-sim@1.prompt` (all `{en:...}`) may instead be authored as `markdownRef`/`promptRef` — a path to a sibling `.md` file, resolved the same bundle-relative way as `image.src`/`simulation.src` (`CourseSourceManager.resolveRef()`, anchored at the bundle root, not the referencing file). `poe-predict@1.prompt` has the same `promptRef` alternative, but its inline shape is a bare string, not `{en:...}` — `hydrateProseRefs.js` (`src/core/hydrateProseRefs.js`) produces the shape each plugin already expects, per field. Inline and ref are mutually exclusive; inline wins if a block somehow carries both, and content-repo-template's validator FAILs that case. Existing inline content keeps working untouched — this is the preferred form for new authoring, not a migration.
 
 ```json
 {
@@ -272,11 +303,11 @@ for the measured contrast ratios.
 
 ### Glossary (tap-to-gloss) - `glossary.json`
 
-A bundle may ship an optional `glossary.json` at its root (the manifest generators list it as `glossary`). Its terms are marked with a dotted underline in lesson beats (`content-block@1`, `poe-explain@1`, `poe-predict@1`) and open a card with the plain name, word pieces, meaning and, if given, a character face. Questions and tests are never marked. `src/core/GlossaryService.js` loads it once per bundle; `<markdown-renderer glossaryBundle>` marks the words; `<glossary-popover>` shows the card. The same data feeds `simulations/base/kit/NameDecoderScene.js` through `config.glossaryTerm(id)` (supplied by `content-block`).
+A bundle may ship an optional `glossary.json` at its root (the manifest generators list it as `glossary`). Its terms are marked with a dotted underline in lesson beats (`content-block@1`, `poe-explain@1`, `poe-predict@1`) and open a card with the plain name, word pieces, meaning and, if given, a character face. Questions and tests are never marked. `src/core/GlossaryService.js` loads it once per bundle; `<markdown-renderer glossaryBundle>` marks the words; `<glossary-popover>` shows the card. The same data feeds `simulations/base/kit/NameDecoderScene.js` through `config.glossaryTerm(id)` (supplied by `content-block`). Shape, rules and lint: `content-repo-template/docs/glossary.md`.
 
 ### Narration (`narrationRef`) - audio-led playback
 
-A lesson may carry an optional `narrationRef`: a bundle-relative path to a `coauthor-narration@1` sidecar (built by a separate narration build tool). When it is present the lesson shows a **Narrate** toggle; when absent nothing changes.
+A lesson may carry an optional `narrationRef`: a bundle-relative path to a `coauthor-narration@1` sidecar (built by `tools/narration/build-narration.py`, see `tools/narration/README.md`). When it is present the lesson shows a **Narrate** toggle; when absent nothing changes.
 
 ```json
 { "id": "les-01", "narrationRef": "narration/les-01.narration.json", "blocks": [ ... ] }
@@ -285,12 +316,16 @@ A lesson may carry an optional `narrationRef`: a bundle-relative path to a `coau
 - **One lesson, one cursor.** Narrated mode is not a second renderer. `src/engines/lesson/NarrationPacer.js` drives the existing `LessonEngine` cursor (step reveal, `next`, `seekTo`); switching Narrate on/off never remounts a block and keeps the exact block and beat. On a slide with a picture the prose is hidden while narrated and shown as captions instead; on a text-only slide the prose stays and the spoken word is lit in place (CSS Custom Highlight API; no caption).
 - **Segment lookup.** A segment is matched to a beat by `{block, step}` where `step` is the authored `<!-- STEP id="x" -->` id, else `b<N>` (1-based derived beat); then by `beat` number; question blocks use `step: "prompt"`. `block` is the block's `id` (or the ref's file name).
 - **Missing segment = timed read.** A beat with no segment (or whose audio fails to load) is captioned and held for `words / 3` seconds (min 1.5 s) at the chosen speed.
-- **`await`.** `"answer"` holds until the learner answers the block (`question:graded` / POE prediction), then advances after a short dwell. `"interact"` holds until the scene reports completion (`cue:found` / `cue:game-solved`); the learner can also press Continue. A question block always waits for an answer.
+- **`await`.** `"answer"` holds until the learner answers the block (`question:graded` / POE prediction), then holds on the feedback until Continue. `"interact"` shows "Your turn. Narration paused. <hint>" with Done + Skip and holds until the learner presses one (exploration, the default since Q-90; `free: true` says the same). A closed task the scene detects adds `closed: true`: Skip only, and the scene's `scene-interact-done` (or `cue:found` / `cue:game-solved`) when the learner FINISHED shows "Got it" for 2 s, then narration goes on. A prompt that points at its card marks the words with `[[show.options]]` / `[[show.card]]`: the held card shows there. A question block always waits for an answer.
+- **Presenter rule (never talk past the screen).** A beat that points at something on screen or tells the learner to act must either cue it (`[[cue-id]]` in the script: the scene does it in sync, with the same transition a learner's action gives; best: demonstrate, then hand over) or wait for it (`"await": "interact"` + `"hint"`), or opt out with `"noScreenRef": "<reason>"` when nothing needs driving. `check-narration.mjs` fails on a DEICTIC beat. A scene sends `scene-interact-done` only on an end-of-gesture event (click, `change` / pointer up, never `input`), after a real state change by the learner (never a cue's), with the result on screen. Write the scene's completion rule in its header comment. Full rule: `tools/narration/README.md`.
+- **Slide breath (Q-42).** When the narration moves on to a new slide by itself, the new slide's first beat starts `SLIDE_BREATH_MS` (0.7 s, NarrationPacer.js) after the last beat ended. A learner's move (Next, Previous, scrubber, Continue, Skip) starts at once. Nothing to author.
+- **Voices (Q-43).** A script may list `"voices": [{ "id": "andrew", "label": "Andrew", "name": "en-US-...", "rate": "-2%", "pitch": "-2Hz" }, ...]` (first = default) instead of one `voice`; the build makes every beat in each voice and the strip then shows a voice picker (one voice: no picker). Cue marks are written once (word positions); each voice gets its own times. `lexicon.<id>.json` respells for one voice only. Full shape: `tools/narration/README.md`.
+- **Opening picture (`narrationCover`, Q-90).** A content-block@1 or poe-predict@1 may carry `"narrationCover": { "<step id, e.g. b1, or prompt>": { "src": "media/x.jpg", "alt": { "en": "..." }, "frames": [{ "x","y","w","h", "cue"?|"t"?, "ms"? }], "until": "<cue id>" } }`: narrated and Focus modes (Focus: content-block beats only; a predict shows its card whole), a still image over the stage (a scene, a graph/diagram, or a `figure` field) for the first words of that beat, moved by the comic camera at each frame's cue (or beat time `t` ms), faded at `until` so the scene takes over (omitted: the whole beat; on a predict, until the card shows). Text mode never shows it. Use it where a beat opens on words alone; where the scene can show the subject, prefer `[[focus.x]]` over `[[show.x]]` so the scene is there dimmed from the first word. Code: `src/core/components/narrationCover.js`.
 - **Cues.** `cues: [{id, char, t}]` fire at time `t` and call the scene's `onCue(id)`, the same hook `<!-- CUE:id -->` anchors use in text mode (in narrated mode the anchor observer is off, so a cue fires once, from audio time).
 - **Captions.** `words: [[startMs, endMs, charOffset]]` drive word highlighting (static highlight under `prefers-reduced-motion`). Optional `lines: [[startChar, endChar]]` sets caption phrase breaks; else phrases break at sentence/comma ends. Captions sit in the scene's `freeRect()` if it returns one, else the letterbox band, else above the scene on a portrait phone. On a question they sit below the block if that fits, else at the top over the stem, and disappear while it waits for the answer.
 - **Streaming.** MP3s are fetched on demand, never precached. The service worker keeps a same-origin audio file once it has been played (cache-on-play) and answers range requests from that copy as `206`, so seeking and offline replay work; cross-origin audio passes straight to the network. Keep them small (mono 48 kbps).
 - **Known gaps.** Flow-mode (`flowStart`) lessons, the POE recap step and captions in a fullscreen scene are not narrated specially yet.
-- **Validation.** `tools/validation/lesson.js` checks `narrationRef` is a `.json` path; `validateNarrationSidecar()` checks sidecar shape. Stale audio (text changed since build) is flagged by that tool's check.
+- **Validation.** `tools/validation/lesson.js` checks `narrationRef` is a `.json` path; `validateNarrationSidecar()` checks sidecar shape. Stale audio (text changed since build): `node tools/narration/check-narration.mjs <bundle> <lesson>`.
 
 Optional scene hooks (all feature-detected; a scene without them still narrates):
 
@@ -332,7 +367,7 @@ Questions are standalone JSON files. All question types share base metadata fiel
 
 ### Explanations backed by real slides
 
-`explanation` ({en}) is the short, always-shown one-line takeaway, rendered by the shared `<question-explanation>` component (`src/core/components/QuestionExplanation.js`) once the question is revealed. For a question that needs a real worked solution rather than one line, add `explanationSlide` alongside it — a simulation still only *labels* (project rule), it never explains; this is where the explanation itself lives instead:
+`explanation` ({en}) is the short, always-shown one-line takeaway, rendered by the shared `<question-explanation>` component (`src/core/components/QuestionExplanation.js`) once the question is revealed. For a question that needs a real worked solution rather than one line, add `explanationSlide` alongside it — a simulation still only *labels* (CLAUDE.md/AGENTS.md rule), it never explains; this is where the explanation itself lives instead:
 
 ```json
 "explanation": { "en": "Work done is force times displacement in the force's own direction." },
@@ -398,7 +433,7 @@ Numeric-answer question. The runtime plugin (`src/plugins/questions/numeric-valu
 `expectedValue`/`tolerance`/`unit` shape — there is no variable/formula/template parametrization. An earlier
 draft of this doc described a `template`/`variables`/`formula` (mathjs-evaluated) shape; that was aspirational
 and was never implemented. Author against the shape below. The authoring-app editor
-includes a live "Try It" scoring-preview sandbox that
+(`authoring-app/modules/forms/numeric-value-editor.js`) includes a live "Try It" scoring-preview sandbox that
 runs the exact same `Math.abs(response - expectedValue) <= tolerance` comparison as the runtime scorer.
 
 ```json
@@ -414,7 +449,7 @@ runs the exact same `Math.abs(response - expectedValue) <= tolerance` comparison
 
 #### Type: `structured-descriptive@1`
 
-Rubric-decomposed descriptive answer, authored in the authoring app.
+Rubric-decomposed descriptive answer, authored via `authoring-app/modules/forms/structured-descriptive-editor.js`.
 Each `rubricPoints[]` entry is scored independently by negation-aware keyword matching (see
 `src/plugins/questions/structured-descriptive/v1/scoring.js`, shared between the runtime plugin and the editor's
 scoring-preview sandbox so the two can never drift), then combined by `weight`. Note the prompt field is
@@ -426,7 +461,8 @@ scoring-preview sandbox so the two can never drift), then combined by `weight`. 
 - **Negation-aware matching**: a keyword match is discounted if a negation cue (`not`, `no`, `without`, `never`,
   `isn't`, `aren't`, `doesn't`, `don't`, `cannot`, `can't`) appears within a 4-token window before it — e.g.
   "the mitochondria is *not* the powerhouse" does not count as a match for the keyword "powerhouse".
-- `marks` (top-level, e.g. `"marks": 3` sized to `rubricPoints.length`) is shown to the student during a test/practice test as a
+- `marks` (top-level, e.g. `"marks": 3` sized to `rubricPoints.length` per
+  `docs/descriptive-questions-and-cbse-marks.md`) is shown to the student during a test/practice test as a
   "Worth N marks" badge (`TestEngine.js`'s `resolveMarks()`, rendered by `TestSession.js`) — the CBSE-paper cue
   that this many rubric points/ideas are expected in the answer. Falls back to the test's own per-question
   `weight` (see the Question Banks section) when a question doesn't author one.
@@ -458,7 +494,7 @@ scoring-preview sandbox so the two can never drift), then combined by `weight`. 
 #### Type: `fuzzy-descriptive@1`
 
 Free-text descriptive answer scored by case-insensitive substring matching against `requiredKeywords[]`, authored
-via the authoring app. Simpler than `structured-descriptive@1` — no
+via `authoring-app/modules/forms/fuzzy-descriptive-editor.js`. Simpler than `structured-descriptive@1` — no
 rubric decomposition, no negation handling. `minMatchCount` sets how many keywords must appear (defaults to
 `requiredKeywords.length`, i.e. all of them); `allowPartial` awards `matchCount / requiredKeywords.length` credit
 when the threshold isn't met but at least one keyword matched.
@@ -474,6 +510,27 @@ when the threshold isn't met but at least one keyword matched.
   "incorrectFeedback": "Try mentioning the chromosomes, the nucleus, and cell division."
 }
 ```
+
+**Points (additive).** `points: [{ "id": "p1", "text": { "en": "..." }, "keywords": ["...", "..."] }]` (1-6 points,
+1-6 keywords each). When present, a point is met when any of its keywords appears in the answer (lower case,
+spaces collapsed) and `score = met / points.length`; `requiredKeywords` is then not read. The result gains
+`matchedPoints: ["p1", ...]`. Used by teacher-made long answers (see below).
+
+**Static editor (teacher-made questions).** A plugin class may declare `static editor = { v: 1, forms: [...] }`
+next to `static schema`: data only (form `id`, `label`, `fields` with a `widget` and a `to` path, `fixed`, `marks`,
+a complete `example`). `src/core/assignment/build.js` turns a form's values into plugin data (ids, `{ en }`
+wrapping, limits, `schemaCheck`, markdown-escaped teacher text). Today: `mcq-single@2` (`mcq`, `true-false`),
+`numeric-value@1` (`number`), `fill-blank@2` (`blanks`), `fuzzy-descriptive@1` (`long`).
+A type with a static editor also gets `"editor": true` on its entry in `registry/questions.json`
+(`QuestionRegistry.editorTypes()` lists them, in registry order); only those types appear in Teach's
+"Write your own question" chooser. Adding a new teacher-made type = `static editor` on the class plus that flag.
+
+**Where Teach lives.** Teach (`#/teach`, a teacher's homework builder) is engine code, not content:
+screens in `src/ui/views/TeachView.js` + `src/ui/components/teach/`, logic in `src/core/assignment/`
+(`teach.js` wire and send, `build.js` form to plugin data, `teacherResponse.js` the right answer and its marks,
+`classRoll.js` class results). It picks bank questions from added courses by `ref` and needs nothing new in a
+bundle; a teacher's own questions travel inside the link and are never written to a course. Teach always shows
+the adult parent-area style (plain look), whatever look a course or profile asks for.
 
 #### Type: `equation-input@1`
 
@@ -528,6 +585,30 @@ Click-to-place-points interaction on a coordinate grid — "plot y = 2x + 1". `t
 - `connectPoints` (default `false`): draw a dashed line through the student's own points as they place them.
 - The target curve is never shown while attempting — only after checking, alongside the student's own points colored by correctness.
 
+#### Type: `decision-problem@1` (stem shape, P-152)
+
+A numerical with method steps, scene and answer stage; full recipe in `content-repo-template/docs/thinking-layer.md` ("Decision problems") and `briefs/decision-problem.md`. Only the stem is covered here.
+
+The stem is short and the asks are not in it. Option 1 (markdown, works everywhere):
+
+```
+A panchayat park is a rectangle with a path all round it. A pond sits at the centre.
+
+- Length of the park: {{p.L}} m
+- Width of the path: {{p.w}} m
+
+Take $\pi = \tfrac{ {{p.piN}} }{ {{p.piD}} }$.
+
+> **Symbols:** $L$ length of the park, $w$ width of the path.
+```
+
+- Scene 1-2 sentences, no numbers that sit in the list. One given per line, "- label: {{p.x}} unit", one slot per line. Assumptions: one line after the list. Symbols: a "> **Symbols:**" note, only when the stem defines symbols.
+- No "Find (a) ..." in the stem. The plugin draws a Find list from `final.parts[].label` (a tick per solved part), so each label carries the whole ask: quantity, condition, unit. A stem that already has a "Find" line gets no list (old copies).
+- `final.stem`: one short line saying what changed, then the same givens list (same order, same wording, the new slots). The plugin marks the changed values "new". No Find.
+- Filled numbers show as emphasised number chips (outside `$...$`).
+- Option 3 (optional fields, additive): `given: [{ "param": "L", "label": {"en": "Length of the park"}, "unit": "m" }, { "value": {"en": "$\\tfrac{22}{7}$"}, "label": {"en": "Value of $\\pi$"} }]` (a `param` that is a key of `params`, XOR a fixed `value`), `assume: {"en": "..."}`, `symbols: [{ "sym": "$L$", "meaning": {"en": "length of the park"} }]`. With `given` the stem is the scene only; the plugin draws Given, assumption, Find, then Symbols (a closed disclosure). With `final.params` and no `final.stem` it draws the Given list again in the final world, changed values marked. Example: `content-repo-template/examples/decision-problem/questions/L07/q-l07-p02.json`.
+- Lint (`tools/dp-dump.mjs`, WARN): `stem-long` (over 3 sentences before the first list), `stem-find`, `stem-symbols` (a "$X$ is the" sentence in prose), `stem-slot-prose` (a slot in the scene sentences when a list exists).
+
 ### Companion `graph` field
 
 Any `QuestionBase`-based question (`numeric-value@1`, `diagram-hotspot@1`, …) or `mcq-single@2` can attach a **read-only** graph alongside its stem — e.g. "which of these equations matches the graph below?" — the same companion-field pattern `image`/`simulation` already use, mutually exclusive with them, and (unlike `simulation`) never reveal-gated: it needs to be visible while the student is still answering.
@@ -545,13 +626,17 @@ Any `QuestionBase`-based question (`numeric-value@1`, `diagram-hotspot@1`, …) 
 A `functions[]` item may give `points: [[x, y], ...]` instead of `expression` (straight segments through those vertices: a piecewise F(x), a v-t graph from a table), and `fill: true` (shade between the curve and y = 0) or `fill: [x0, x1]` (shade only that stretch) for an area-under-graph question (work, displacement). `xStep`/`yStep` set the tick spacing. Function curves draw without per-sample dots. Same fields on `content-block@1`'s `graph`.
 
 **On a lesson slide.** `content-block@1` also takes `graph` or `diagram` as its one medium (mutually exclusive with `image`/`simulation`/`photoDiagram`), mounted by `src/core/components/stepFigureHost.js`. Items may carry `revealAt` (0-indexed beat, sticky): `graph.functions[]`/`points[]`; `diagram.points/segments/polygons/angles/rightAngles/parallelMarks/circles`. The frame is fixed from the full figure (diagram viewBox; graph `yDomain`, else the range of every series), items naming a hidden point stay hidden, and `a11yCaption` is required (validator: `tools/validation/block.js`).
+
+**Graph points and the plain look.** A `graph` field's `points[]` draw in the primary colour (plain: the signature colour; override with `graph.pointsColor`, a GraphPlotter colour key). Coincident points stack upward as a dot plot so each stays countable. Under the plain look the plot is editorial (`GraphPlotter` `editorial: true`): the y label is a line of text above the plot, horizontal rules only, muted sans ticks, a line series is labelled at its end, and point labels are placed clear of every dot and line.
+
+**`figure` focus (content-block@1 `figure` field, `src/core/components/FigureLayouts.js`).** Each beat lights what it is about: the focused part gets the signature edge, the rest dims to the muted ink (text stays at least 4.5:1), with a 250 ms transition. Default: the parts arriving on the beat (when older parts are shown), else that beat's note targets. Author override `figure.focus: [{ "step": 2, "on": ["clues"] }]` (`on: []` = none that beat), or `figure.focus: false`. Narration cues move it mid-beat (no scene needed): `[[focus.<itemId>]]` (one item per cue; the builder's cue marks allow only `A-Za-z0-9_.-`), `[[focus.none]]`, or a bare item id; ids include `gate` and `after` on steps. The engine also accepts `focus:<id>` and `focus.a+b` (several) from code. content-block logs each cue with its beat time and re-derives the focus on every `narrationSeek` (replay and scrub safe), cleared at the next beat. Validator: `tools/validation/figure.js`. Author copy: `content-repo-template/docs/figures.md`, `narration.md` sec 8.
  
 ## Question Banks & Chunking
 
 > **Naming note:** this section documents the chunked `chunks[]`/`typeIndex`
 > bank format for huge randomized pools behind a single long mock exam
 > (sampled via `SessionBuilder.js`, which is not currently wired into
-> `TestEngine.js`/the live test-taking flow).
+> `TestEngine.js`/the live test-taking flow — see HighLevelDesign.md §7.5/§9).
 > It is a different, unrelated mechanism from `question-bank@1` (documented
 > further below, under "Practice-Test Question Banks"), which is what
 > a course bundle actually authors today for the student-portal
@@ -796,7 +881,10 @@ catalog.
 - `weight` is the same field a test's own `questions[]` descriptors already carry (`TestEngine.js`'s `submit()` sums it as the question's marks — previously dead, now actually applied to scoring); default `1` if omitted.
 - `difficulty` (`easy|medium|hard`) and `estimatedTimeSec` are optional but validated when present (`tools/validation/question.js`/`questionBank.js`) — they exist purely to support criteria-based auto-selection, and have no other engine meaning.
 - A bank-listed question authors `explanation`/`explanationSlide` exactly like any other question (see "Explanations backed by real slides" above) — this is what powers the worked-solution review shown after a practice test is submitted. No bank-specific mechanism is needed for this; `TestSession.js`'s existing review mode already reveals it.
-- A practice test's frozen `questions[]` (saved to the `practiceTests` IndexedDB store, see `docs/data-model.md` §14) is never authored content — it's built at runtime from one or more bank files and lives only on the child's device.
+- A practice test's frozen `questions[]` (saved to the `practiceTests` IndexedDB store, see `docs/data-model.md` §11) is never authored content — it's built at runtime from one or more bank files, kept on the devices of that child, and copied between them by sync (P-055). A device without one of its courses lists the test but does not start it.
+- `purpose` (bank level, optional, Q-109): what kind of bank this is. Absent means `"exam-prep"`, the chapter-based practice pool every bank so far is. Daily/weekly practice (`src/core/practice/`) and the parent's practice-test builder (`PracticeTestBuilder.listAvailableBanks()`) use only `"exam-prep"` banks; a bank with any other value is accepted by the validator and skipped quietly by both, left for a future feature (e.g. a story course's recap bank). Banks are optional: a course with none runs practice on its lessons' own graded questions, exactly as before.
+- `questions[].afterLesson` (optional, Q-109): the bundle-relative lesson path exactly as listed in this bundle's `manifest.json` `lessons` (e.g. `"lessons/les-05.json"`). Daily/weekly practice offers the entry only once that lesson is completed in the same bundle, whatever its `chapterId` says (the chapter does not release it earlier). An entry without `afterLesson` keeps the chapter rule: offered once any completed lesson covers its chapter (`chapterId` on the entry, else the bank's single `chapterId`). A question that joins two lessons takes the later one. The validators check it is a non-empty string; the kit's `validators/validate.mjs` also checks the lesson file exists.
+- Banks published after a course was added still reach existing installs: the app re-reads each added course's `manifest.json` from the same URL about once a day when online (`src/core/manifestRefresh.js`) and keeps the new copy when it names the same `bundleId` and does not need a newer engine; otherwise the old copy stays.
 
 ## Course metadata (manifest v1)
 
@@ -821,6 +909,7 @@ A course bundle's `manifest.json` may carry the optional fields below. Every fie
 | `showcase` | string | Bundle-relative path to `showcase.json` |
 | `requires` | `{ "engine": "1.0" }` | Minimum CoAuthor engine version |
 | `cast` | string | Bundle-relative path to a story cast, e.g. `"story/cast.json"`. See "Story cast" below |
+| `narration` | `{ "preferredMode": "narrated" \| "text" }` | Q-90: narrated lessons open in this mode until the learner picks one in this course; then their last pick (per profile, per course) wins. Absent: the profile-wide choice, as before |
 
 `requires.engine` is also allowed on a module JSON. Dotted numbers: `"1.2"` means engine 1.2.0 or newer. An older app does not render the course; it shows "This course needs a newer version of CoAuthor. Go to the dashboard to update." and Discover and the shelf mark the course "Needs update". The engine version is `ENGINE_VERSION` in `src/core/engineVersion.js`. The validator warns when `requires.engine` is newer than the current engine.
 
@@ -851,9 +940,50 @@ A course may name its own narrator and speaking characters. Without `cast` in th
 - Every path is bundle-relative (resolved like `image.src`). Poses are images. `element` is optional: a module whose default export is a custom element class (it gets `mood` and `expression` attributes); if it fails to load, the poses are used.
 - `short` is the name shown in bubbles and chrome; `name` is used when there is no `short`.
 - While the course is open, the narrator replaces the look's companion (`<companion-slot>`), the Story narrator name and the Story theatre's stagehand. Only slots the look fills are replaced: under `plain` there is no companion, so none is added. Leaving the course restores the look. The look's other pieces (coach, the cameo by a scene, confetti) stay the look's.
-- **Speech bubbles.** In block markdown, `<!-- SAY kabir -->` or `<!-- SAY kabir think -->` on its own line before a paragraph makes that paragraph a speech bubble from that character: portrait at that mood, name, text. The narrator speaks from the left, others from the right. A marker before anything that is not a paragraph (a list, a heading) is ignored. SAY never creates, removes or moves a beat; a marker typed just above a `<!-- STEP -->` sentinel belongs to that beat's first paragraph.
+- **Speech bubbles.** In block markdown, `<!-- SAY kabir -->` or `<!-- SAY kabir think -->` (optionally `shout` last, see below) on its own line before a paragraph makes that paragraph a speech bubble from that character: portrait at that mood, name, text. The narrator speaks from the left, others from the right. A marker before anything that is not a paragraph (a list, a heading) is ignored. SAY never creates, removes or moves a beat; a marker typed just above a `<!-- STEP -->` sentinel belongs to that beat's first paragraph.
 - An unknown id, or a SAY in a course without a cast, renders as a plain paragraph (one console report).
+- **Writing character speech.** In a course with a cast, every line a cast member says aloud gets a SAY marker; do not leave it as quoted prose (`"It could," says Ajji.`). Rules:
+  - Marker on its own line directly above the paragraph. Moods are the pose names in that character's `poses` in `cast.json`; no mood, or an unknown one, shows `default`. Pick a mood only when it fits (a question: `think`; pleased: `proud`).
+  - Inside the bubble write only the words spoken: no quote marks and no tag (`says Kabir`, `she whispers`). The portrait and name already say who speaks. Rejoin a split sentence (`"So," says Kabir, "it works."` becomes `So it works.`). Manner or action (`from the doorway`) goes in a narration paragraph before the bubble.
+  - Story mode: a SAY that opens a beat takes the whole beat into that character's bubble. Put a narration lead-in first (`Kabir has his own answer.`), or keep the beat to the speech alone. A SAY later in the beat shows as a small bubble inside the caption.
+  - Stays narration (no SAY): written words and labels (notebook lines, card or rule names, scare quotes), speech by someone not in the cast (a historical figure the character quotes), reported speech (`Kabir says the flame eats`), the learner's own lines (the learner has no sprite), and device callouts such as `> **The Lens says:**`.
+  - Plain-text fields (question stems, option text and feedback, objectives) cannot carry a speaker: a SAY there is stripped. Keep them as narration.
+  - Check: `node tools/prose-lint.mjs --bundle <id>` warns on quoted speech with no SAY, and on a SAY that opens a STEP beat followed by narration.
 - Check: `tools/validation/cast.js` (`validateCast(json, { exists })`, `validateSayIds(markdown, cast)`); `tools/validation/manifest.js` checks the `cast` path.
+- **Shout.** A third word `shout` after the mood (`<!-- SAY kabir proud shout -->`, or `<!-- SAY kabir shout -->` with no mood) asks for a shout bubble. Only the comic look draws it (heavier line, a tilt, a burst behind the panel); every other look shows a normal bubble.
+- **Cutouts** (optional, comic look): per character, `"cutouts": { "triumph": "media/cast/cut/kabir-triumph.webp" }` names full-figure art (transparent WebP, about 560 px, 20-60 KB) for comic panels. Names are lowercase words. A panel with no cutout uses the speaker's pose for the mood. `validateCast(json, { exists })` checks the files.
+
+### Comic look (`"look": "comic"`)
+
+A story course can be drawn as a comic: the manifest (or `bundle.json`) says `"look": "comic"`. Story mode only. Nothing in the content has to change: every story slide becomes comic panels built from data already there.
+
+- **Words in panels.** Each beat sits in a panel. A beat with no SAY is the narrator's caption box at the panel's top left; a SAY beat is a speech bubble (thought cloud for mood `think`, shout bubble for `shout`) inside the panel, tailed toward the speaker. A beat that is one bold line is lettering (no box). `> **The Lens says:**` is a caption with a kicker. Bubbles stay paper-coloured in the dark theme.
+- **Art.** A slide image is cropped per panel: the panel's first beat with a `reveal.focus` rect gets that crop; the first image panel otherwise shows the whole picture. A SAY panel with no crop shows the speaker's cutout or pose. A picture panel left over gets an unused part of the image (left, right, middle); a words-only panel borrows the nearest speaker's pose. No crop or cast picture repeats on a page. A simulation stays the live theatre, framed as the Lens panel, with its beats' panels beside it.
+- **Camera pictures in Focus.** A picture slide with `reveal.focusMode: "camera"` shows the panel at the picture's own shape, one size for the whole slide, with the words above it (beside it on a phone held sideways). On entry the whole picture shows for about 1.8 s, then the camera eases to the step's rect, contain-fit so the whole rect shows (a cut under reduced motion). A step with no rect shows the whole picture. A corner button, or a tap on the picture, toggles the whole picture. `reveal.images` swaps follow the same rules.
+- **Phone held sideways (owner r10, 2026-11-26).** Every comic Focus slide is one composition: the panel (the picture at its own shape, cast art, or the live scene) at the left at the view's full height, the step's caption box or bubble in a side column right of it, joined to the panel's edge and never on the art, and one nav row at the column's foot in the bottom-right corner (Back, Next, More; a thin progress line over it). The column is as narrow as a phrase reads well (`comicSideW()`, 210 to 224 px; the box grows to 300 px beside a scene the height limits, and scene plus caption are then centred as a group), so the picture is as large as the view allows. More holds Autoplay (a pause button joins the row while it runs), Pace, Full text (scene beats), Scene tools (the scene's folded strip), Listen, Flag and Home. A card with no side column (a question, a predict, a game, an ask beat) keeps the same row in a slim bottom bar with Check answer beside it. Code: `comicLook.js` `fitLand()`, `NarrationUi.js` (strip `compact`/`side`), `LessonSession._sideNav()`.
+- **Lens caption cover (every look, silent Focus).** While a scene shows its Lens card, a caption step that says only what one card row already says is hidden: the step still counts, the scene's frame is ringed twice (a still ring under reduced motion), the words stay for screen readers, and Full text shows them. The match is by content (`src/core/narration/lensCover.js`, tests in `test/unit/lensCover.test.mjs`): the step's key terms (function words, the wording of depiction and the "The Lens says:" lead-in dropped; light stemming; number words equal digits) must all stand in one card row (its line and sub-line) and use at least 60% of that line; a number, a reason, a negation or a contrast the row lacks keeps the caption. Steps are judged a whole sentence at a time, and neighbouring hidden steps merge into one, so Next never lands on a second empty step. Narrated (audio) mode never hides a caption. The engine reads the card from the scene: `lensCard(beat, count) -> { shown, lines }`, or the StoryScene convention (`static LENS_STAGE` plus `lensRows(c)`), or a DOM card marked `data-lens-card`. So a Lens line should add to its card (the reason, the true size), not read it out. `node tools/narration/lens-cover-report.mjs <course-dir>` lists what a course would hide.
+- **Derived panels.** A new panel starts at a SAY by a different speaker, a caption after a SAY, lettering or a Lens line, a beat with its own focus rect, a media change, and after three beats.
+- **Wide screens** show the slide's whole page from the first beat: every panel drawn, art in place, panels not reached yet muted and without words; each beat's words appear in their own panel. Panels told beside the simulation later are drawn muted on the page too (four columns only; an upright tablet, under 900 px, uses two columns and leaves them out). The page fits the view: lettering steps down to 90% before the page is allowed to scroll. **Focus** (narrated, no audio) shows one panel per beat holding only that beat's words, whole, never word-highlighted (elsewhere silent Focus steps one sentence at a time); Next or tap steps on, or Autoplay turns the pages at reading pace; on a simulation beat on an upright phone or a desktop (owner r4, 2026-11-26: no caption column beside the scene; the desktop panel is capped, centred and keeps one size for the beat) the line is a caption box on the top-left edge of the Lens panel, which takes the scene's own shape, caption and panel centred between the progress dots and the bottom bar, its tools folded into one button (pilot 2026-11-26; also on a landscape phone); in silent Focus a scene beat steps paragraph by paragraph, a long paragraph by its sentences, a SAY paragraph as the speaker's bubble, so put a predict prompt last; words that overflow the caption box fade at its foot with a chevron; on a short landscape phone it stays in the side column (a SAY step there is the speaker's bubble too).
+- **`comic` (optional, `content-block@1`)** polishes the derived panels; leave it out unless a slide needs it:
+
+```json
+"comic": {
+  "cols": 4,
+  "panels": [
+    { "steps": ["the-first-night"], "span": 2, "tone": "night", "art": { "image": "focus:full" }, "sfx": [{ "en": "TAK TAK TAK", "at": "top" }] },
+    { "steps": ["kabir-your-eight", "say-kabir-think"], "tone": "night", "glow": true, "art": { "cast": "kabir/chin", "at": "center" } },
+    { "steps": ["you-open-your"], "tone": "rose", "silence": true, "art": { "cast": "kabir/triumph", "at": "right" } }
+  ]
+}
+```
+
+  - `steps`: STEP ids (or beat numbers) in this panel; each beat in one panel at most. Beats no hint names are grouped by the derived rules.
+  - `art`: `"simulation"`, `"none"`, `{ "image": "focus:<stepId>" }` or `"focus:full"`, `{ "cast": "<who>/<cutout or mood>", "at": "left" | "center" | "right" }`, or `{ "props": ["<image>", "<image>"], "alt": "..." }` (one or two bundle-relative cutouts of things, side by side).
+  - `span` (1-6 columns), `tone` (`paper`, `gold`, `sage`, `sky`, `rose`, `night`), `burst` (speed lines), `glow`, `cols` (1-6, default 4; 2 on an upright tablet).
+  - `sfx`: up to 3 `{ "en": "...", "at": "top" | "bottom" }` sound words. Decorative and hidden from screen readers: never put a fact in one.
+  - `silence`: an empty `...` bubble after the panel's last line (a reply that does not come). Screen readers hear "You say nothing".
+  - Cutouts named in `art.cast` come from the cast's `cutouts` map (`story/cast.json`, per character, bundle-relative images with transparent backgrounds).
+- Other looks ignore `comic` and `shout`. Check: `tools/validation/block.js` (`comic`), `tools/validation/cast.js` (`cutouts`). Pack: `content-repo-template/packs/look/comic/`.
 
 ## Catalog (catalog.json v1)
 
@@ -881,12 +1011,13 @@ Discover reads one thin catalog, published from the `coauthor-catalog` repo. Its
 Content is never surfaced to students while authoring.status is "ai-draft". 
 
 - **Draft:** LLM outputs JSON with `"status": "ai-draft"`.
-- **Validate:** The per-content-type modules under `/tools/validation/*.js` check JSON schema validity, cross-reference `chapterId`/`topicId` against `curriculum.json`, and verify answer keys. The Authoring App imports these modules directly for live validation while editing.
+- **Validate:** The per-content-type modules under `/tools/validation/*.js` check JSON schema validity, cross-reference `chapterId`/`topicId` against `curriculum.json`, and verify answer keys. The Authoring App imports these modules directly (`authoring-app/modules/validate.js`) for live validation while editing.
 - **Review:** A human uses the static, GitHub Pages-hosted Authoring App to verify, edit, and flip status to `"human-approved"`.
 - **Publish:** The runtime `ContentLoader` filters out anything not `human-approved` in production manifests.
 
-**This is unchanged by unattended (API-driven) runs.** When the Course Designer is
-driven through an API (local-server mode only), it converts and stages content
+**This is unchanged by AI Studio's unattended runs.** When the Course Designer is
+driven through an API (local-server mode only — see
+`docs/sprints/wip/ai-studio-api-runs-sprint.md`), it converts and stages content
 automatically at the end of a run, but everything it stages lands as `ai-draft`
 with an `importBatchId`, exactly as a pasted JSON batch does. Nothing an
 automated run produces reaches a student without a person approving it, and a
@@ -909,3 +1040,11 @@ should just edit the existing version in place. The registry should not accumula
 `mcq-single@1` was deprecated and removed for exactly this reason (v2 was a near-duplicate cleanup, not a
 schema evolution, and no content referenced `@1`).
 
+
+## Forks, detours and compression (Q-135a)
+
+Optional fields on a lesson `blocks[]` entry: `fork {on, paths, rejoin, labels}`, `compressible`, `challenge`, `core`. A detour is its own file (`type: detour@1`, `kind`, 1-4 `blocks`). Fork signals come from the graded answer (`option|value|correct|confidence|mistake|idea`) or the learner (`choice`). Max 2 graded forks per lesson; detours never nest. Full rules: content-repo-template/docs/thinking-layer.md. Check: validators/flow-lint.mjs.
+
+Module field `entryCheck { questions: [<=5 question refs, 3 is the norm], compress: { "<lessonRef>": ["<spine id>", ...] } }`: a check at module start that, passed (2 of 3 or better), compresses the listed `compressible` slides to their challenges; the same questions again after the lessons feed a "Did your plan work?" card. Optional; the goal chip never changes compression. A graded fork fires its detour for about half the forks per learner (seeded within-learner arms, measured locally for parents); author every fork as if it will fire.
+
+Module field `chapterCheck { questions: [exactly 5 question refs] }` (C1, the 2-minute chapter check): optional. Once every lesson of the module is complete, the module page and the last lesson's end screen offer a 2-minute check (also `#/check/<bundleId>/<chapterId>`): 5 quick questions, each with "How sure?", answers and explanations only at the end. Without this field the app picks the 5 from the chapter's exam-prep banks and completed lessons: types whose plugin declares `confidence` (mcq-single@2 today), `estimatedTimeSec` at most 60 (missing is allowed only for mcq-single@2), never olympiad or ai-draft; 2 easy, 2 medium, 1 hard (nearest level when short), distinct `topicId` first, avoiding the last 2 checks. A chapter with fewer than 5 such questions shows no button. With the field, every check of the chapter asks exactly those 5, in that order. Validated by `tools/validation/module.js` (exactly 5 different refs). A miss on the result screen links to its lesson through the bank entry's `afterLesson`, else the lesson whose `topicIds` holds the question's `topicId`.

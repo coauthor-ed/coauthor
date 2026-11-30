@@ -12,6 +12,9 @@ import { LookMixin } from '../../core/mixins/LookMixin.js';
 import '../components/ModuleHeroCard.js';
 import { moduleLessonRefs, courseProgress } from '../../core/lessonProgressRules.js';
 import { iconCheck, iconArrowRight } from '../icons/uiIcons.js';
+import { MuseumService } from '../../core/MuseumService.js';
+import { IdeaService } from '../../core/IdeaService.js';
+import { daysUntil } from '../../core/metacog/misconceptions.js';
 
 /**
  * <course-dashboard>: the page of a course bundle with several modules
@@ -218,8 +221,65 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     :host([data-look="plain"]) .bar { height: 2px; border-radius: 1px; }
     :host([data-look="plain"]) .go { font-family: var(--font-family); font-weight: 600; }
 
+    /* Museum of retired theories (Q-135c S4): a compact row that opens the shelf. */
+    .museum-card {
+      display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: var(--space-4);
+      width: 100%; min-height: 64px; margin: 0 0 var(--space-6); padding: var(--space-3) 20px var(--space-3) var(--space-3);
+      font: inherit; text-align: left; cursor: pointer; color: var(--text-main);
+      background: var(--museum-wall); border: var(--rule-w) solid var(--museum-wall-rail); border-radius: var(--radius-lg);
+      box-shadow: var(--raise-rest, var(--press-1) var(--lip-color));
+      transition: transform 120ms, box-shadow 120ms, border-color var(--motion-fast);
+    }
+    .museum-card:hover { border-color: var(--raise-hover-rule, var(--primary-color)); transform: translateY(var(--hover-lift)); }
+    .museum-card:active { transform: translateY(var(--press-travel-sm)); box-shadow: none; }
+    .museum-card:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+    .museum-card .m-title { font-family: var(--font-heading); font-size: 1.1rem; line-height: 1.25; font-weight: var(--heading-weight, 700); }
+    :host([data-look="plain"]) .museum-card .m-title { font-family: var(--font-family); font-size: 1.12rem; font-weight: 600; }
+    .museum-card svg.case { width: 52px; height: 56px; display: block; overflow: visible; }
+    .museum-card .pl { fill: var(--museum-plinth); stroke: var(--museum-plinth-rim); stroke-width: 2; stroke-linejoin: round; }
+    .museum-card .glass { fill: var(--museum-glass); stroke: var(--museum-glass-rim); stroke-width: 2; }
+    .museum-card .bulb { fill: var(--museum-bulb); stroke: var(--museum-bulb-rim); stroke-width: 2; }
+    .museum-card .brass { fill: var(--museum-brass); stroke: var(--museum-brass-rim); stroke-width: 1.5; }
+    .museum-card .new {
+      display: inline-block; margin-left: var(--space-2); padding: 2px 7px; border-radius: 3px; vertical-align: 2px;
+      background: var(--museum-ribbon); color: var(--museum-ribbon-ink); border: 1px solid var(--museum-ribbon-rim);
+      font-size: 0.68rem; font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    :host([data-look="plain"]) .museum-card {
+      background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--raise-rest, none);
+      grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-4) 24px;
+    }
+    :host([data-look="plain"]) .museum-card:hover { transform: none; background: var(--bg-panel); }
+    :host([data-look="plain"]) .museum-card svg.case { display: none; }
+    :host([data-look="plain"]) .museum-card .new { background: none; color: var(--primary-color); border: 1.5px solid currentColor; }
+    :host([data-look="comic"]) .museum-card {
+      background-color: var(--comic-paper); border: var(--comic-ink-w) solid var(--comic-ink); border-radius: 4px;
+      box-shadow: var(--comic-offset) 0 var(--comic-shadow);
+    }
+    :host([data-look="comic"]) .museum-card .pl, :host([data-look="comic"]) .museum-card .glass,
+    :host([data-look="comic"]) .museum-card .bulb { stroke: var(--comic-ink); }
+
+    /* Ideas I am testing (P-086): the misconception record's counts, in the
+       museum card's look, beside it. Not a button: nothing to open. */
+    .shelf-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      gap: var(--space-4); margin: 0 0 var(--space-6);
+    }
+    .shelf-row .museum-card { margin: 0; height: 100%; box-sizing: border-box; }
+    .museum-card.ideas-card { cursor: default; grid-template-columns: 52px minmax(0, 1fr); }
+    .museum-card.ideas-card:hover { border-color: var(--museum-wall-rail); transform: none; }
+    .museum-card.ideas-card:active { transform: none; box-shadow: var(--raise-rest, var(--press-1) var(--lip-color)); }
+    .ideas-card .row-next { display: block; margin-top: 2px; font-size: 0.8rem; color: var(--text-muted); }
+    :host([data-look="plain"]) .museum-card.ideas-card { grid-template-columns: minmax(0, 1fr); }
+    :host([data-look="plain"]) .museum-card.ideas-card:hover { background: var(--bg-surface); border-color: var(--border-color); }
+
     @media (max-width: 640px) {
       :host { padding: var(--space-3) 0 var(--space-6); }
+      .museum-card.ideas-card { grid-template-columns: 44px minmax(0, 1fr); }
+      .museum-card { grid-template-columns: 44px minmax(0, 1fr); padding: 12px 15px 12px 10px; gap: var(--space-3); }
+      .museum-card svg.case { width: 44px; height: 48px; }
+      .museum-card .go { display: none; }
+      :host([data-look="plain"]) .museum-card { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
       .part-row { grid-template-columns: var(--lesson-num-size-sm) 1fr; padding: 13px 15px; gap: var(--space-3); }
       .part-num { width: var(--lesson-num-size-sm); height: var(--lesson-num-size-sm); border-radius: var(--radius-tile-sm); font-size: 1.05rem; }
       .go { display: none; }
@@ -230,7 +290,7 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     }
     @media (prefers-reduced-motion: reduce) {
       .part-list { animation: none; }
-      .part-row { transition: none; }
+      .part-row, .museum-card { transition: none; }
     }
     .error-msg {
       color: var(--error-text);
@@ -247,6 +307,8 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     _course: { type: Object, state: true },
     _byRef: { type: Object, state: true },
     _error: { type: String, state: true },
+    _museum: { type: Object, state: true },
+    _ideas: { type: Object, state: true },
   };
 
   constructor() {
@@ -256,10 +318,106 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this._course = null;
     this._byRef = {};
     this._error = null;
+    this._museum = null;
   }
 
   updated(changed) {
+    if (changed.has('bundleId') || changed.has('profileId')) { this._museum = null; this._ideas = null; this._loadMuseum(); this._loadIdeas(); }
     if (changed.has('bundleId')) this._load();
+  }
+
+  /** The museum card's data (core/MuseumService.js); null hides the card. */
+  async _loadMuseum() {
+    const seq = (this._museumSeq = (this._museumSeq || 0) + 1);
+    let m = null;
+    try { m = this.bundleId ? await MuseumService.forBundle(this.profileId, this.bundleId) : null; } catch { m = null; }
+    if (seq === this._museumSeq) this._museum = m && m.show ? m.data : null;
+  }
+
+  /** The ideas card's data (core/IdeaService.js, P-086); null hides the card. */
+  async _loadIdeas() {
+    const seq = (this._ideasSeq = (this._ideasSeq || 0) + 1);
+    let c = null;
+    try { c = this.bundleId && this.profileId ? await IdeaService.forBundle(this.profileId, this.bundleId) : null; } catch { c = null; }
+    if (seq === this._ideasSeq) this._ideas = c && c.show ? c : null;
+  }
+
+  _caseSvg(bulb = true) {
+    return html`<svg class="case" viewBox="0 0 52 56" aria-hidden="true">
+        <rect class="pl" x="9" y="36" width="34" height="18" rx="1.5"></rect>
+        <rect class="pl" x="6" y="32" width="40" height="6" rx="2"></rect>
+        <rect class="brass" x="19" y="42" width="14" height="6" rx="1"></rect>
+        <rect class="glass" x="11" y="5" width="30" height="27" rx="2"></rect>
+        ${bulb ? html`<path class="bulb" d="M26 10 C31 10 34 13 34 17 C34 20 32 22 31 24 L31 27 L21 27 L21 24 C20 22 18 20 18 17 C18 13 21 10 26 10 Z"></path>` : ''}
+        <rect class="pl" x="9" y="2" width="34" height="4" rx="1.5"></rect>
+      </svg>`;
+  }
+
+  /** "Ideas I am testing": held / testing / retired counts and the next re-ask. */
+  _ideasCard() {
+    const c = this._ideas;
+    if (!c) return '';
+    const plain = this.look === 'plain';
+    const bits = [];
+    if (c.held) bits.push(`${c.held} ${plain ? 'under review' : 'on trial'}`);
+    if (c.testing) bits.push(`${c.testing} being tested`);
+    if (c.retired) bits.push(`${c.retired} retired`);
+    const sub = bits.join(' \u00b7 ');
+    let next = '';
+    if (c.dueNow) next = 'Next re-ask: in today\u2019s practice';
+    else if (c.nextReaskAt) {
+      const d = daysUntil(c.nextReaskAt);
+      next = d === 0 ? 'Next re-ask: in today\u2019s practice' : `Next re-ask: in ${d} ${d === 1 ? 'day' : 'days'}`;
+    }
+    const name = plain ? 'Ideas under review' : 'Ideas I am testing';
+    return html`<div class="museum-card ideas-card" role="group" aria-label="${name}: ${sub}${next ? `. ${next}` : ''}">
+      ${this._caseSvg(false)}
+      <span class="row-text">
+        <span class="row-kicker">${plain ? 'Review' : 'Ideas'}</span>
+        <span class="m-title">${name}</span>
+        <span class="row-sub">${sub}</span>
+        ${next ? html`<span class="row-next">${next}</span>` : ''}
+      </span>
+    </div>`;
+  }
+
+  /** The museum card and the ideas card, side by side when both show. */
+  _shelfRow() {
+    const m = this._museumCard();
+    const i = this._ideasCard();
+    if (!m && !i) return '';
+    return html`<div class="shelf-row">${m}${i}</div>`;
+  }
+
+  async _openMuseum(e) {
+    const data = this._museum;
+    const opener = e?.currentTarget;
+    if (!data) return;
+    const { openMuseumSheet } = await import('../components/MuseumSheet.js');
+    openMuseumSheet({ data, opener, onClose: () => this._loadMuseum() });
+    if (this.profileId) MuseumService.markSeen(this.profileId, this.bundleId);
+  }
+
+  _museumCard() {
+    const m = this._museum;
+    if (!m) return '';
+    const plain = this.look === 'plain';
+    const bits = [];
+    if (m.retired) bits.push(`${m.retired} retired`);
+    if (m.held) bits.push(`${m.held} ${plain ? 'under review' : 'on trial'}`);
+    const sub = bits.length ? bits.join(' \u00b7 ') : 'See the theories scientists retired';
+    const fresh = (m.shelves?.learner || []).some((c) => c.fresh);
+    const name = plain ? 'Archive of retired theories' : 'Museum of retired theories';
+    return html`<button class="museum-card" type="button" aria-haspopup="dialog" @click=${(e) => this._openMuseum(e)}
+        aria-label="${name}: ${sub}${fresh ? ', new' : ''}">
+      ${this._caseSvg(true)}
+      <span class="row-text">
+        <span class="row-kicker">${plain ? 'Archive' : 'Museum'}${fresh ? html`<span class="new">New</span>` : ''}</span>
+        <span class="m-title">${name}</span>
+        <span class="row-sub">${sub}</span>
+      </span>
+      <span class="go" aria-hidden="true">Open${iconArrowRight}</span>
+    </button>`;
   }
 
   async _load() {
@@ -331,6 +489,7 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
         .coverSubject=${subject}
       ></module-hero-card>
 
+      ${this._shelfRow()}
       <h2 class="section-title">${plain ? 'Contents' : 'Parts'}${plain ? html`<span class="section-count">${parts.length} parts</span>` : ''}</h2>
       <ol class="part-list">
         ${parts.map((m, index) => {

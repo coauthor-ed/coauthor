@@ -5,8 +5,16 @@ import { ProgressStore } from '../../core/ProgressStore.js';
 import { QuestionRegistry } from '../../registry/QuestionRegistry.js';
 import { mountPlugin } from '../../core/mountPlugin.js';
 import { PRNG } from '../../core/PRNG.js';
+import { Calibration } from '../../core/metacog/calibration.js';
 import { EventBus } from '../../core/EventBus.js';
 import { ErrorReporter } from '../../core/ErrorReporter.js';
+import { AuthService } from '../../core/AuthService.js';
+import { PracticeTestBuilder } from '../../core/PracticeTestBuilder.js';
+import { attemptTombstone } from '../../core/sync/metaRows.js';
+import { withStake } from '../../core/metacog/stakes.js';
+import { resolveTagName } from '../../core/resolveTagName.js';
+import { assignmentSeed, isInlineQuestion } from '../../core/assignment/run.js';
+import { createActiveClock } from '../../core/activeClock.js';
 
 /**
  * A question descriptor's mark value (see docs/content-authoring-guide.md's
@@ -50,6 +58,9 @@ export class TestEngine {
     // When each answer was given (epoch ms, keyed like answers). Lets a sync
     // merge keep the later of two answers to one question (Q-104 D55).
     this.answeredAt = {};
+    // Active time on this attempt across visits (core/activeClock.js), for
+    // the parent view. Idle gaps are capped; the stored total is added on resume.
+    this._clock = createActiveClock(0);
     // Positions the learner really interacted with in this session: only
     // these get an answer time (a question only looked at stays unanswered).
     this._touched = new Set();
@@ -106,7 +117,19 @@ export class TestEngine {
       if (!def || !def.questions || def.questions.length === 0) {
         throw new Error(`Practice test "${practiceTestId}" was not found for this profile.`);
       }
-      this.testData = { id: this.testId, title: def.title, questions: def.questions };
+      // A typed or bookmarked link gets what the shelf says (P-056): without
+      // the course every question would score zero. Checked before anything
+      // is written, review included (its regrade is saved).
+      const missing = (await PracticeTestBuilder.missingCourses([def])).get(def.practiceTestId);
+      if (missing) {
+        const profile = await ProgressStore.get('profiles', this.profileId);
+        const err = new Error(PracticeTestBuilder.needsCourseText(missing, AuthService.isAdult(profile)));
+        err.code = 'needs-course';
+        throw err;
+      }
+      this.testData = { id: this.testId, title: def.title, questions: def.questions, source: def.source ?? null, criteria: def.criteria ?? null };
+      // A 2-minute chapter check (C1): its chapter names every row it writes.
+      if (def.criteria?.kind === 'check' && def.criteria.chapterId) this.testData.chapterId = def.criteria.chapterId;
       this._bundleId = null;
     } else {
       // 1. Fetch test payload
@@ -159,6 +182,7 @@ export class TestEngine {
           this.currentIndex = record.currentIndex || 0;
           this.answers = record.answers || {};
           this.answeredAt = record.answeredAt || {};
+          this._clock = createActiveClock(record.activeMs || 0);
           resumed = true;
         } else if (!this._isPreview) {
           // Finished meanwhile (on another device), or gone: never reopen it,
@@ -175,13 +199,24 @@ export class TestEngine {
         // exist for this test before starting the fresh one.
         if (!this._isPreview) {
           const priorAttempts = await ProgressStore.getAllFromIndex('testAttempts', 'by_profile_test', [this.profileId, this.testId]);
-          for (const prior of priorAttempts) {
-            if (prior.completedAt) await ProgressStore.delete('testAttempts', [this.profileId, prior.attemptId]);
+          const done = priorAttempts.filter((prior) => prior.completedAt);
+          if (done.length) {
+            // Delete and tombstone together, or sync brings the attempt back (P-056).
+            const tx = (await ProgressStore.getDB()).transaction(['testAttempts', 'meta'], 'readwrite');
+            const now = Date.now();
+            await Promise.all([
+              ...done.flatMap((prior) => [
+                tx.objectStore('testAttempts').delete([this.profileId, prior.attemptId]),
+                tx.objectStore('meta').put(attemptTombstone(prior, now)),
+              ]),
+              tx.done,
+            ]);
           }
         }
 
         this.attemptId = `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        this.seed = (Math.random() * 4294967296) >>> 0;
+        // An assignment link carries its own seed so every student sees one option order (A4).
+        this.seed = assignmentSeed(this.testData?.criteria) ?? ((Math.random() * 4294967296) >>> 0);
         this.currentIndex = 0;
         this.answers = {};
         this.answeredAt = {};
@@ -262,6 +297,39 @@ export class TestEngine {
    * original content `id` still rides along inside each entry (`id: q.id`)
    * for display/debugging, just never as the key.
    */
+  /**
+   * Decision 1 (C1/C2 spec): in practice and in the check, "How sure?" is
+   * asked on every question whose plugin supports it (stakes.js withStake).
+   * A practice test (testId practice:, which includes every check) gets it;
+   * an author's published test keeps what the author chose.
+   */
+  _staked(q) {
+    if (!q || !this.testId.startsWith('practice:') || typeof q.type !== 'string') return q;
+    let Plugin = null;
+    try { Plugin = customElements.get(resolveTagName(q.type)); } catch { /* bad type: unchanged */ }
+    return withStake(q.type, q, Plugin);
+  }
+
+  /** The metacognition ctx for a question (shared by the mounted plugin and the scoring copy in _computeResults). */
+  _pluginCtx(questionData, descriptorRef) {
+    const ctxBundleId = questionData._bundleId || this._bundleId;
+    const ctxRef = descriptorRef ?? questionData.id ?? null;
+    return {
+      bundleId: ctxBundleId,
+      profileId: this.profileId,
+      questionKey: ctxRef == null ? null : `${ctxBundleId ?? null}::${ctxRef}`,
+      // A teacher's own (inline) question cannot be fetched again, so it writes no calibration row (A9).
+      ...(this._isPreview || this._isReviewOnly || isInlineQuestion(questionData) ? {} : {
+        logCalibration: (kind, fields = {}) => Calibration.record(this.profileId, kind, {
+          bundleId: ctxBundleId ?? null,
+          chapterId: questionData.chapterId ?? this.testData?.chapterId ?? null,
+          // A plugin's undefined field (logStake passes chapterId: ctx.chapterId) never wipes the host's.
+          ...Object.fromEntries(Object.entries(fields || {}).filter(([, v]) => v !== undefined)),
+        }),
+      }),
+    };
+  }
+
   async _computeResults({ record = false } = {}) {
     let totalScore = 0;
     let maxScore = 0;
@@ -286,7 +354,12 @@ export class TestEngine {
       await QuestionRegistry.loadPlugin(q.type);
       const tempEl = document.createElement(q.type.split('@')[0] + '-v' + q.type.split('@')[1]); // crude resolve
       if (typeof tempEl.init === 'function') {
-        const initResult = tempEl.init(q, localPrng);
+        // The submitted score is computed on this copy, so it is the one that
+        // writes the thinking rows (stake, reason, evidence...) on a real submit
+        // (Q-135c S4). Without `record` (a preview of the result) no ctx: no rows.
+        const initResult = record
+          ? tempEl.init(this._staked(q), localPrng, this._pluginCtx(q, descriptor?.ref ?? null))
+          : tempEl.init(this._staked(q), localPrng);
         if (initResult instanceof Promise) {
           await initResult;
         }
@@ -318,12 +391,16 @@ export class TestEngine {
       // rides along too, for display/debugging only — see this method's doc
       // comment for why it's never the key.
       results[key] = { ...res, id: q.id, maxMarks: weight, earnedMarks: (res.score || 0) * weight };
+      // The stake the learner chose (1-3), for the check's result screen and its history.
+      const conf = Number(savedState?.confidence);
+      if (conf >= 1 && conf <= 3) results[key].confidence = conf;
       totalScore += res.score * weight;
 
       if (record) {
         // One row per graded question, written only on submit (review
         // re-computes results and must not double-count). Never breaks the test.
         try {
+          if (isInlineQuestion(descriptor) || isInlineQuestion(q)) continue; // A9: no questionAttempts row
           const bundleId = descriptor.bundleId || q._bundleId || this._bundleId || null;
           const questionRef = descriptor.ref ?? q.id ?? null;
           const isPractice = this.testId.startsWith('practice:');
@@ -367,6 +444,7 @@ export class TestEngine {
     this.answers[String(this.currentIndex)] = payload.state;
     this.answeredAt[String(this.currentIndex)] = Date.now();
     this._touched.add(String(this.currentIndex));
+    this._clock.tick(); // time between answers counts, idle gaps capped
     this.saveProgress(); // async fire and forget
   }
 
@@ -383,6 +461,7 @@ export class TestEngine {
     }
 
     let questionData = this.testData.questions[this.currentIndex];
+    const descriptorRef = questionData?.ref ?? null;
     questionData = await this._resolveQuestion(questionData);
     if (!questionData) {
       // Same reasoning as LessonEngine's identical branch: a draft-status
@@ -402,8 +481,13 @@ export class TestEngine {
     const localPrng = new PRNG(questionSeed);
 
     await QuestionRegistry.loadPlugin(questionData.type);
+    questionData = this._staked(questionData);
 
-    const boundary = mountPlugin(questionData.type, questionData, this.container, localPrng, { bundleId: questionData._bundleId || this._bundleId });
+    // Same metacognition ctx LessonEngine passes, so plugins that log stakes /
+    // mistakes (math-workspace, mcq-single@2) write rows in tests too. Never in
+    // preview; scoring and the test result are untouched.
+    const ctx = this._pluginCtx(questionData, descriptorRef);
+    const boundary = mountPlugin(questionData.type, questionData, this.container, localPrng, ctx);
     const pluginEl = boundary.firstElementChild;
 
     // Some plugins lazy-load heavy vendors inside an async init() (e.g.
@@ -596,6 +680,7 @@ export class TestEngine {
         answers: this.answers,
         answeredAt: this.answeredAt,
         results: results,
+        activeMs: this._clock.tick(),
         totalScore: totalScore,
         maxScore: maxScore, // needed to reconstruct the score later — see _loadCompletedAttemptForReview()
         completedAt: Date.now(),
@@ -637,6 +722,7 @@ export class TestEngine {
       attemptId: this.attemptId,
       totalScore,
       maxScore,
+      kind: this.testData?.criteria?.kind ?? null,
     });
 
     if (this.onComplete) {
@@ -656,6 +742,7 @@ export class TestEngine {
       currentIndex: this.currentIndex,
       answers: this.answers,
       answeredAt: this.answeredAt,
+      activeMs: this._clock.tick(),
       lastUpdated: Date.now(),
       lastAccessedAt: Date.now(),
     });

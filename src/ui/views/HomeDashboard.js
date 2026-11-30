@@ -19,7 +19,12 @@ import { showConfirm } from '../components/dialogs.js';
 import { GamificationMixin } from '../../core/mixins/GamificationMixin.js';
 import { LookManager } from '../../core/LookManager.js';
 import { LookMixin } from '../../core/mixins/LookMixin.js';
+import { AuthService } from '../../core/AuthService.js';
+
 import '../components/LookSlots.js';
+
+/** meta key: the shelf name card was closed (D49). */
+const NAME_CARD_KEY = 'name_card_dismissed';
 
 export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
   static styles = [btn3dStyles, css`
@@ -107,11 +112,28 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     .sync-note-x:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     .sync-note-x svg { width: 18px; height: 18px; }
     :host([data-look="plain"]) .sync-note { box-shadow: none; border-width: 1px; animation: none; }
+    /* D49 name card: the sync-note chip, taller, with the name step inside. */
+    .name-card {
+      position: relative;
+      margin: 0 0 var(--space-6);
+      padding: var(--space-5) var(--space-5) var(--space-5);
+      border: var(--rule-w, 2px) solid var(--border-color);
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      box-shadow: var(--lip) var(--lip-color);
+      animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) both;
+    }
+    /* The name card opens the onboarding page (#/start): one place for name, class and sync from another device. */
+    .name-card-h { margin: 0 40px var(--space-2) 0; font-size: var(--font-size-lg, 1.25rem); color: var(--text-main); }
+    .name-card-sub { margin: 0 40px var(--space-4) 0; max-width: 560px; color: var(--text-muted); line-height: 1.5; }
+    .name-card-go { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+    .name-card-x { position: absolute; top: var(--space-2); right: var(--space-2); }
+    :host([data-look="plain"]) .name-card { box-shadow: none; border-width: 1px; animation: none; }
     .flag-nudge:hover { color: var(--text-main); text-decoration-color: currentColor; }
     .flag-nudge:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
     @keyframes rise { from { opacity: 0; transform: translateY(var(--rise-distance)); } }
     @media (prefers-reduced-motion: reduce) {
-      .greet, .section-title, .sync-note { animation: none; }
+      .greet, .section-title, .sync-note, .name-card { animation: none; }
     }
 
     /* Section title with a trailing rule (prototype v2 a/ .section-title). */
@@ -293,6 +315,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     .card-share:focus-visible { outline: var(--focus-ring, 3px solid var(--primary-color)); outline-offset: 2px; }
     .card-share:active { transform: translateY(1px); }
     :host([data-look="plain"]) .card-share { border-width: 1px; }
+    .needs-course { min-width: 0; overflow-wrap: anywhere; font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--warn-text); }
     .card-footer {
       display: flex;
       justify-content: space-between;
@@ -332,9 +355,12 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     .shelf-empty-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2, 0.5rem); min-width: 0; }
     .shelf-empty h3 { margin: 0; font-family: var(--font-heading); font-size: var(--fs-h3, 1.25rem); color: var(--text-main); }
     .shelf-empty p { margin: 0 0 var(--space-2, 0.5rem); color: var(--text-muted); }
+    .shelf-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-3, 0.75rem); align-items: center; }
+    .shelf-empty-add { white-space: normal; text-align: center; }
     @media (max-width: 480px) {
       .shelf-empty { flex-direction: column; text-align: center; padding: var(--space-5, 1.5rem) var(--space-4, 1rem); }
       .shelf-empty-text { align-items: center; }
+      .shelf-empty-actions { flex-direction: column; align-items: stretch; width: 100%; }
     }
     :host([data-look="plain"]) .shelf-empty { border-width: 1px; box-shadow: none; border-radius: var(--radius-md, 8px); }
 
@@ -546,6 +572,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     _subjectFilter: { type: String, state: true },
     _gradeFilter: { type: String, state: true },
     _practiceTests: { type: Array, state: true },
+    _practiceMissing: { state: true },
     _completedAttempts: { type: Object, state: true },
     // Continue Learning rail (bookshelf sprint): per-module last-touched
     // time (incomplete lessons only) and per-test paused-attempt info.
@@ -558,6 +585,10 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     _flagWaiting: { type: Number, state: true },
     // Courses that came from the other device (D61), not yet dismissed.
     _syncNote: { type: Array, state: true },
+    // D49: "Add your name and class" after the first finished lesson.
+    _nameCard: { state: true },
+    _tried: { state: true },
+    _triedBusy: { state: true },
   };
 
   constructor() {
@@ -567,6 +598,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this.profileId = '';
     this._progress = {};
     this._practiceTests = [];
+    this._practiceMissing = new Map();
     this._completedAttempts = {};
     this._catalog = null;
     this._error = null;
@@ -577,6 +609,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this._expandedSubjects = new Set();
     this._flagWaiting = 0;
     this._syncNote = [];
+    this._nameCard = false;
     // A paired device added a course (D61): show it now, with its progress.
     this._onSyncCourses = (r) => {
       if (!r || (!(r.added && r.added.length) && !r.enrolled)) return;
@@ -637,6 +670,41 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       </div>`;
   }
 
+  /** D49: the profile is still unnamed, a lesson is finished, card not dismissed. */
+  async _loadNameCard() {
+    if (!this.profileId) return;
+    try {
+      const unnamed = await AuthService.unnamedProfile();
+      if (!unnamed || unnamed.profileId !== this.profileId) { this._nameCard = false; return; }
+      if ((await ProgressStore.get('meta', NAME_CARD_KEY))?.value) { this._nameCard = false; return; }
+      const rows = await ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', this.profileId);
+      // A finished try lesson (coauthor-showcase/) is not the learner's first real lesson.
+      this._nameCard = rows.some((r) => r && r.completed && !String(r.lessonId || '').includes('coauthor-showcase/'));
+    } catch { this._nameCard = false; }
+  }
+
+  async _dismissNameCard() {
+    this._nameCard = false;
+    try { await ProgressStore.put('meta', { key: NAME_CARD_KEY, value: Date.now() }); } catch { /* best-effort */ }
+  }
+
+  _onNameSaved(e) {
+    this._nameCard = false;
+    const name = e.detail?.profile?.name;
+    if (name) this.userName = name;
+  }
+
+  _renderNameCard() {
+    if (!this._nameCard) return '';
+    return html`
+      <section class="name-card" aria-label="Add your name and class">
+        <button type="button" class="sync-note-x name-card-x" aria-label="Not now" title="Not now" @click=${this._dismissNameCard}>${iconClose}</button>
+        <h3 class="name-card-h">Add your name and class</h3>
+        <p class="name-card-sub">Nice work on your first lesson. Add your name so your progress is yours. Already use CoAuthor on another device? You can link it there too.</p>
+        <a class="btn-3d btn-primary name-card-go" href="#/start">Add my name</a>
+      </section>`;
+  }
+
   /** Waiting feedback count for the quiet nudge under the Today card. */
   async _loadFlagWaiting() {
     if (!this.profileId) return;
@@ -651,15 +719,56 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
   _renderEmptyShelf() {
     const quill = this.look !== 'plain';
     if (quill) import('../components/QuillMascot.js');
+    const tried = this._tried?.courseTitle ? this._tried : null;
     return html`
       <section class="shelf-empty" aria-labelledby="shelf-empty-h">
         ${quill ? html`<quill-mascot class="shelf-empty-q" size="sm" expression="happy" .act=${'point'} rest-after="6000"></quill-mascot>` : ''}
         <div class="shelf-empty-text">
           <h3 id="shelf-empty-h">${tr('home.empty_title', 'Your shelf is empty.')}</h3>
           <p>${tr('home.empty_body', 'Find a course to start.')}</p>
-          <a class="btn-3d btn-primary" href="#/discover">${tr('home.empty_cta', 'Find a course')}</a>
+          <div class="shelf-empty-actions">
+            ${tried ? html`<button type="button" class="btn-3d btn-primary shelf-empty-add" ?disabled=${this._triedBusy}
+              @click=${this._addTried}>${tr('home.empty_add', 'Add {course} to your shelf', { course: tried.courseTitle })}</button>` : ''}
+            <a class="btn-3d ${tried ? 'btn-secondary' : 'btn-primary'}" href="#/discover">${tr('home.empty_cta', 'Find a course')}</a>
+          </div>
         </div>
       </section>`;
+  }
+
+  /** D56: the course the first screen's Continue opened, offered on the
+   *  empty shelf while the profile has no enrolment. */
+  async _loadTried() {
+    this._tried = null;
+    if (!this.profileId) return;
+    try {
+      if ((await ProgressStore.listEnrollments(this.profileId)).length) return;
+      const row = await ProgressStore.get('meta', 'tried_lesson');
+      const v = row?.value;
+      if (!v?.bundleId || !v.courseTitle) return;
+      const sources = await CourseSourceManager.listSources();
+      if (sources.some((r) => r.bundleId === v.bundleId)) this._tried = v;
+    } catch { /* best-effort: the card still offers Find a course */ }
+  }
+
+  /** Enrols the tried course; the shelf reloads with it (its lesson on the Continue rail). */
+  async _addTried() {
+    const v = this._tried;
+    if (!v || !this.profileId || this._triedBusy) return;
+    this._triedBusy = true;
+    try {
+      await ProgressStore.enroll(this.profileId, v.bundleId, { source: 'landing' });
+      const row = await ProgressStore.get('meta', 'landing_sources').catch(() => null);
+      const list = Array.isArray(row?.value) ? row.value : [];
+      if (list.includes(v.bundleId)) {
+        await ProgressStore.put('meta', { key: 'landing_sources', value: list.filter((b) => b !== v.bundleId) });
+      }
+      this._tried = null;
+      await this._loadCatalog();
+    } catch (e) {
+      console.warn('[home] add tried course failed:', e?.message);
+    } finally {
+      this._triedBusy = false;
+    }
   }
 
   _renderFlagNudge() {
@@ -673,6 +782,13 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
 
   async firstUpdated() {
     this._loadFlagWaiting(); // fire-and-forget, independent of the catalog
+    this._loadNameCard(); // fire-and-forget too (D49)
+    await this._loadCatalog();
+  }
+
+  async _loadCatalog() {
+    this._error = null;
+    try { this._triedLessonId = (await ProgressStore.get('meta', 'tried_lesson'))?.value?.lessonId || null; } catch { this._triedLessonId = null; }
     // No local content/catalog.json any more — courses live in their own
     // repo(s) and are discovered purely through CourseSourceManager
     // (defaultCourseSources.js's auto-seeded library, see
@@ -685,6 +801,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     } catch { /* best-effort */ }
 
     if (!items.length) {
+      this._loadTried();
       this._error = "No published content found. Catalog is empty.";
       this._catalog = [];
       // Practice tests and completed-test lookups are independent of the
@@ -705,6 +822,7 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     // comment for the required backfill that keeps this from hiding
     // anything on first load.
     items = await this._applyEnrollmentFilter(items);
+    if (!items.length) this._loadTried();
 
     // Same "fetch the real thing" step for every item regardless of which
     // list it came from — ContentLoader.loadJSON already resolves a
@@ -741,6 +859,11 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     try {
       const enrollments = await ProgressStore.listEnrollments(this.profileId);
       if (!enrollments.length) {
+        // A source the first screen's Continue added is not on the shelf (D54) until enrolled.
+        const landing = new Set((await ProgressStore.get('meta', 'landing_sources').catch(() => null))?.value || []);
+        if (landing.size) {
+          items = items.filter((item) => !landing.has(CourseSourceManager.deriveBundleId('/' + String(item.path).replace(/^\//, ''))));
+        }
         this._backfillEnrollments(items); // fire-and-forget — never blocks first render
         return items;
       }
@@ -779,9 +902,26 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
 
   async _loadPracticeTests() {
     if (!this.profileId) return;
+    // Once per profile per visit (and per day, inside cleanupPractice): drop
+    // abandoned practice runs and 2-minute checks (docs/practice-record-cleanup.md),
+    // then reload what the shelf shows if anything went. Never blocks.
+    if (this._tidiedFor !== this.profileId) {
+      this._tidiedFor = this.profileId;
+      const pid = this.profileId;
+      // Then fold answers older than ~90 days (P-143, practice/compact.js).
+      import('../../core/practice/cleanup.js')
+        .then(({ cleanupPractice }) => cleanupPractice(pid))
+        .then((n) => import('../../core/practice/compact.js')
+          .then(({ compactPractice }) => compactPractice(pid))
+          .catch(() => 0)
+          .then((m) => n + m))
+        .then((n) => { if (n && this.profileId === pid) { this._loadPracticeTests(); this._loadCompletedAttempts(); } })
+        .catch(() => {});
+    }
     try {
       const rows = await PracticeTestBuilder.listPracticeTests(this.profileId);
       this._practiceTests = rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      this._practiceMissing = await PracticeTestBuilder.missingCourses(rows);
     } catch { /* best-effort — a broken IDB read shouldn't blank the dashboard */ }
   }
 
@@ -967,7 +1107,11 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       if (testId.startsWith('practice:')) {
         const ptId = testId.slice('practice:'.length);
         const pt = this._practiceTests?.find((p) => p.practiceTestId === ptId);
-        if (pt) entries.push({ kind: 'practice', pt, testId, lastAccessedAt });
+        // A half-done 2-minute check can only be reopened from here (the
+        // chapter page always starts a fresh one), so it stays for 2 days,
+        // then drops off; cleanupPractice removes it after 21.
+        const staleCheck = pt?.criteria?.kind === 'check' && Date.now() - lastAccessedAt > 2 * 864e5;
+        if (pt && !staleCheck && !this._practiceMissing.has(ptId)) entries.push({ kind: 'practice', pt, testId, lastAccessedAt });
       } else {
         const item = this._catalog?.find((i) => i.type === 'test' && i.path.replace(/^content\//, '') === testId);
         if (item) entries.push({ kind: 'test', item, testId, lastAccessedAt });
@@ -1097,7 +1241,13 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     const byRef = {};
     for (const r of this._lessonRows || []) byRef[String(r.lessonId).replace(/^\//, '')] = r;
     const { done, total, next } = courseProgress(partRefs, byRef);
-    const at = next || { moduleIndex: 0, lessonIndex: 0 };
+    let at = next || { moduleIndex: 0, lessonIndex: 0 };
+    // D56: a course added from the empty card starts at the lesson the first screen opened.
+    const tried = this._triedLessonId;
+    if (tried && !done) {
+      const m = partRefs.findIndex((refs) => refs.some((r) => String(r).replace(/^\//, '') === tried));
+      if (m >= 0) at = { moduleIndex: m, lessonIndex: partRefs[m].findIndex((r) => String(r).replace(/^\//, '') === tried) };
+    }
     const part = parts[at.moduleIndex];
     const ref = partRefs[at.moduleIndex][at.lessonIndex];
     const i = at.lessonIndex;
@@ -1211,7 +1361,12 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     // while it has a result from the last 7 days to review; a paused one is
     // already in "Also in progress".
     const weekAgo = Date.now() - 7 * 864e5;
-    const listedPractice = this._practiceTests.filter((pt) => pt.source !== 'auto'
+    // Only the daily/weekly plan rows (criteria.auto, see
+    // practice/plan.js) are hidden. A parent's wizard "build it for me" test
+    // is also source 'auto' but has no criteria.auto and must always show.
+    // A 2-minute chapter check (C1, criteria.kind 'check') lives on its chapter page, not the shelf.
+    const listedPractice = this._practiceTests.filter((pt) => pt.criteria?.kind !== 'check').filter((pt) => pt.source !== 'auto'
+      || !pt.criteria?.auto
       || (this._completedAttempts[`practice:${pt.practiceTestId}`] && (pt.updatedAt || 0) >= weekAgo));
 
     return html`
@@ -1221,13 +1376,13 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
         ${this.gamified ? html`<streak-badge></streak-badge>` : ''}
       </div>
 
+      ${Array.isArray(this._catalog) && !this._catalog.length ? this._renderEmptyShelf() : ''}
       ${this._renderSyncNote()}
       ${this._renderHero(activeModules)}
+      ${this._renderNameCard()}
 
       <practice-today-card .profileId="${this.profileId}"></practice-today-card>
       ${this._renderFlagNudge()}
-
-      ${Array.isArray(this._catalog) && !this._catalog.length ? this._renderEmptyShelf() : ''}
 
       ${(() => {
         // Renders nothing on a first visit — an empty rail would just be a
@@ -1335,8 +1490,14 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
         </p>
       ` : ''}
       <div class="grid">
-          ${listedPractice.map(pt => { const testId = `practice:${pt.practiceTestId}`; return html`
-            <a href="#/test/${testId}" class="card" @click=${(e) => handleCardClick(e, testId)}>
+          ${listedPractice.map(pt => {
+            const testId = `practice:${pt.practiceTestId}`;
+            // Synced here before (or without) its course: name the course, and
+            // do not start a test whose questions would all score zero.
+            const missing = this._practiceMissing.get(pt.practiceTestId);
+            return html`
+            <a href="#/test/${testId}" class="card" aria-disabled=${missing ? 'true' : 'false'}
+              @click=${(e) => (missing ? e.preventDefault() : handleCardClick(e, testId))}>
               <div class="card-banner default">
                 ${this._cover(testId, 'Practice', pt.title?.en || pt.title)}
                 <span class="banner-icon">${subjectIcons.target}</span>
@@ -1347,8 +1508,12 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
                 <p>${pt.questions?.length || 0} question${pt.questions?.length === 1 ? '' : 's'}${pt.durationMinutes ? ` · ~${pt.durationMinutes} min` : ''}</p>
                 ${renderReviewLink(testId)}
                 <div class="card-footer">
-                  <span style="font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--text-muted);">Saved on this device</span>
-                  <span class="btn-3d btn-primary btn-sm">${this._completedAttempts[testId] ? 'Retake Test →' : 'Start Test →'}</span>
+                  ${missing ? html`
+                    <span class="needs-course">${PracticeTestBuilder.needsCourseText(missing, this.adult)}</span>
+                  ` : html`
+                    <span style="font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--text-muted);">Saved on this device</span>
+                    <span class="btn-3d btn-primary btn-sm">${this._completedAttempts[testId] ? 'Retake Test →' : 'Start Test →'}</span>
+                  `}
                 </div>
               </div>
             </a>

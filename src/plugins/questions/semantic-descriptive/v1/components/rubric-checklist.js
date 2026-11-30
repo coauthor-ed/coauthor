@@ -37,6 +37,10 @@ export class RubricChecklist extends LitElement {
     matchedSentence: { type: Object },
     numericMismatch: { type: Object },
     thresholds: { attribute: false },
+    /** Optional capped verdicts { <pointId>: verdict } (v2: mustNot rules applied, same as score()). */
+    verdicts: { attribute: false },
+    /** Optional { <pointId>: [label] } of mustNot rules that capped a point; shown as the reason. */
+    capReasons: { attribute: false },
     embed: { attribute: false },
     _coachOpen: { state: true },
   };
@@ -56,13 +60,14 @@ export class RubricChecklist extends LitElement {
       .sd-rubric-icon svg { width: 1em; height: 1em; }
       .sd-rubric-label { font-size: 14.5px; font-weight: var(--fw-heavy); }
       .sd-rubric-meta { display: flex; align-items: center; gap: 10px; }
-      .sd-tag { font-size: 10.5px; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 11px; border-radius: var(--radius-sm); }
+      .sd-tag { font-size: 0.8125rem; font-weight: var(--fw-black); text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 11px; border-radius: var(--radius-sm); }
       .sd-tag.addressed { background: var(--sd-emerald); color: var(--on-primary); }
-      .sd-tag.partial, .sd-tag.numeric-mismatch { background: var(--sd-amber); color: var(--warn-text); }
-      .sd-tag.missing { background: var(--sd-border); color: var(--sd-ink-soft); }
-      .sd-sim-score { font-family: monospace; font-size: 10.5px; color: var(--sd-ink-faint); }
+      /* Ink and fill from one token pair, swapped, so the word reads in every
+         look and theme (>= 4.5:1); the old amber-on-amber pill had no label in dark. */
+      .sd-tag.partial, .sd-tag.numeric-mismatch { background: var(--warn-text); color: var(--warn-bg); }
+      .sd-tag.missing { background: var(--bg-surface); color: var(--text-main); box-shadow: inset 0 0 0 1px var(--sd-border); }
       .sd-matched-sentence { font-size: 13px; font-weight: var(--fw-strong); color: var(--sd-ink-soft); padding: 0 16px 14px 48px; font-style: italic; }
-      .sd-mismatch-note { font-size: 12.5px; font-weight: var(--fw-strong); color: var(--warn-text); padding: 0 16px 14px 48px; }
+      .sd-mismatch-note { font-size: 0.8125rem; font-weight: var(--fw-strong); color: var(--warn-text); padding: 0 16px 14px 48px; }
       .sd-help-btn { margin: 0 16px 14px; }
     `,
   ];
@@ -85,13 +90,18 @@ export class RubricChecklist extends LitElement {
     this._coachOpen = {};
   }
 
+  _status(id) {
+    return this.verdicts?.[id] ?? classify(this.answerSims[id] ?? -1, this.thresholds);
+  }
+
   render() {
-    const addressedCount = this.rubric.filter((r) => classify(this.answerSims[r.id] ?? -1, this.thresholds) === 'addressed').length;
+    const addressedCount = this.rubric.filter((r) => this._status(r.id) === 'addressed').length;
     return html`
       <div class="sd-score-line">🎯 <b>${addressedCount} / ${this.rubric.length}</b> rubric points nailed</div>
       ${this.rubric.map((r) => {
         const score = this.answerSims[r.id] ?? -1;
-        const status = classify(score, this.thresholds);
+        const status = this._status(r.id);
+        const capped = status === 'partial' && this.capReasons?.[r.id]?.length ? this.capReasons[r.id] : null;
         const quote = this.matchedSentence[r.id];
         // A numeric mismatch only ever applies to an otherwise-'missing'
         // point (see numbersConsistent()'s doc comment — the penalty always
@@ -108,12 +118,14 @@ export class RubricChecklist extends LitElement {
                 <span class="sd-rubric-label"><markdown-renderer inline .content=${r.label}></markdown-renderer></span>
               </span>
               <span class="sd-rubric-meta">
-                <span class="sd-sim-score">${score.toFixed(2)}</span>
                 <span class="sd-tag ${rowClass}">${statusTag(status, isNumericMismatch)}</span>
               </span>
             </div>
             ${score > -1 && quote && (status !== 'missing' || isNumericMismatch) ? html`
               <div class="sd-matched-sentence">"<safe-math-text inline .content=${quote}></safe-math-text>"</div>
+            ` : ''}
+            ${capped ? html`
+              <p class="sd-mismatch-note">Close, but your answer breaks this rule: ${capped.map((l) => html`<markdown-renderer inline .content=${l}></markdown-renderer> `)}</p>
             ` : ''}
             ${isNumericMismatch ? html`
               <p class="sd-mismatch-note">Your approach here is right, but the number doesn't check out — look again at this step's calculation.</p>

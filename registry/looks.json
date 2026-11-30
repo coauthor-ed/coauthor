@@ -25,7 +25,7 @@
       "css": "src/looks/comic/look.css",
       "modes": ["story"],
       "fonts": ["vendor/fonts/app-fonts.css", "vendor/fonts/story-fonts.css"],
-      "simProfile": "src/simulations/base/kit/looks/quill.js",
+      "simProfile": "src/simulations/base/kit/looks/comic.js",
       "reactor": "src/looks/quill/reactor.js",
       "brand": "src/looks/quill/brand.js",
       "gamification": true

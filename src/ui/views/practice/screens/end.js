@@ -4,11 +4,14 @@ import * as store from '../store.js';
 import { LINES, s as str, sn } from '../story.js';
 import { mountChai } from '../../../../core/chai/chai.js';
 import { landscapeMarkup, lampMarkup, fireMarkup, twinklesMarkup, icon } from '../../../../core/chai/art.js';
-import { chainMarkup } from './home.js';
+import { chainMarkup, surpriseEndSlot, fillSurpriseEnd } from './home.js';
+import { tr } from '../../../../core/i18nProvider.js';
 import { esc, $, $$, wait, countUp, go } from '../ui.js';
 
-export default function end(root) {
-  const last = store.lastRun('daily');
+export default function end(root, params = {}) {
+  // C2: a surprise run ends here too (#/practice/end?kind=surprise)
+  const surprise = params.kind === 'surprise';
+  const last = store.lastRun(surprise ? 'surprise' : 'daily');
   if (!last || !last.runId) { go('#/practice/map'); return null; }
   const s = store.runSummary(last.runId);
   const first = s.rows.filter((a) => a.try === 1), second = s.rows.filter((a) => a.try === 2);
@@ -36,16 +39,18 @@ export default function end(root) {
       <section class="end-scene sky">
         ${landscapeMarkup({ sunX: 640 })}
         ${twinklesMarkup([[14, 30, 1, 0], [84, 22, 1.300, .7], [70, 46, .8, 1.300], [28, 54, .9, 1.900], [50, 16, 1.100, .4]])}
-        <div class="end-title"><p class="kicker">${esc(str('end.kicker'))}</p><h1>${esc(place.atCamp ? place.stretch.camp : str('map.stopOf', { k: place.at, n: place.last }))}</h1></div>
+        <div class="end-title"><p class="kicker">${esc(str('end.kicker'))}</p><h1>${esc(surprise ? tr('surprise.run.name', 'Surprise cards') : place.atCamp ? place.stretch.camp : str('map.stopOf', { k: place.at, n: place.last }))}</h1></div>
         <div class="end-fire" style="--fire-w:74px">${fireMarkup({ tier: fireTier })}</div>
         <div class="end-chai" id="chai"></div>
         <div class="end-lamps" style="--lamp-w:30px">${lampState.map(() => lampMarkup({ state: 'off' })).join('')}</div>
       </section>
 
       <section class="end-body">
-        <div class="bubble end-say"><p class="kicker">${esc(str('common.chai'))}</p>${esc(hard ? LINES.endHard : place.beat)}</div>
+        <div class="bubble end-say"><p class="kicker">${esc(str('common.chai'))}</p>${esc(hard ? LINES.endHard : surprise ? tr('surprise.end.say', 'These were the questions that surprised you. Every one you crack shows how far you have come.') : place.beat)}</div>
 
         <div class="stats">${tiles.map(([n, of, label]) => `<div class="stat panel"><b><span data-count="${n}">0</span>${of ? `<small>${esc(of)}</small>` : ''}</b><span>${esc(label)}</span></div>`).join('')}</div>
+
+        ${surpriseEndSlot()}
 
         <div class="xprow panel">
           <div class="xp-h"><span class="xp-star">${icon('star', 22)}</span><b>+<span id="n-xp">0</span> ${esc(str('common.xp'))}</b>
@@ -79,6 +84,7 @@ export default function end(root) {
 
   const chai = mountChai($(root, '#chai'), { pose: 'idle', title: str('end.chaiTitle') });
   let alive = true;
+  fillSurpriseEnd($(root, '.pjar-end'), last, { alive: () => alive });
   (async () => {
     await wait(350);
     const lamps = $$(root, '.end-lamps .lamp');

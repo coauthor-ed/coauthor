@@ -42,7 +42,8 @@ const stageAnswers = new WeakMap();
  * @param {HTMLElement} hostEl - empty container the scene should mount into
  * @param {string} src
  * @param {string} [bundleId]
- * @param {{residents?: Function, beside?: Function}} [stage]  passed to answerStageQueries()
+ * @param {{residents?: Function, beside?: Function, requestUiUpdate?: Function}} [stage]  passed to
+ *   answerStageQueries(); requestUiUpdate, when given, is bound on the scene before setup()
  * @param {'setup'|'explanation'} [role]  a question's `simulation.role`; set on the
  *   scene as `hostRole` before setup(), so a scene can tell a setup mount (show the
  *   question, not the answer) from a reveal. Undefined on any other mount.
@@ -70,6 +71,9 @@ export async function mountQuestionSimulation(hostEl, src, bundleId, stage = {},
   stageAnswers.set(scene, answerStageQueries({ ...stage, stage: () => hostEl, frame: () => hostEl.closest('.q-sim-host-container') || hostEl }));
   scene.allowResume = true;
   scene.hostRole = role;
+  // A host that renders the scene's CONTROLS re-renders them on request (a
+  // timer that shows a new slider: isControlHidden() changed). Set before setup().
+  if (typeof stage.requestUiUpdate === 'function') scene.requestUiUpdate = stage.requestUiUpdate;
   await scene.setup();
 
   // A scene built for a lesson slide (the normal case — see
@@ -102,6 +106,10 @@ export async function mountQuestionSimulation(hostEl, src, bundleId, stage = {},
   if (typeof scene.resume === 'function') scene.resume();
   return { scene, SceneClass };
 }
+
+// Learner activity in a mounted scene (Focus autoplay's explore pause): kept in
+// a dependency-free module so the unit tests load it; every scene host uses it from here.
+export { SIM_ACTIVITY, SIM_ACTIVITY_THROTTLE_MS, SIM_BUSY, SCENE_BUSY_EVENT, watchSimActivity, eventWithin } from './simActivity.js';
 
 /** Best-effort cleanup — never lets a teardown failure propagate into the
  *  caller's own disconnectedCallback (which must always finish running). */
@@ -420,7 +428,7 @@ export function renderSimCard({ canvasHostId, controlsTemplate, failed, errorMes
   return html`
     <div class="q-sim-card">
       <h4 style="margin: 0 0 10px 0; color: var(--text-main); font-size: 1.05rem; font-weight: var(--fw-heavy); display: flex; align-items: center; gap: 8px;">
-        ${icon ? html`<span style="font-size: 1.2rem;">${icon}</span>` : ''} ${heading}
+        ${icon ? html`<span style="display: inline-flex; font-size: 1.2rem;">${icon}</span>` : ''} ${heading}
       </h4>
       ${failed
         ? html`<media-wait kind="simulation" state="missing" compact style="border-radius: 12px;"></media-wait>`

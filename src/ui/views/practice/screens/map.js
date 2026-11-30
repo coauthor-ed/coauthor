@@ -6,6 +6,7 @@ import { chaiMarkup } from '../../../../core/chai/chai.js';
 import { quillMarkup } from '../../../../core/chai/quillStill.js';
 import { icon, tentMarkup, stationMarkup, bridgeMarkup } from '../../../../core/chai/art.js';
 import { topbar, esc, openSheet, $, $$, go } from '../ui.js';
+import { fillJar, jarChipMarkup } from './home.js';
 
 const W = 390, H = 1560, LAST = STRETCHES.length * STOPS_PER_STRETCH;
 const stopXY = (k) => ({ x: 195 + 104 * Math.sin(k * 0.95 + 0.3), y: 1470 - k * 52 });
@@ -223,8 +224,9 @@ export default function map(root) {
             <div class="story-cta"><a class="btn is-gold is-lg is-wide" href="#/practice/run" data-go>${esc(s('map.lightToday'))} ${icon('right')}</a></div>
           `}
           ${fogToday && !place.finished ? `<div class="story-cta fog-cta"><a class="btn is-wide" href="#/practice/fog">${icon('lamp')} ${esc(s('map.fogCta'))}</a></div>` : ''}
-          <div class="story-more">${lampsBtn}${storyBtn}</div>
+          <div class="story-more">${lampsBtn}${storyBtn}<span class="pjar-chip-slot">${jarChipMarkup(0)}</span></div>
         </section>
+        <section class="panel side-card only-wide pjar-card"><div class="pjar-host"></div></section>
         <section class="panel side-card only-wide">${lampsPanel()}</section>
         <section class="panel side-card only-wide"><p class="kicker">${esc(s('map.theStory'))}</p><h3 class="side-h">${esc(T.title)}</h3>${premise}<hr class="rule">${fogPanel(st)}</section>
       </aside>
@@ -237,6 +239,15 @@ export default function map(root) {
   centre();
   requestAnimationFrame(centre);
   placeLabels(root, canvas);
+
+  // C2: the surprise jar (side card when wide; a chip and a sheet on a phone).
+  const jarData = store.loadJar().catch(() => null);
+  jarData.then((d) => {
+    if (!root.isConnected) return;
+    fillJar($(root, '.pjar-card .pjar-host'), d);
+    const slot = $(root, '.pjar-chip-slot');
+    if (slot && d) slot.innerHTML = jarChipMarkup(d.due.length);
+  });
 
   const tip = $(root, '.stop-tip');
   $$(root, '.stop[data-k]').forEach((b) => b.addEventListener('click', (e) => {
@@ -260,6 +271,11 @@ export default function map(root) {
     if (kind === 'fog') {
       if (fogToday) { go('#/practice/fog'); return; }
       openSheet(`${fogPanel(st)}<p class="story-p muted">${esc(store.weeklyDone() ? s('fog.doneWeek') : s('fog.comesIn', { days: sn('n.day', store.daysToFogDay()) }))}</p><div class="sheet-end"><a class="btn is-wide" href="#/practice/fog" data-close>${icon('lamp')} ${esc(s('fog.walkNow'))}</a><button class="btn is-ghost is-wide" data-close>${esc(s('common.close'))}</button></div>`);
+    }
+    if (kind === 'jar') {
+      openSheet(`<div class="pjar-host pjar-sheet"></div><div class="sheet-end"><button class="btn is-ghost is-wide" data-close>${esc(s('common.close'))}</button></div>`);
+      const host = root.getRootNode().querySelector?.('.scrim .pjar-sheet');
+      jarData.then((d) => fillJar(host, d));
     }
     if (kind === 'note') openSheet(`<div class="postcard"><span class="postcard-q">${quillMarkup({ shadow: false, joy: true })}</span><p class="kicker">${esc(s('map.noteKicker', { camp: place.stretch.camp }))}</p><p class="postcard-t">${esc(QUILL_NOTES[place.at])}</p></div><div class="sheet-end"><button class="btn is-wide" data-close>${esc(s('map.thanksQuill'))}</button></div>`);
   });

@@ -6,6 +6,8 @@
 // course, lists its modules, and sends the learner into the engine with the
 // add-course deep link
 //   <engine>#/add?src=<encodeURIComponent(bundle base URL)>[&module=<moduleId>]
+// and, as a second action on the hero and on every module card, the try-first link
+//   <engine>#/taste?src=<encodeURIComponent(bundle base URL)>&module=<moduleId>
 // It is one self-contained file: inline CSS, inline fonts (SIL OFL, from the
 // engine's vendor/fonts), an inline SVG QR of its own URL drawn at build time
 // (qr-encode.mjs, MIT), and a few lines of inline script for Share / Copy. It
@@ -16,10 +18,12 @@
 // the first course manifest that has them; paths relative to that file):
 //   blurb {en}, description {en}, highlights [{en}], screenshots [path], screencast path, cover path
 // Derived from the content (src/core/showcaseMeta.js, shared with Discover): Narrated, the syllabus line.
-// Missing fields fall back to a generated description and cover.
+// A bundle of several courses also uses each course's own cover, captioned screenshots and estHours
+// (module cards, the hero mosaic, the rail). Missing fields fall back to a generated description and cover.
+// Tokens and stylesheet: landing-style.mjs.
 //
 // Usage:
-//   node coauthor/tools/publish/make-landing.mjs                 # the 4 default folders
+//   node coauthor/tools/publish/make-landing.mjs                 # the 6 default folders
 //   node coauthor/tools/publish/make-landing.mjs --root DIR a b  # named folders under DIR
 //   options: --origin https://coauthor-ed.github.io  --engine <url>  --no-fonts  --dry-run  --no-cover-jpg
 // A folder with no cover of its own also gets cover.jpg (1200x630, <=150 KB):
@@ -34,11 +38,12 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import { qrSvg } from './qr-encode.mjs';
 // Store-page fields and derived facts, shared with the engine's Discover (Q-47).
+import { tokens, CSS as PAGE_CSS, themeColor } from './landing-style.mjs';
 import { readShowcase, deriveFacts, syllabusAlignment, INDEPENDENCE_NOTE } from '../../src/core/showcaseMeta.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(HERE, '..', '..');
-const DEFAULT_FOLDERS = ['cbse-grade9-science', 'cbse-grade9-maths', 'cbse-grade9-sst', 'college-epidemiology'];
+const DEFAULT_FOLDERS = ['cbse-grade9-science', 'cbse-grade9-science-advanced', 'cbse-grade9-maths', 'cbse-grade9-maths-advanced', 'cbse-grade9-sst', 'college-epidemiology', 'flame-and-seed', 'meaning-map'];
 
 // ---------- args ----------
 const args = process.argv.slice(2);
@@ -51,7 +56,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--no-fonts') opt.fonts = false;
   else if (a === '--dry-run') opt.dry = true;
   else if (a === '--no-cover-jpg') opt.coverJpg = false;
-  else if (a === '-h' || a === '--help') { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 24).join('\n')); process.exit(0); }
+  else if (a === '-h' || a === '--help') { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 28).join('\n')); process.exit(0); }
   else opt.folders.push(a);
 }
 if (!opt.engine) opt.engine = `${opt.origin}/coauthor/`;
@@ -112,7 +117,9 @@ function mediaSize(file) {
 }
 
 // ---------- data ----------
-const SUBJECT_NAMES = { science: 'Science', mathematics: 'Mathematics', maths: 'Mathematics', 'social-science': 'Social Science', sst: 'Social Science', epidemiology: 'Epidemiology' };
+const SUBJECT_NAMES = { science: 'Science', mathematics: 'Mathematics', maths: 'Mathematics', 'social-science': 'Social Science', sst: 'Social Science', epidemiology: 'Epidemiology', computing: 'Computing', chemistry: 'Chemistry', biology: 'Biology', physics: 'Physics' };
+// Spellings of one subject -> the key its glyph and accent are filed under.
+const SUBJECT_KEYS = { maths: 'mathematics', sst: 'social-science', physics: 'science' };
 
 function loadFolder(dir) {
   const bm = readJson(path.join(dir, 'bundle-manifest.json'));
@@ -124,6 +131,11 @@ function loadFolder(dir) {
     const m = tryJson(mp);
     if (!m) { console.warn(`  ! cannot read ${rel}`); continue; }
     const cdir = path.dirname(mp);
+    const sc = readShowcase(m);
+    const cbase = path.relative(dir, cdir).split(path.sep).join('/');
+    // A path from this course's manifest, as a bundle-relative path; null when the file is not there.
+    const own = (p) => { const full = p ? (cbase ? cbase + '/' : '') + p : null; return full && fs.existsSync(path.join(dir, full)) ? full : null; };
+    const subject = (m.subjects || [])[0] || m.subject || '';
     const modules = [];
     for (const modRel of m.modules || []) {
       const mod = tryJson(path.join(cdir, modRel));
@@ -133,9 +145,13 @@ function loadFolder(dir) {
       const facts = deriveFacts(lessonJsons);
       const alignment = syllabusAlignment(facts.chapterIds, { board: m.board, grade: m.grade, subject: (m.subjects || [])[0] || m.subject });
       modules.push({ id: String(mod.id), title: t(mod.title) || t(m.title), description: t(mod.description), lessons, look: mod.look || null,
-        blurb: readShowcase(m).blurb, narrated: facts.narrated, chapterIds: facts.chapterIds, alignment });
+        blurb: sc.blurb, subject: SUBJECT_KEYS[subject] || subject, tasteCount: sc.taste ? (sc.taste.byModule[String(mod.id)] || sc.taste.all).length : 0, narrated: facts.narrated, chapterIds: facts.chapterIds, alignment });
     }
-    courses.push({ rel, dir: path.relative(dir, cdir).split(path.sep).join('/'), m, modules, hasSims: fs.existsSync(path.join(cdir, 'simulations')) });
+    // The course's cover, hours and blurb describe a module only when it is the course's only module;
+    // with several, repeating one blurb on every card says nothing (the module's own description shows instead).
+    if (modules.length === 1) { modules[0].cover = own(sc.cover); modules[0].hours = sc.estHours; }
+    else for (const mm of modules) mm.blurb = '';
+    courses.push({ rel, dir: cbase, m, sc, own, modules, hasSims: fs.existsSync(path.join(cdir, 'simulations')) });
   }
   // Optional landing fields: bundle manifest first, else the first course that has them.
   // A store field of one course stands for the bundle only when it is the only course (Q-47:
@@ -163,13 +179,26 @@ function loadFolder(dir) {
     return p && fs.existsSync(path.join(dir, base + p)) ? base + p : null;
   };
   const shotsField = pick('screenshots');
-  const screenshots = (Array.isArray(shotsField.v) ? shotsField.v : []).map((p) => {
+  const shots = (Array.isArray(shotsField.v) ? shotsField.v : []).map((p) => {
     const s = safeAsset(p && typeof p === 'object' ? p.src : p, IMG); // path or { src, caption }
     if (!s) { console.warn(`  ! screenshots: ignored ${JSON.stringify(p)}`); return null; }
     const full = shotsField.base + s;
     if (!fs.existsSync(path.join(dir, full))) { console.warn(`  ! screenshots: ${full} not found, skipped`); return null; }
-    return full;
+    return { src: full, caption: p && typeof p === 'object' ? t(p.caption) : '', from: '' };
   }).filter(Boolean).slice(0, 12);
+  // No list for the bundle: show the courses' own captioned shots, the first of each
+  // (then the second of each while there are fewer than 6), named after their module.
+  if (!shots.length && courses.length > 1) {
+    for (let k = 0; k < 2 && shots.length < (k ? 6 : 10); k++) for (const c of courses) {
+      const sh = c.sc.screenshots[k];
+      const full = sh ? c.own(sh.src) : null;
+      if (full && shots.length < 10) shots.push({ src: full, caption: sh.caption, from: c.modules.length === 1 ? c.modules[0].title : t(c.m.title) });
+    }
+  }
+  // Hours for the whole bundle: its own figure, else the sum, only when every course gives one.
+  const perCourse = courses.map((c) => c.sc.estHours);
+  const hours = Number.isFinite(bm.estHours) && bm.estHours > 0 ? bm.estHours
+    : perCourse.length && perCourse.every((h) => h > 0) ? perCourse.reduce((a, b) => a + b, 0) : null;
   const hl = pick('highlights').v;
   const highlights = (Array.isArray(hl) ? hl : []).map(t).filter(Boolean).slice(0, 8);
 
@@ -190,7 +219,7 @@ function loadFolder(dir) {
     narrated: modules.some((m) => m.narrated),
     alignment: syllabusAlignment(modules.flatMap((m) => m.chapterIds), { board: first.board, grade: first.grade, subject: subjects[0] }),
     description: t(pick('description').v),
-    highlights, screenshots,
+    highlights, shots, hours,
     screencast: asset('screencast', VID),
     screencastPoster: castPoster(),
     cover: asset('cover', IMG),
@@ -236,6 +265,9 @@ const ICONS = {
   mathematics: '<path d="M8 14h12M14 8v12M28 14h12M9 30l10 10M19 30L9 40M28 32h12M28 39h12"/>',
   'social-science': '<circle cx="24" cy="24" r="18"/><path d="M6 24h36M24 6c-6 5-8.5 11-8.5 18S18 37 24 42M24 6c6 5 8.5 11 8.5 18S30 37 24 42M9 14.5h30M9 33.5h30"/>',
   epidemiology: '<path d="M6 42h36M10 42V30M17 42V20M24 42V12M31 42V22M38 42V33"/><path d="M8 26C14 22 18 10 24 8s11 12 16 20" stroke-dasharray="0.1 5"/>',
+  computing: '<circle cx="12" cy="13" r="4"/><circle cx="36" cy="11" r="4"/><circle cx="24" cy="25" r="5"/><circle cx="12" cy="38" r="4"/><circle cx="36" cy="37" r="4"/><path d="M15 16l5.500 5.500M33 14l-5.500 7M20.500 29L15 35M28 28.500l5.500 5.500"/>',
+  chemistry: '<path d="M24 5c2 8 11 12 11 23a11 11 0 0 1-22 0c0-5 2.500-8 5-11 1 3 2.500 4.500 4 5 .5-6-.5-11 2-17z"/><path class="fill" d="M24 40c-2.800 0-4.500-2-4.500-4.500 0-2.500 2.200-4 4.500-7 2.300 3 4.500 4.500 4.500 7 0 2.500-1.700 4.500-4.500 4.500z"/>',
+  biology: '<path d="M24 43V22M24 31c-9 1-14-4-15-13 9-1 14 4 15 13zM24 24c0-9 5-14 14-14 0 9-5 14-14 14z"/>',
   default: '<path d="M24 12c-5-4-11-5-18-4v29c7-1 13 0 18 4 5-4 11-5 18-4V8c-7-1-13 0-18 4zM24 12v29"/>',
 };
 const icon = (subject, cls = '') => `<svg class="glyph ${cls}" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${ICONS[subject] || ICONS.default}</svg>`;
@@ -287,7 +319,7 @@ ${books.join('\n')}
 <circle r="80" style="fill:var(--emblem-face)"/>
 <path d="M-62 -38 A 74 74 0 0 1 -14 -72" fill="none" style="stroke:var(--on-fill)" stroke-width="7" stroke-linecap="round" opacity=".55"/>
 <g transform="translate(-48 -58) scale(2)" style="color:var(--primary)" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>
-<g transform="translate(0 66)"><rect x="-56" y="-18" width="112" height="40" rx="20" style="fill:var(--primary-lip)"/><rect x="-56" y="-22" width="112" height="38" rx="19" style="fill:var(--primary)"/><text y="5" text-anchor="middle" class="cover-pill">${esc(grade)}</text></g>
+<g class="em-label" transform="translate(0 66)"><rect x="-56" y="-18" width="112" height="40" rx="20" style="fill:var(--primary-lip)"/><rect x="-56" y="-22" width="112" height="38" rx="19" style="fill:var(--primary)"/><text y="5" text-anchor="middle" class="cover-pill">${esc(grade)}</text></g>
 </g>
 </svg>`;
 }
@@ -326,247 +358,6 @@ function fontFaces(look) {
   return f('Fredoka', 'fredoka/Fredoka-latin.woff2', '400 700', 'woff2') + '\n' + f('Nunito', 'nunito/Nunito-latin.woff2', '400 900', 'woff2');
 }
 
-// ---------- tokens (defined once; dark by prefers-color-scheme) ----------
-const PLAIN_ACCENTS = {
-  blue: ['#1a5cdf', '#0d45b0', '#dcedff', '#81aaf7', '#81aaf7', '#1d2d4c'],
-  crimson: ['#a51d36', '#a51d36', '#f7e4e5', '#f0889a', '#f0889a', '#3b1d27'],
-  teal: ['#0d6b68', '#0b605d', '#dcefec', '#62c6bb', '#62c6bb', '#12302f'],
-  indigo: ['#3d3fa0', '#3d3fa0', '#e7e7f7', '#a8abf4', '#a8abf4', '#22244a'],
-  ochre: ['#a8650a', '#8a5208', '#f6ead3', '#e8b25a', '#e8b25a', '#35290f'],
-  green: ['#2d6a2a', '#2a6227', '#e2efdb', '#92d184', '#92d184', '#1a2f19'],
-};
-
-function tokens(d) {
-  if (d.look === 'plain') {
-    const a = PLAIN_ACCENTS[d.accent] || PLAIN_ACCENTS.blue;
-    return `:root{color-scheme:light dark;
---bg:#fbfaf4;--surface:#fdfdf9;--panel:#f1f1e8;--ink:#1f1614;--ink-soft:#3b302d;--ink-muted:#594d48;
---rule:#d5cfc2;--rule-strong:#1f1614;--sig:${a[0]};--sig-ink:${a[1]};--sig-tint:${a[2]};
---hl:#ddfc6e;--hl-hover:#eaffaa;--hl-ink:#1f1614;--brass:#b08c48;--brass-ink:#8a6a2c;
---navy-1:#15304c;--navy-2:#1f4569;--on-navy:#f4f1e6;--on-navy-soft:#c9d3df;--bar:#3d5f83;--bar-mark:#cfae6c;
---shadow:0 1px 2px rgb(31 22 20 / .06),0 8px 28px rgb(31 22 20 / .08);--shadow-lift:0 2px 4px rgb(31 22 20 / .08),0 14px 36px rgb(31 22 20 / .12);
---qr-dark:#111111;--qr-light:#ffffff;--toast-bg:#1f1614;--toast-ink:#fbfaf4;
---font-display:'Antic Didone','Source Serif 4',Charter,'Iowan Old Style','Palatino Linotype',Georgia,serif;
---font-body:'Instrument Sans','Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;}
-@media (prefers-color-scheme:dark){:root{
---bg:#15120f;--surface:#1b1814;--panel:#24201b;--ink:#eae8df;--ink-soft:#cdcac2;--ink-muted:#a5a198;
---rule:#3a3630;--rule-strong:#eae8df;--sig:${a[3]};--sig-ink:${a[4]};--sig-tint:${a[5]};
---hl:#cae763;--hl-hover:#d6ee85;--hl-ink:#15120f;--brass:#cfae6c;--brass-ink:#cfae6c;
---navy-1:#1a3049;--navy-2:#23425f;--on-navy:#f1eee4;--on-navy-soft:#b9c6d4;--bar:#46698f;--bar-mark:#cfae6c;
---shadow:0 1px 2px rgb(0 0 0 / .3),0 8px 28px rgb(0 0 0 / .35);--shadow-lift:0 2px 4px rgb(0 0 0 / .35),0 14px 36px rgb(0 0 0 / .45);
---toast-bg:#eae8df;--toast-ink:#15120f;}}`;
-  }
-  return `:root{color-scheme:light dark;
---bg:#faf9f5;--surface:#ffffff;--panel:#f0eee6;--panel-2:#eae7db;--ink:#26241d;--ink-soft:#4f4d46;--ink-muted:#66645c;
---rule:#e4e1d4;--rule-strong:#cfcabb;--primary:#4b6ad3;--primary-hover:#3a55b0;--primary-lip:#2f4794;--primary-ink:#3a55b0;--primary-tint:#e6ebfa;--on-primary:#ffffff;
---gold:#e9b44c;--teal:#37804f;--teal-tint:#e2f3e7;
---s1:#2f7edb;--s2:#c17a12;--s3:#0f9d63;--s4:#c94f8a;--s5:#7c5cd6;--s6:#d64545;
---sky-top:#cfe0fb;--sky-bottom:#fbf3e3;--sun:#ffc94d;--star:transparent;--cloud:#ffffff;--floor-shade:rgb(38 36 29 / .08);
---shelf:#c98f55;--shelf-lip:#94622f;--emblem:#ffffff;--emblem-rim:#cfcabb;--emblem-face:#eef2fd;
---hero-wash:linear-gradient(180deg,#e9eefb 0%,#faf9f5 100%);
---card-shadow:0 1px 0 rgb(38 36 29 / .04),0 10px 24px rgb(38 36 29 / .07);
---on-fill:#ffffff;--lip-ink:#000000;--shine:rgb(255 255 255 / .25);
---qr-dark:#111111;--qr-light:#ffffff;--toast-bg:#26241d;--toast-ink:#faf9f5;
---font-display:'Fredoka','Nunito',system-ui,sans-serif;--font-body:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;}
-@media (prefers-color-scheme:dark){:root{
---bg:#1c1b17;--surface:#26251f;--panel:#2e2c25;--panel-2:#38352c;--ink:#f0eee6;--ink-soft:#d6d3c8;--ink-muted:#a9a598;
---rule:#3b382e;--rule-strong:#4c483b;--primary:#8ca5f2;--primary-hover:#a3b8f6;--primary-lip:#5a71bd;--primary-ink:#a3b8f6;--primary-tint:rgb(140 165 242 / .16);--on-primary:#17161a;
---gold:#efc26a;--teal:#7cc496;--teal-tint:#24382b;
---s1:#5aa8f5;--s2:#f0b429;--s3:#34d399;--s4:#f472b6;--s5:#a78bfa;--s6:#f87171;
---sky-top:#18203f;--sky-bottom:#3a3346;--sun:#f6e7b0;--star:#f6e7b0;--cloud:transparent;--floor-shade:rgb(0 0 0 / .3);
---shelf:#7a5636;--shelf-lip:#4d3420;--emblem:#2e2c25;--emblem-rim:#4c483b;--emblem-face:#252a40;
---hero-wash:linear-gradient(180deg,#1d2238 0%,#1c1b17 100%);
---card-shadow:0 1px 0 rgb(0 0 0 / .2),0 10px 24px rgb(0 0 0 / .3);
---toast-bg:#f0eee6;--toast-ink:#1c1b17;}}`;
-}
-
-// ---------- styles ----------
-const BASE_CSS = `
-*,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
-img,svg,video{display:block;max-width:100%}
-a{color:inherit}
-.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
-@media (min-width:600px){.wrap{padding:0 24px}}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
-.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--font-display);font-weight:600;font-size:1.15rem;letter-spacing:.01em}
-.brand-mark{width:32px;height:32px;flex:none}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;cursor:pointer;border:0;font:inherit;-webkit-tap-highlight-color:transparent}
-.btn svg{width:20px;height:20px;flex:none}
-.hero{padding:8px 0 40px}
-.hero-grid{display:grid;gap:24px}
-.hero-art{order:-1}
-@media (min-width:900px){.hero-grid{grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}.hero-art{order:0}.hero{padding:24px 0 56px}}
-.kicker{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:0;list-style:none}
-h1{margin:0 0 14px;line-height:1.08}
-.lede{margin:0 0 20px;color:var(--ink-soft);max-width:38em}
-.facts{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 24px;padding:0;list-style:none;color:var(--ink-muted);font-size:.95rem}
-.facts li{display:inline-flex;align-items:center;gap:7px}
-.facts svg{width:18px;height:18px;flex:none}
-.cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px}
-.how{margin:16px 0 0;color:var(--ink-muted);font-size:.95rem;max-width:34em}
-.inapp{display:none;margin:16px 0 0;padding:12px 14px;border-radius:12px;font-size:.92rem}
-.inapp.show{display:block}
-section.block{padding:40px 0}
-.sec-head{margin:0 0 22px}
-.sec-head h2{margin:0 0 6px}
-.sec-head p{margin:0;color:var(--ink-muted)}
-.mods{display:grid;gap:16px;margin:0;padding:0;list-style:none}
-@media (min-width:860px){.mods{grid-template-columns:1fr 1fr}.mods.single{grid-template-columns:1fr}}
-.mod details{margin-top:4px}
-.mod summary{cursor:pointer;color:var(--ink-muted);font-size:.93rem;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 0}
-.mod summary::-webkit-details-marker{display:none}
-.mod summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
-.mod details[open] summary::before{transform:rotate(45deg)}
-.mod ol{margin:8px 0 0;padding:0 0 0 22px;color:var(--ink-soft);font-size:.95rem}
-.mod ol li{padding:3px 0}
-.shots{--tile-h:min(520px,calc(100vh - 220px));display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 14px;margin:0;list-style:none}
-@supports (height:100svh){.shots{--tile-h:min(520px,calc(100svh - 220px))}}
-@media (min-width:860px){.shots{--tile-h:min(560px,calc(100vh - 200px))}@supports (height:100svh){.shots{--tile-h:min(560px,calc(100svh - 200px))}}}
-.shots li{flex:none;scroll-snap-align:start;height:max(320px,var(--tile-h));aspect-ratio:var(--ar,16/9);max-width:86vw;overflow:hidden;background:var(--surface)}
-.shots img,.shots video{width:100%;height:100%;object-fit:cover}
-.shots .cast video{object-fit:contain}
-.cast-wide{width:min(100%,880px);margin:0 auto 18px;overflow:hidden;background:var(--surface)}
-.cast-wide video{width:100%;height:auto;aspect-ratio:var(--ar,16/9)}
-.cast video:fullscreen{border:0;border-radius:0;background:transparent;object-fit:contain}
-.hl-list{display:grid;gap:12px;margin:0;padding:0;list-style:none}
-@media (min-width:700px){.hl-list{grid-template-columns:1fr 1fr}}
-@media (min-width:1000px){.hl-list{grid-template-columns:1fr 1fr 1fr}}
-.hl-list li{display:flex;gap:12px;align-items:flex-start;padding:16px}
-.hl-list svg{width:22px;height:22px;flex:none;margin-top:2px}
-.steps{display:grid;gap:14px;margin:0;padding:0;list-style:none;counter-reset:s}
-.steps li{display:flex;gap:14px;align-items:flex-start;padding:16px}
-.steps b{display:block}
-.steps span{color:var(--ink-muted);font-size:.95rem}
-.how-grid{display:grid;gap:20px}
-.qr{display:none}
-@media (min-width:900px){.how-grid{grid-template-columns:1fr 280px;align-items:start}.qr{display:block}}
-.qr-box{background:var(--qr-light);color:var(--qr-dark);padding:10px;border-radius:12px;width:184px;margin:0 auto 12px}
-.qr p{margin:0;text-align:center;font-size:.9rem;color:var(--ink-muted)}
-.qr .qr-url{font-size:.8rem;word-break:break-all;margin-top:6px}
-.manual{margin-top:20px;font-size:.95rem}
-.manual summary{cursor:pointer;color:var(--ink-muted)}
-.manual ol{padding-left:22px;color:var(--ink-soft)}
-.addr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
-.addr code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;word-break:break-all;padding:6px 8px;border-radius:8px;background:var(--panel);color:var(--ink)}
-.foot{padding:28px 0 40px;color:var(--ink-muted);font-size:.9rem;border-top:1px solid var(--rule);margin-top:24px}
-.foot .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:space-between}
-.foot a{color:inherit}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--toast-bg);color:var(--toast-ink);padding:10px 16px;border-radius:999px;font-size:.92rem;transition:opacity .2s,transform .2s}
-.toast.show{opacity:1;transform:translate(-50%,0)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-`;
-
-const QUILL_CSS = `
-h1,h2,h3,.display{font-family:var(--font-display);font-weight:600;letter-spacing:.005em}
-h1{font-size:clamp(1.9rem,7vw,3.4rem)}
-h2{font-size:clamp(1.5rem,4.6vw,2.1rem)}
-.hero{background:var(--hero-wash)}
-.brand-mark rect{fill:var(--primary)}
-.brand-mark path{stroke:var(--on-primary)}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;background:var(--surface);border:2px solid var(--rule);box-shadow:0 3px 0 var(--rule);font-weight:800;font-size:.85rem;color:var(--ink-soft)}
-.chip.c1{color:var(--primary-ink);border-color:var(--primary-tint);background:var(--primary-tint);box-shadow:none}
-.cover{border-radius:24px;overflow:hidden;border:3px solid var(--rule);box-shadow:0 6px 0 var(--rule),var(--card-shadow);background:var(--surface);aspect-ratio:12/5}
-.cover img,.cover .cover-art{width:100%;height:100%;object-fit:cover}
-@media (min-width:900px){.cover{aspect-ratio:3/2}}
-.cover-pill{font-family:var(--font-display);font-weight:600;font-size:19px;fill:var(--on-primary)}
-.moon-cut{opacity:0}
-@media (prefers-color-scheme:dark){.moon-cut{opacity:1}}
-.btn-primary{background:var(--primary);color:var(--on-primary);font-family:var(--font-display);font-weight:600;font-size:1.15rem;padding:16px 26px;border-radius:18px;box-shadow:0 5px 0 var(--primary-lip);transition:transform .08s,box-shadow .08s,background .15s;width:100%}
-@media (min-width:480px){.btn-primary{width:auto}}
-.btn-primary:hover{background:var(--primary-hover)}
-.btn-primary:active{transform:translateY(5px);box-shadow:0 0 0 var(--primary-lip)}
-.btn-ghost{background:var(--surface);color:var(--primary-ink);font-weight:800;font-size:.95rem;padding:10px 16px;border-radius:14px;border:2px solid var(--rule-strong);box-shadow:0 4px 0 var(--rule-strong);transition:transform .08s,box-shadow .08s}
-.btn-ghost:hover{border-color:var(--primary);box-shadow:0 4px 0 var(--primary-lip)}
-.btn-ghost:active{transform:translateY(4px);box-shadow:none}
-.btn-small{padding:7px 12px;font-size:.88rem;border-radius:12px}
-.btn:focus-visible{outline:3px solid var(--primary);outline-offset:3px}
-.facts svg{color:var(--teal)}
-.panel{background:var(--surface);border:2px solid var(--rule);border-radius:20px;box-shadow:0 4px 0 var(--rule)}
-.mod{display:flex;flex-direction:column;gap:12px;padding:18px}
-.mod-head{display:flex;gap:14px;align-items:flex-start}
-.mod-num{flex:none;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:1.5rem;color:var(--on-fill);background:var(--mc);box-shadow:0 4px 0 color-mix(in srgb,var(--mc) 62%,var(--lip-ink)),inset 0 3px 0 var(--shine)}
-.mod h3{margin:2px 0 2px;font-size:1.22rem;line-height:1.25}
-.mod .meta{margin:0;color:var(--ink-muted);font-size:.92rem;font-weight:700}
-.mod-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:auto}
-.mod ol li::marker{color:var(--mc);font-weight:800}
-.shots li,.cast-wide{border-radius:16px;border:3px solid var(--rule)}
-.hl-list li{background:var(--surface);border:2px solid var(--rule);border-radius:18px;box-shadow:0 4px 0 var(--rule);font-weight:700}
-.hl-list svg{color:var(--teal)}
-.steps li{background:var(--surface);border:2px solid var(--rule);border-radius:18px;box-shadow:0 4px 0 var(--rule)}
-.steps li::before{counter-increment:s;content:counter(s);flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:1.2rem;color:var(--on-primary);background:var(--primary);box-shadow:0 3px 0 var(--primary-lip)}
-.steps b{font-family:var(--font-display);font-weight:600;font-size:1.08rem}
-@media (min-width:700px){.steps{grid-template-columns:repeat(3,1fr)}.steps li{flex-direction:column}}
-.qr{padding:18px}
-.inapp{background:var(--primary-tint);color:var(--ink)}
-.band{background:var(--panel)}
-`;
-
-const PLAIN_CSS = `
-h1,h2,.display{font-family:var(--font-display);font-weight:400;letter-spacing:-.005em}
-h1{font-size:clamp(2.3rem,8vw,3.9rem);line-height:1.04}
-h2{font-size:clamp(1.7rem,5vw,2.3rem)}
-h3{font-family:var(--font-body);font-weight:600}
-.top{border-bottom:1px solid var(--rule)}
-.brand{font-family:var(--font-display);font-weight:400;font-size:1.3rem}
-.brand-mark rect{fill:var(--navy-1)}
-.brand-mark path{stroke:var(--on-navy)}
-.hero{padding-top:28px}
-.kicker{gap:6px 14px}
-.chip{font-size:.78rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--sig-ink)}
-.chip+.chip{color:var(--ink-muted)}
-.chip.c1::before{content:"";display:inline-block;width:22px;height:2px;background:var(--sig);vertical-align:middle;margin-right:10px;transform:translateY(-2px)}
-.lede{font-size:1.02rem}
-@media (min-width:900px){.lede{font-size:1.12rem}}
-.cover{border-radius:12px;overflow:hidden;box-shadow:var(--shadow);aspect-ratio:12/5}
-@media (min-width:900px){.cover{aspect-ratio:4/5;max-width:420px;justify-self:end;width:100%}}
-.cover img{width:100%;height:100%;object-fit:cover}
-.cover-plain{position:relative;height:100%;background:linear-gradient(150deg,var(--navy-1),var(--navy-2));color:var(--on-navy);padding:22px 24px;display:flex;flex-direction:column}
-.cp-frame{position:absolute;inset:10px;border:1px solid var(--bar-mark);opacity:.55;border-radius:6px;pointer-events:none}
-.cp-kicker{margin:0;font-size:.72rem;letter-spacing:.2em;text-transform:uppercase;color:var(--bar-mark);font-weight:600}
-.cp-title{margin:8px 0 0;font-family:var(--font-display);font-size:clamp(1.6rem,6vw,2.6rem);line-height:1.05;max-width:12ch}
-.cp-sub{margin:8px 0 0;font-size:.82rem;color:var(--on-navy-soft)}
-.cp-chart{position:absolute;left:24px;right:24px;bottom:20px;width:calc(100% - 48px);height:52%}
-.cp-chart .bars rect{fill:var(--bar)}
-.cp-chart .bars rect.mark{fill:var(--bar-mark)}
-.cp-chart .axis{stroke:var(--on-navy-soft);stroke-width:1.2;opacity:.6}
-.cp-chart .annot{stroke:var(--bar-mark);stroke-width:1.2;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
-@media (max-width:899px){.cover-plain{padding:18px 20px}.cp-title{max-width:52%;font-size:clamp(1.3rem,5.6vw,2.2rem)}.cp-chart{left:auto;right:20px;width:40%;height:62%;bottom:18px}}
-.btn-primary{background:var(--hl);color:var(--hl-ink);border:1px solid var(--rule-strong);font-weight:600;font-size:1.05rem;padding:15px 24px;border-radius:6px;transition:background .15s,transform .15s,box-shadow .15s;width:100%}
-@media (min-width:480px){.btn-primary{width:auto}}
-.btn-primary:hover{background:var(--hl-hover);transform:translateY(-1px);box-shadow:var(--shadow)}
-.btn-ghost{background:transparent;color:var(--sig-ink);font-weight:600;font-size:.93rem;padding:9px 14px;border-radius:6px;border:1px solid var(--rule);transition:border-color .15s,background .15s}
-.btn-ghost:hover{border-color:var(--sig);background:var(--sig-tint)}
-.btn-small{padding:6px 12px;font-size:.88rem}
-.btn:focus-visible{outline:2px solid var(--sig);outline-offset:3px}
-.facts{font-size:.92rem}
-.facts svg{color:var(--sig)}
-.panel{background:var(--surface);border:1px solid var(--rule);border-radius:12px;box-shadow:var(--shadow)}
-.sec-head{border-top:2px solid var(--rule-strong);padding-top:12px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px}
-.sec-head p{font-size:.85rem;letter-spacing:.1em;text-transform:uppercase}
-.mod{padding:22px 22px 18px}
-.mod-head{display:flex;gap:16px;align-items:baseline;border-bottom:1px solid var(--rule);padding-bottom:14px;margin-bottom:6px}
-.mod-num{font-family:var(--font-display);font-size:2.4rem;line-height:1;color:var(--brass);min-width:1.4em}
-.mod h3{margin:0 0 4px;font-family:var(--font-display);font-weight:400;font-size:1.6rem;line-height:1.15}
-.mod .meta{margin:0;color:var(--ink-muted);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase}
-.mod .desc{margin:10px 0 0;color:var(--ink-soft);font-size:.98rem}
-.mod ol{list-style:none;padding:0;counter-reset:l;font-size:1rem}
-.mod ol li{counter-increment:l;display:grid;grid-template-columns:2.4em 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--rule)}
-.mod ol li::before{content:counter(l,decimal-leading-zero);font-family:var(--font-display);color:var(--brass-ink);font-size:1.2rem;line-height:1.3}
-.mod ol li:last-child{border-bottom:0}
-.mod-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
-.shots li,.cast-wide{border-radius:8px;border:1px solid var(--rule)}
-.hl-list li{border-top:2px solid var(--sig);padding:14px 0 0;background:none}
-.hl-list svg{color:var(--sig)}
-.steps li{border-top:1px solid var(--rule-strong);padding:14px 0 0}
-.steps li::before{counter-increment:s;content:counter(s);font-family:var(--font-display);font-size:2.2rem;line-height:1;color:var(--brass);min-width:1em}
-@media (min-width:700px){.steps{grid-template-columns:repeat(3,1fr);gap:28px}}
-.qr{padding:18px}
-.inapp{background:var(--sig-tint);color:var(--ink);border-radius:6px}
-`;
-
 // ---------- page ----------
 const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
 const ICON_SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4"/></svg>';
@@ -575,75 +366,165 @@ const ICON_PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_BOOK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2.5-2-5.5-2.5-9-2v14c3.5-.5 6.5 0 9 2 2.5-2 5.5-2.5 9-2V4c-3.5-.5-6.5 0-9 2zM12 6v14"/></svg>';
 const ICON_OFFLINE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
 const ICON_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.500v13a1 1 0 0 0 1.520.850l10.400-6.500a1 1 0 0 0 0-1.700L9.520 4.650A1 1 0 0 0 8 5.500z"/></svg>';
 const BRAND_MARK = '<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M10 22c4-1 9-6 12-13-5 1.5-9 5.5-11 10M10 22l-1.5 2.5" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 export function deepLink(engine, bundleBase, moduleId) {
   return `${engine}#/add?src=${encodeURIComponent(bundleBase)}${moduleId ? `&module=${encodeURIComponent(moduleId)}` : ''}`;
 }
 
+export function tasteLink(engine, bundleBase, moduleId) {
+  return `${engine}#/taste?src=${encodeURIComponent(bundleBase)}&module=${encodeURIComponent(moduleId)}`;
+}
+
+// One hidden sprite per page: the subject glyphs and three quiet patterns, each a
+// <symbol> drawn in currentColor, so a card recolours them through its own --mc.
+const glyphKey = (s) => (ICONS[s] ? s : 'default');
+const symId = (s) => 'g-' + glyphKey(s).replace(/[^a-z]/g, '');
+const solidGlyph = (s) => ICONS[glyphKey(s)].replace(/ class="fill"/g, ' fill="currentColor" stroke="none"');
+function sprite(subjects) {
+  const keys = [...new Set(subjects.map(glyphKey))];
+  const glyphs = keys.map((k) => `<symbol id="${symId(k)}" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${solidGlyph(k)}</g></symbol>`).join('');
+  let dots = '';
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 10; x++) dots += `<circle cx="${16 + x * 32 + (y % 2) * 16}" cy="${15 + y * 30}" r="3.2"/>`;
+  let stripes = '';
+  for (let k = -5; k < 9; k++) stripes += `<path d="M${k * 40} 180l180-180"/>`;
+  let rings = '';
+  for (let r = 40; r <= 320; r += 40) rings += `<circle cx="300" cy="0" r="${r}"/>`;
+  return `<svg class="sprite" aria-hidden="true" focusable="false"><defs>${glyphs}`
+    + `<symbol id="pat0" viewBox="0 0 320 180"><g fill="currentColor">${dots}</g></symbol>`
+    + `<symbol id="pat1" viewBox="0 0 320 180"><g fill="none" stroke="currentColor" stroke-width="7">${stripes}</g></symbol>`
+    + `<symbol id="pat2" viewBox="0 0 320 180"><g fill="none" stroke="currentColor" stroke-width="5">${rings}</g></symbol>`
+    + '</defs></svg>';
+}
+// Generated art for a module with no cover of its own: tinted panel, one of the
+// three patterns (hashed from the module id) and the subject glyph on a disc.
+function moduleArt(m) {
+  const k = hash(m.id) % 3;
+  const left = (hash(m.id) >>> 4) % 2 === 0;
+  const cx = left ? 96 : 224;
+  return `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="mart-bg" width="320" height="180"/><use class="mart-pat" href="#pat${k}" width="320" height="180"/><circle class="mart-disc" cx="${cx}" cy="94" r="48"/><use class="mart-glyph" href="#${symId(m.subject)}" x="${cx - 29}" y="65" width="58" height="58"/></svg>`;
+}
+const hrs = (h) => String(h < 10 ? Math.round(h * 2) / 2 : Math.round(h));
+const imgTag = (src, size, alt, lazy) => `<img src="${esc(src)}" alt="${esc(alt)}" width="${size ? size.w : 1344}" height="${size ? size.h : 768}"${lazy ? ' loading="lazy"' : ''} decoding="async">`;
+
 function render(folder, d) {
   const base = `${opt.origin}/${folder}/`;
   const allLink = deepLink(opt.engine, base, null);
+  const tryLink = d.modules.length ? tasteLink(opt.engine, base, d.modules[0].id) : '';
   const desc = makeDescription(d);
   const aud = audienceLabel(d);
-  const subj = SUBJECT_NAMES[d.subject] || d.subject;
+  const subjName = (s) => SUBJECT_NAMES[s] || '';
+  const subj = d.subjects.slice(0, 2).map(subjName).filter(Boolean).join(' and ');
   const plain = d.look === 'plain';
+  const single = d.modules.length === 1;
+  const compact = d.modules.length > 16;
   const ogImage = d.cover ? base + d.cover.split('/').map(encodeURIComponent).join('/') : d.ogCover ? base + d.ogCover : '';
   const pageTitle = `${d.title} - CoAuthor`;
+  // The hero carries one short line; a longer description moves to the strip under it.
+  const lede = d.blurb || (desc.length > 170 ? trunc(desc, 150) : desc);
+  const aboutText = desc !== lede ? desc : '';
 
   const kicker = [`<li class="chip c1">${esc(aud)}</li>`];
   if (subj && !d.title.toLowerCase().includes(subj.toLowerCase())) kicker.push(`<li class="chip">${esc(subj)}</li>`);
-  if (!plain) kicker.push(`<li class="chip">Free</li>`);
+  if (d.narrated) kicker.push('<li class="chip">Narrated</li>');
 
-  const facts = [
-    `<li>${ICON_BOOK}${esc(plural(d.modules.length, 'module'))}, ${esc(plural(d.lessonCount, 'lesson'))}</li>`,
-    `<li>${ICON_OFFLINE}Works offline once added</li>`,
-  ];
-  if (d.alignment) facts.push(`<li>${ICON_BOOK}${esc(d.alignment.text)}</li>`);
-  if (d.narrated) kicker.push(`<li class="chip">Narrated</li>`);
-  if (d.license) facts.push(`<li>${ICON_CHECK}Free to use (${esc(d.license.replace(/-/g, ' '))})</li>`);
+  const stats = [];
+  if (!single) stats.push([d.modules.length, 'modules']);
+  stats.push([d.lessonCount, d.lessonCount === 1 ? 'lesson' : 'lessons']);
+  if (d.hours) stats.push([hrs(d.hours), d.hours === 1 ? 'hour (about)' : 'hours (about)']);
+  const trust = ['Free', 'No ads', 'No account', 'Works offline'];
 
-  const coverHtml = d.cover
-    ? `<img src="${esc(d.cover)}" alt="" width="1344" height="768" decoding="async">`
-    : plain ? plainCover(d) : quillCover(d);
+  const facts = [];
+  if (d.alignment) facts.push(`<li>${ICON_BOOK}<span>${esc(d.alignment.text)}</span></li>`);
+  if (d.license) facts.push(`<li>${ICON_CHECK}<span>Free to use (${esc(d.license.replace(/-/g, ' '))})</span></li>`);
+  facts.push(`<li>${ICON_OFFLINE}<span>Saved on your device once added, so it opens without internet</span></li>`);
+  const about = `<section class="about band" aria-label="About this course"><div class="wrap about-grid">
+${aboutText ? `<p>${esc(aboutText)}</p>` : ''}
+<ul class="facts">${facts.join('')}</ul>
+</div></section>`;
 
-  const modCards = d.modules.map((m, i) => {
-    const link = deepLink(opt.engine, base, m.id);
-    const n = d.modules.length > 1 || !plain ? String(i + 1) : '';
-    const open = d.modules.length === 1 ? ' open' : '';
+  // Hero art: the bundle cover; else a mosaic of real module covers; else a drawn cover.
+  const covers = d.modules.filter((m) => m.cover);
+  let coverHtml;
+  let coverAr = '';
+  if (d.cover) {
+    coverHtml = imgTag(d.cover, d.coverSize, '', false);
+    if (d.coverSize) coverAr = ` style="--car:${Math.min(16 / 9, Math.max(4 / 3, d.coverSize.w / d.coverSize.h)).toFixed(3)}"`;
+  }
+  else if (covers.length >= 2) {
+    const n = covers.length;
+    const picks = n >= 3 ? [covers[0], covers[Math.floor(n / 2)], covers[n - 1]] : covers.slice(0, 2);
+    const cells = picks.map((m) => `<div>${imgTag(m.cover, m.coverSize, '', false)}</div>`);
+    const spare = n < 3 ? d.modules.find((m) => !m.cover) : null;
+    if (spare) cells.push(`<div style="--mc:var(--s${(d.modules.indexOf(spare) % 6) + 1})">${moduleArt(spare)}</div>`);
+    coverHtml = `<div class="mosaic${cells.length === 2 ? ' two' : ''}">${cells.join('')}</div>`;
+  } else coverHtml = plain ? plainCover(d) : quillCover(d);
+
+  const card = (m, i) => {
+    const pills = [`<li class="pill">${esc(plural(m.lessons.length, 'lesson'))}</li>`];
+    if (m.narrated) pills.push('<li class="pill">Narrated</li>');
+    if (m.hours) pills.push(`<li class="pill">About ${hrs(m.hours)} ${m.hours === 1 ? 'hour' : 'hours'}</li>`);
+    if (m.tasteCount) pills.push(`<li class="pill hi">${esc(plural(m.tasteCount, 'slide'))} to try</li>`);
+    const text = m.blurb || m.description;
+    const descP = text && text !== desc && text !== d.blurb ? `<p class="desc">${esc(trunc(text, compact ? 130 : 220))}</p>` : '';
+    const syl = !compact && !single && m.alignment ? `<p class="syl">${ICON_BOOK}<span>${esc(m.alignment.text)}</span></p>` : '';
+    const art = compact || (single && (!m.cover || m.cover === d.cover)) ? '' : (m.cover ? imgTag(m.cover, m.coverSize, '', true) : moduleArt(m));
+    const num = single ? '' : `<span class="num" aria-hidden="true">${plain ? String(i + 1).padStart(2, '0') : i + 1}</span>`;
     const lessons = m.lessons.length
-      ? `<details${open}><summary>${open ? 'Lessons' : `See the ${esc(plural(m.lessons.length, 'lesson'))}`}</summary><ol>${m.lessons.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></details>`
+      ? `<details class="lessons"${single ? ' open' : ''}><summary>${single ? 'Lessons' : `See the ${esc(plural(m.lessons.length, 'lesson'))}`}</summary><ol>${m.lessons.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></details>`
       : '';
-    const descP = m.description && plain && m.description !== desc ? `<p class="desc">${esc(m.description)}</p>` : '';
-    return `<li class="mod panel" style="--mc:var(--s${(i % 6) + 1})">
-<div class="mod-head">${n ? `<span class="mod-num" aria-hidden="true">${plain ? String(i + 1).padStart(2, '0') : n}</span>` : ''}<div><h3>${esc(m.title)}</h3><p class="meta">${esc(plural(m.lessons.length, 'lesson'))}${m.narrated ? ' &middot; Narrated' : ''}</p>${m.blurb && d.modules.length > 1 ? `<p class="desc">${esc(m.blurb)}</p>` : ''}${descP}</div></div>
+    return `<li class="mod" style="--mc:var(--s${(i % 6) + 1})">
+${art ? `<div class="mod-art">${art}${num}</div>` : ''}
+<div class="mod-body">
+<div class="mod-title">${art ? '' : num}<h3>${esc(m.title)}</h3></div>
+<ul class="pills">${pills.join('')}</ul>
+${descP}${syl}
 ${lessons}
-<div class="mod-foot"><a class="btn btn-ghost btn-small" href="${esc(link)}">${ICON_PLUS}Add this module</a></div>
+<div class="mod-foot"><a class="btn btn-tint btn-small" href="${esc(deepLink(opt.engine, base, m.id))}">Add this module</a><a class="btn btn-ghost btn-small" href="${esc(tasteLink(opt.engine, base, m.id))}">Try a few slides</a></div>
+</div>
 </li>`;
-  }).join('\n');
+  };
+  const cards = d.modules.map(card);
+  const modsClass = `mods${single ? ' single' : ''}${compact ? ' compact' : ''}`;
+  const modList = compact
+    ? `<ul class="${modsClass}">\n${cards.slice(0, 9).join('\n')}\n</ul>
+<details class="more"><summary><span class="when-closed">Show all ${d.modules.length} modules</span><span class="when-open">Show only the first 9</span></summary><ul class="${modsClass}">\n${cards.slice(9).join('\n')}\n</ul><button class="btn btn-ghost fold" type="button" data-fold hidden>Show only the first 9</button></details>`
+    : `<ul class="${modsClass}">\n${cards.join('\n')}\n</ul>`;
 
   const highlights = d.highlights.length ? `<section class="block" aria-labelledby="hl-h"><div class="wrap">
 <div class="sec-head"><h2 id="hl-h">Why learners like it</h2></div>
 <ul class="hl-list">${d.highlights.map((h) => `<li>${ICON_CHECK}<span>${esc(h)}</span></li>`).join('')}</ul>
 </div></section>` : '';
 
-  // "A look inside": one rail of same-height tiles, each at its own aspect, the
-  // clip first. A phone screencast (portrait, the usual case) is one phone-sized
-  // tile; a landscape clip gets its own capped-width player above the rail.
+  // "A look inside": one rail, each tile at its own aspect with its caption under
+  // it; a landscape shot is a wide tile, a phone shot a narrow one. A portrait
+  // clip is the first tile; a landscape clip gets its own player above the rail.
   // An unknown clip size is taken as a phone screencast (390x844).
   const cs = d.castSize || { w: 390, h: 844 };
   const castPortrait = cs.h >= cs.w;
-  const poster = d.screencastPoster || d.screenshots[0] || '';
+  const poster = d.screencastPoster || (d.shots[0] || {}).src || '';
   const video = d.screencast ? `<video controls preload="none" playsinline${poster ? ` poster="${esc(poster)}"` : ''} width="${cs.w}" height="${cs.h}" aria-label="A short clip from ${esc(d.title)}"><source src="${esc(d.screencast)}" type="video/${d.screencast.toLowerCase().endsWith('.webm') ? 'webm' : 'mp4'}">Your browser cannot play this video.</video>` : '';
   const ar = (z) => (z ? ` style="--ar:${z.w}/${z.h}"` : '');
-  const tiles = [
-    video && castPortrait ? `<li class="cast"${ar(cs)}>${video}</li>` : '',
-    ...d.screenshots.map((s, i) => { const z = d.shotSizes && d.shotSizes[i]; return `<li${ar(z)}><img src="${esc(s)}" alt="Screen ${i + 1} from ${esc(d.title)}" width="${z ? z.w : 1344}" height="${z ? z.h : 768}" loading="lazy" decoding="async"></li>`; }),
-  ].filter(Boolean);
+  const tall = (z) => (z && z.h > z.w ? ' tall' : '');
+  const items = d.shots.map((s, i) => {
+    const cap = s.caption || s.from ? `<figcaption>${s.caption ? `<b>${esc(s.caption)}</b>` : ''}${s.from ? `<span>${esc(s.from)}</span>` : ''}</figcaption>` : '';
+    return { tall: tall(s.size), ar: ar(s.size), inner: `<figure>${imgTag(s.src, s.size, s.caption || `Screen ${i + 1} from ${s.from || d.title}`, true)}${cap}</figure>` };
+  });
+  if (video && castPortrait) items.unshift({ tall: ' tall', ar: ar(cs), inner: video });
+  // A rail with both shapes: two landscape tiles stack into one column, so the
+  // column stands about as high as a phone tile and no half of the rail is empty.
+  const mixed = items.some((x) => x.tall) && items.some((x) => !x.tall);
+  const tiles = [];
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i], b = items[i + 1];
+    if (mixed && !a.tall && b && !b.tall) { tiles.push(`<li class="shot pair"><div${a.ar}>${a.inner}</div><div${b.ar}>${b.inner}</div></li>`); i++; }
+    else tiles.push(`<li class="shot${a.tall}"${a.ar}>${a.inner}</li>`);
+  }
   const shots = tiles.length || video ? `<section class="block" aria-labelledby="sh-h"><div class="wrap">
-<div class="sec-head"><h2 id="sh-h">A look inside</h2></div>
-${video && !castPortrait ? `<div class="cast cast-wide"${ar(cs)}>${video}</div>` : ''}
-${tiles.length ? `<ul class="shots">${tiles.join('')}</ul>` : ''}
+<div class="sec-head"><h2 id="sh-h">A look inside</h2>${tiles.length > 2 ? '<p data-rail-hint><span class="h-touch">Swipe to see more</span><span class="h-fine">Scroll sideways to see more</span></p>' : ''}</div>
+${video && !castPortrait ? `<div class="cast-wide"${ar(cs)}>${video}</div>` : ''}
+${tiles.length ? `<ul class="rail" tabindex="0" aria-label="Screens from the course">${tiles.join('')}</ul>` : ''}
 </div></section>` : '';
 
   const qr = qrSvg(base, { ecl: 'M', quiet: 2, dark: 'var(--qr-dark)', light: 'var(--qr-light)', title: `QR code for ${base}` });
@@ -661,7 +542,9 @@ ${tiles.length ? `<ul class="shots">${tiles.join('')}</ul>` : ''}
   const footBits = [];
   if (d.repo) footBits.push(`<a href="${esc(d.repo.url)}">Source on GitHub</a>`);
   if (d.repo && typeof d.repo.issues === 'string' && /^https:\/\//.test(d.repo.issues)) footBits.push(`<a href="${esc(d.repo.issues)}">Report a problem</a>`);
+  footBits.push(`<a href="${esc(opt.engine)}">About CoAuthor</a>`);
   const footMeta = [d.license && `Licence ${esc(d.license)}`, d.version && `Version ${esc(d.version)}`, d.updatedAt && `Updated ${esc(d.updatedAt)}`].filter(Boolean).join(' &middot; ');
+  const tryBtn = (cls) => (tryLink ? `<a class="btn ${cls}" href="${esc(tryLink)}">${ICON_PLAY}Try a few slides</a>` : '');
 
   const html = `<!doctype html>
 <html lang="en">
@@ -673,44 +556,43 @@ ${meta.map(([k, v]) => `<meta name="${k}" content="${esc(v)}">`).join('\n')}
 ${og.map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('\n')}
 ${tw.map(([k, v]) => `<meta name="${k}" content="${esc(v)}">`).join('\n')}
 <link rel="canonical" href="${esc(base)}">
-<meta name="theme-color" content="${plain ? '#15304c' : '#4b6ad3'}">
+<meta name="theme-color" content="${themeColor(d.look)}">
 <!-- Generated by coauthor/tools/publish/make-landing.mjs. Do not edit by hand; rerun the tool.
      The QR below is drawn at build time by tools/publish/qr-encode.mjs (MIT License, after Project Nayuki's QR Code generator).
      Fonts: ${plain ? 'Antic Didone' : 'Fredoka and Nunito'}, SIL Open Font License 1.1, embedded from the CoAuthor engine's vendor/fonts. -->
 <style>
 ${fontFaces(d.look)}
-${tokens(d)}
-${BASE_CSS}
-${plain ? PLAIN_CSS : QUILL_CSS}
+${tokens({ look: d.look, accent: d.accent, subjectKey: SUBJECT_KEYS[d.subject] || d.subject })}
+${PAGE_CSS}
 </style>
 </head>
 <body class="look-${d.look}">
+${sprite([d.subject, ...d.modules.map((m) => m.subject)])}
 <header class="wrap top">
 <a class="brand" href="${esc(opt.engine)}">${BRAND_MARK}<span>CoAuthor</span></a>
 <button class="btn btn-ghost btn-small" type="button" data-share>${ICON_SHARE}Share</button>
 </header>
 <main>
 <section class="hero"><div class="wrap hero-grid">
+<div class="hero-art"><div class="cover"${coverAr}>${coverHtml}</div><span class="stamp" aria-hidden="true"><svg viewBox="0 0 48 48"><use href="#${symId(d.subject)}"/></svg></span></div>
 <div class="hero-text">
 <ul class="kicker">${kicker.join('')}</ul>
 <h1>${esc(d.title)}</h1>
-${d.blurb ? `<p class="lede"><b>${esc(d.blurb)}</b></p>` : ''}
-<p class="lede">${esc(desc)}</p>
-<ul class="facts">${facts.join('')}</ul>
-<div class="cta-row"><a class="btn btn-primary" href="${esc(allLink)}">Get CoAuthor with this course${ICON_ARROW}</a></div>
-<p class="how">One tap opens the CoAuthor app in your browser and adds this course. It is saved on your device, so it works offline.</p>
+<p class="lede">${esc(lede)}</p>
+<div class="cta-row"><a class="btn btn-primary" href="${esc(allLink)}">Add to CoAuthor${ICON_ARROW}</a>${tryBtn('btn-ghost')}</div>
+<ul class="trust">${trust.map((x) => `<li>${ICON_CHECK}${x}</li>`).join('')}</ul>
 <p class="inapp" data-inapp>Opened inside another app? For the best result, open this page in Chrome or Safari: use the menu (the three dots or the share icon) and choose <b>Open in browser</b>.</p>
+<ul class="stats">${stats.map(([n, label]) => `<li><b>${esc(n)}</b><span>${esc(label)}</span></li>`).join('')}</ul>
+<p class="cta-note">Add to CoAuthor opens the free CoAuthor app in your browser and saves this course on your device.${tryLink ? ' Try a few slides shows a short sample first, with nothing to set up.' : ''}</p>
 </div>
-<div class="hero-art"><div class="cover">${coverHtml}</div></div>
 </div></section>
-${highlights}
+${about}
 ${shots}
 <section class="block" id="modules" aria-labelledby="mod-h"><div class="wrap">
-<div class="sec-head"><h2 id="mod-h">${d.modules.length === 1 ? 'What you will learn' : 'Modules in this course'}</h2><p>${esc(plural(d.modules.length, 'module'))} &middot; ${esc(plural(d.lessonCount, 'lesson'))}</p></div>
-<ul class="mods${d.modules.length === 1 ? ' single' : ''}">
-${modCards}
-</ul>
+<div class="sec-head"><h2 id="mod-h">${single ? 'What you will learn' : 'Modules in this course'}</h2><p>${single ? '' : esc(plural(d.modules.length, 'module')) + ' &middot; '}${esc(plural(d.lessonCount, 'lesson'))}</p></div>
+${modList}
 </div></section>
+${highlights}
 <section class="block band" aria-labelledby="how-h"><div class="wrap">
 <div class="sec-head"><h2 id="how-h">How it works</h2></div>
 <div class="how-grid">
@@ -725,11 +607,16 @@ ${modCards}
 <div class="addr"><code>${esc(manifestUrl)}</code><button class="btn btn-ghost btn-small" type="button" data-copy="${esc(manifestUrl)}">Copy</button></div>
 </details>
 </div>
-<aside class="qr panel" aria-label="Open on your phone"><div class="qr-box">${qr}</div><p>Scan to open this page on your phone</p><p class="qr-url">${esc(base)}</p></aside>
+<aside class="qr" aria-label="Open on your phone"><div class="qr-box">${qr}</div><p>Scan to open this page on your phone</p><p class="qr-url">${esc(base)}</p></aside>
 </div>
 </div></section>
+<section class="close" aria-labelledby="go-h"><div class="wrap">
+<h2 id="go-h">Start with ${esc(d.title)}</h2>
+<p>Add it once. After that it opens on this device without internet.</p>
+<div class="cta-row"><a class="btn btn-gold" href="${esc(allLink)}">Add to CoAuthor${ICON_ARROW}</a>${tryBtn('btn-ghost')}</div>
+</div></section>
 </main>
-<footer class="foot"><div class="wrap">${d.alignment ? `<span>${esc(INDEPENDENCE_NOTE)}</span>` : ''}<span>${footMeta}</span><span>${footBits.join(' &middot; ')}${footBits.length ? ' &middot; ' : ''}<a href="${esc(opt.engine)}">About CoAuthor</a></span></div></footer>
+<footer class="foot"><div class="wrap">${d.alignment ? `<span>${esc(INDEPENDENCE_NOTE)}</span>` : ''}${footMeta ? `<span>${footMeta}</span>` : ''}<span class="links">${footBits.join('')}</span></div></footer>
 <div class="toast" role="status" aria-live="polite" data-toast></div>
 <script>
 (function () {
@@ -750,6 +637,13 @@ ${modCards}
     });
   });
   document.querySelectorAll('[data-copy]').forEach(function (b) { b.addEventListener('click', function () { copy(b.getAttribute('data-copy')); }); });
+  document.querySelectorAll('[data-fold]').forEach(function (b) {
+    b.hidden = false;
+    b.addEventListener('click', function () { var d = b.parentNode, s = d.querySelector('summary'); d.open = false; s.scrollIntoView({ block: 'center' }); s.focus(); });
+  });
+  var rail = document.querySelector('.rail'), hint = document.querySelector('[data-rail-hint]');
+  function fits() { if (rail && hint) hint.hidden = rail.scrollWidth <= rail.clientWidth + 8; }
+  fits(); window.addEventListener('resize', fits); window.addEventListener('load', fits);
   var ua = navigator.userAgent || '';
   if (/FBAN|FBAV|FB_IAB|Instagram|Line\\/|WhatsApp|Snapchat|; wv\\)/.test(ua)) document.querySelector('[data-inapp]').classList.add('show');
 })();
@@ -793,9 +687,24 @@ async function writeCoverJpg(htmlFile, outFile) {
       box.className = 'cover';
       box.setAttribute('style', 'position:fixed;inset:0;width:600px;height:315px;max-width:none;aspect-ratio:auto;margin:0;border:0;border-radius:0;box-shadow:none;z-index:2147483647');
       box.innerHTML = c.innerHTML;
+      // A cover made of pictures carries no words, so the WhatsApp preview gets the course title on a band.
+      if (!box.querySelector('.cover-plain')) {
+        const band = document.createElement('div');
+        band.className = 'og-band';
+        const k = document.createElement('span');
+        k.textContent = [...document.querySelectorAll('.kicker li')].slice(0, 2).map((li) => li.textContent).join(', ');
+        const b = document.createElement('b');
+        b.textContent = document.querySelector('h1').textContent;
+        band.append(k, b);
+        box.appendChild(band);
+        // the band names the class and subject, so the emblem label it would cut is dropped
+        const lab = box.querySelector('.em-label'); if (lab) lab.remove();
+      }
       document.body.appendChild(box);
       return true;
     });
+    // Only the pictures inside the box: lazy images further down the page would never settle here.
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('body > .cover img')].map((i) => i.decode().catch(() => {}))));
     if (!ok) return 'no .cover on the page';
     await page.evaluate(() => document.fonts.ready);
     let q = 90;
@@ -819,7 +728,9 @@ for (const folder of opt.folders) {
   console.log(`- ${folder}`);
   const d = loadFolder(dir);
   d.castSize = d.screencast ? mediaSize(path.join(dir, d.screencast)) : null;
-  d.shotSizes = d.screenshots.map((p) => mediaSize(path.join(dir, p)));
+  for (const sh of d.shots) sh.size = mediaSize(path.join(dir, sh.src));
+  d.coverSize = d.cover ? mediaSize(path.join(dir, d.cover)) : null;
+  for (const m of d.modules) m.coverSize = m.cover ? mediaSize(path.join(dir, m.cover)) : null;
   if (!d.cover && opt.coverJpg && !opt.dry) d.ogCover = 'cover.jpg';
   let html = render(folder, d);
   const out = path.join(dir, 'index.html');
@@ -834,7 +745,7 @@ for (const folder of opt.folders) {
       fs.writeFileSync(out, html);
     } else console.log(`  cover.jpg ${r}`);
   }
-  console.log(`  ${opt.dry ? '(dry run) ' : ''}${out}  ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB  look=${d.look}  modules=${d.modules.length}  lessons=${d.lessonCount}  cover=${d.cover || 'generated'}  highlights=${d.highlights.length}  screenshots=${d.screenshots.length}`);
+  console.log(`  ${opt.dry ? '(dry run) ' : ''}${out}  ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB  look=${d.look}  modules=${d.modules.length}  lessons=${d.lessonCount}  cover=${d.cover || 'generated'}  highlights=${d.highlights.length}  screenshots=${d.shots.length}`);
 }
 if (_browser) await _browser.close();
 process.exit(failed ? 1 : 0);

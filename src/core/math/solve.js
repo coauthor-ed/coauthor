@@ -256,6 +256,10 @@ export function isSubset(A, B, win = Infinity) {
  */
 export function parseIntervalNotation(latex, evalConst) {
   let s = String(latex).replace(/\\left|\\right|\\,|\\;|\\!|\s+/g, '');
+  // MathLive types [ ] ( ) { } as \lbrack, \rbrack, \lparen, \rparen, \lbrace, \rbrace (T188).
+  s = s.replace(/\\lbrack(?![a-zA-Z])/g, '[').replace(/\\rbrack(?![a-zA-Z])/g, ']')
+    .replace(/\\lparen(?![a-zA-Z])/g, '(').replace(/\\rparen(?![a-zA-Z])/g, ')')
+    .replace(/\\lbrace(?![a-zA-Z])/g, '\\{').replace(/\\rbrace(?![a-zA-Z])/g, '\\}');
   s = s.replace(/^[a-zA-Z]\\in/, '');
   s = s.replace(/\u222a/g, '\\cup').replace(/\u2205/g, '\\emptyset');
   let minus = null;

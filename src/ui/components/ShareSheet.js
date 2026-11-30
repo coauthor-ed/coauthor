@@ -26,6 +26,51 @@ function loadQr() {
 
 const QUIET = 4;
 
+/**
+ * A QR code for `url` as one SVG path: { n, d, version, modules } (n is the
+ * side in modules, quiet zone included). Shared with the result slip card
+ * (P-141). Loads the encoder on first use; throws when it cannot draw.
+ */
+export async function qrPath(url) {
+  const { encodeQR } = await loadQr();
+  const q = encodeQR(url, { ecl: 'M' });
+  let d = '';
+  for (let y = 0; y < q.size; y++) {
+    let x = 0;
+    while (x < q.size) {
+      if (!q.modules[y][x]) { x++; continue; }
+      let w = 1;
+      while (x + w < q.size && q.modules[y][x + w]) w++;
+      d += `M${x + QUIET} ${y + QUIET}h${w}v1h-${w}z`;
+      x += w;
+    }
+  }
+  return { n: q.size + QUIET * 2, d, version: q.version, modules: q.modules };
+}
+
+/**
+ * Copies text: the clipboard API in a secure context, else a hidden
+ * textarea and execCommand('copy') (plain-http portal). `root` is where the
+ * textarea goes (a shadow root keeps focus inside the component).
+ * @returns {Promise<boolean>} false when nothing could copy (select by hand).
+ */
+export async function copyText(text, root = document.body) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall back below */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  root.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+
 export class ShareSheet extends LookMixin(LitElement) {
   static properties = {
     url: { type: String },
@@ -33,6 +78,13 @@ export class ShareSheet extends LookMixin(LitElement) {
     subtitle: { type: String },
     shareTitle: { type: String },
     note: { type: String },
+    // Additive (P-141 result slip): text to show and copy instead of the
+    // link (a readonly textarea), the kicker word, the copy button label,
+    // and a larger QR for "Show QR" in class.
+    text: { type: String },
+    kicker: { type: String },
+    copyLabel: { type: String },
+    big: { type: Boolean, reflect: true },
     _qr: { state: true },
     _qrError: { state: true },
     _status: { state: true },
@@ -162,6 +214,15 @@ export class ShareSheet extends LookMixin(LitElement) {
     .actions .btn-3d { flex: 1 1 140px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
     .status { min-height: 1.3em; margin: 0; font-size: var(--fs-small); font-weight: var(--fw-strong); color: var(--success-text, var(--text-main)); }
     .note { margin: 0; font-size: var(--fs-small); color: var(--text-muted); }
+    /* Additive: copyable text (result slip) and the big QR for class. */
+    textarea.text {
+      width: 100%; margin: 0; padding: var(--space-2) var(--space-3); resize: vertical;
+      font: 0.9rem/1.45 var(--font-mono, ui-monospace, monospace); color: var(--text-main);
+      background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+    }
+    textarea.text:focus-visible { outline: var(--focus-ring, 3px solid var(--primary-color)); outline-offset: 2px; }
+    :host([big]) .panel { width: min(560px, calc(100% - 2 * var(--space-5))); }
+    :host([big]) .qr { width: min(440px, 86vw, 62vh); }
     @media (max-width: 600px) {
       .panel {
         left: 0;
@@ -199,6 +260,10 @@ export class ShareSheet extends LookMixin(LitElement) {
     this.subtitle = '';
     this.shareTitle = '';
     this.note = '';
+    this.text = '';
+    this.kicker = 'Share';
+    this.copyLabel = '';
+    this.big = false;
     this._qr = null;
     this._qrError = false;
     this._status = '';
@@ -261,6 +326,14 @@ export class ShareSheet extends LookMixin(LitElement) {
   }
 
   async _copy() {
+    if (this.text) {
+      const done = await copyText(this.text, this.renderRoot);
+      if (!done) { const ta = this.renderRoot.querySelector('textarea.text'); try { ta?.focus(); ta?.select(); } catch { /* ignore */ } }
+      this._status = done ? 'Copied' : 'Press and hold the text to copy it';
+      clearTimeout(this._statusT);
+      this._statusT = setTimeout(() => { this._status = ''; }, 2600);
+      return;
+    }
     const text = this.url;
     let ok = false;
     try {
@@ -301,7 +374,7 @@ export class ShareSheet extends LookMixin(LitElement) {
       <div class="scrim" @click=${() => this._close()}></div>
       <section class="panel">
         <button class="close" aria-label="Close" @click=${() => this._close()}>${iconClose}</button>
-        <p class="kicker">Share</p>
+        <p class="kicker">${this.kicker}</p>
         <h2 id="share-h">${this.heading}</h2>
         ${this.subtitle ? html`<p class="sub">${this.subtitle}</p>` : ''}
         <div class="qr" role="img" aria-label=${`QR code for ${this.url}`}>
@@ -309,10 +382,10 @@ export class ShareSheet extends LookMixin(LitElement) {
             : html`<span class="qr-wait">${this._qrError ? 'The QR code could not be drawn. Copy the link instead.' : this.url ? 'Drawing the QR code...' : 'Getting the link...'}</span>`}
         </div>
         <p class="scan">Scan with a phone camera to open it.</p>
-        <p class="url" tabindex="0">${this.url}</p>
+        ${this.text ? html`<textarea class="text" readonly rows="8" aria-label="Text to copy" .value=${this.text}></textarea>` : html`<p class="url" tabindex="0">${this.url}</p>`}
         <div class="actions">
-          <button class="btn-3d btn-secondary" ?disabled=${!this.url} @click=${() => this._copy()}>${iconCopy}<span>Copy link</span></button>
-          ${canShare ? html`<button class="btn-3d btn-primary" ?disabled=${!this.url} @click=${() => this._share()}>${iconShare}<span>Share...</span></button>` : ''}
+          <button class="btn-3d btn-secondary" ?disabled=${!this.url && !this.text} @click=${() => this._copy()}>${iconCopy}<span>${this.copyLabel || (this.text ? 'Copy' : 'Copy link')}</span></button>
+          ${canShare && !this.text ? html`<button class="btn-3d btn-primary" ?disabled=${!this.url} @click=${() => this._share()}>${iconShare}<span>Share...</span></button>` : ''}
         </div>
         <p class="status" role="status" aria-live="polite">${this._status}</p>
         ${this.note ? html`<p class="note">${this.note}</p>` : ''}
@@ -329,9 +402,13 @@ if (!customElements.get('share-sheet')) customElements.define('share-sheet', Sha
  *   title is the line under the heading; shareTitle names the link in the phone's share menu.
  * @returns {ShareSheet}
  */
-export function openShareSheet({ url, heading = 'Share', title = '', note = '', shareTitle = 'CoAuthor' }) {
+export function openShareSheet({ url, heading = 'Share', title = '', note = '', shareTitle = 'CoAuthor', text = '', kicker = 'Share', copyLabel = '', big = false }) {
   document.querySelector('share-sheet')?.remove();
   const el = document.createElement('share-sheet');
+  el.text = text;
+  el.kicker = kicker;
+  el.copyLabel = copyLabel;
+  el.big = big;
   el.url = url;
   el.heading = heading;
   el.subtitle = title;

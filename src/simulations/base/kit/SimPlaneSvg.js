@@ -18,7 +18,12 @@
  *       tick numbers outside the grid), alignX, alignY (0..1 where the slack goes, 0.5), labelEvery
  *       (show every k-th tick number; default: the smallest of 1, 2, 5, 10 that does not crowd) }.
  *     f.toPx(x, y) -> { x, y } px     f.toData(px, py) -> { x, y } data     f.px(x), f.py(y), f.vx(px), f.vy(py)
- *     f.x0 f.x1 f.y0 f.y1 (data range, maybe widened)   f.unit (px per unit, both axes)   f.plot { x, y, w, h }
+ *       unitRatio (opt-in, added 2026-11-24): a number r makes the y unit r x the x unit (a tall plane is no
+ *       longer a thin strip; tick numbers stay true values); 'fill' sets each unit on its own so the grid fills
+ *       the rect (no 'widen'), and keeps the top pad room for the "y" axis name (o.yLabel '' or false: none).
+ *       labelEvery may be { x, y }.
+ *     f.x0 f.x1 f.y0 f.y1 (data range, maybe widened)   f.unit (px per unit; the smaller one with unitRatio)
+ *     f.ux f.uy (px per unit on each axis)   f.plot { x, y, w, h }
  *     (the grid box, px)   f.rect   f.ox f.oy (px of the axes: the origin, clamped into the grid)   f.size
  *     f.step   f.labelEvery { x, y }   f.arrow (arrow length past the grid, px)
  *   planeHit(f, p, o) -> { x, y } | null     a stage point (px) to data, snapped (o.snap units: 1 whole,
@@ -27,8 +32,12 @@
  * Drawing (markup strings):
  *   planeSvg(f, o)                  o = { panel (true: a surface card under the grid), dim (quiet grid),
  *       xLabel ('x'), yLabel ('y'), originLabel ('O'; null hides), ticks (true), numbers (true), arrows
- *       ('both' | 'positive') }. Tick numbers skip 0, the ones that would sit on the other axis, and thin
- *       to f.labelEvery.
+ *       ('both' | 'positive'), hideNumbers }. Tick numbers skip 0, the ones that would sit on the other axis,
+ *       and thin to f.labelEvery. o.hideNumbers clears chosen numbers (so a line or wedge crossing one stays
+ *       clean): { x: [values], y: [values] } or a predicate (v, axis 'x' | 'y', box px) -> true hides. Pass the
+ *       same o to tickBoxes so placement agrees. (Added 2026-11-18.) A tick number touching O is left out; one
+ *       within about size/2 of O (halos meet) is nudged off O along its axis (<= 0.4 size), else left out;
+ *       numbers clear of O never move. (Added 2026-11-18, K2.)
  *   pointSvg(f, x, y, o)            a dot. o = { tone (1: series n or a token name), r (7), lit (bigger, a
  *       soft ring), dim, tag (text; true: "(x, y)"; o.name 'A' with no tag: "A(x, y)"), place ('auto' | 'n'
  *       | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'), guides (dashed lines to both axes), avoid, out }.
@@ -53,10 +62,57 @@
  *   textWidth(text, size) -> px     a generous estimate of bold UI text width.   fmtCoord(v) -> text with
  *       the real minus.
  *
+ * Maths text, readouts (SVG, real text; added 2026-11-18 for coordinate geometry):
+ *   mathSvg(x, y, src, o) -> { svg, w, h, top, bottom, box }   one line of maths: '{a/b}' a TRUE STACKED fraction
+ *       (the first '/' in the braces splits: '{y_2 - y_1/x_2 - x_1}'), '_2' or '_{12}' a subscript (>= 17 px), single letters
+ *       italic (lower case), words and capitals upright, 'Delta' / 'theta' Greek, '-' a real minus. o = { size (26), anchor ('start' |
+ *       'middle' | 'end'), col | tone, cols ([segment] -> colour), narr (data-narr), dim, halo }.
+ *   slopeSvg(x, y, rise, run, o)    "m = rise/run" stacked, then "= 1/2" (reduced) or "= 2" when whole (o.reduce
+ *       false: no); run 0 -> "m undefined" (o.undef), never a number. o = mathSvg's + lead ('m =').
+ * Moves and regions (markup; >= 26 px text by default; o.narr ids put data-narr on the parts):
+ *   reflectPoint(P, mirror) -> { x, y }   mirror 'x' | 'y' (axis), 'O' (origin), { a, b } | { P, Q } | { x } (a line).
+ *   mirrorSvg(f, mirror, P, o)      the mirror lit (o.mirrorTone 6; a ring at O for 'O'), P and its image with tags
+ *       "P(x, y)" / "P'(x, y)" (o.names), a dashed join with a double tick on each half (equal distances) and a
+ *       right-angle mark on a line mirror. o = { tone ('accent'), mirror (true), ticks (true), tags, place [p, q],
+ *       size, r, avoid, dim, narr { mirror, P, image, join }, out (receives { image, boxes }) }.
+ *   translateSvg(f, P, dx, dy, o)   run arrow across, then rise arrow up / down, labelled "3 right" / "2 up"
+ *       (o.runLabel, o.riseLabel; false hides), image point at the end. o = { runTone (5), riseTone (3), tone
+ *       ('accent'), names, points (true), size, width (5), avoid, place, dim, narr { run, rise, P, image } }.
+ *   angleArcSvg(f, line, o)         (equal units only: it draws the data angle) theta (0 to 180 deg) from the positive x-axis to the line, an arc at its
+ *       x-intercept (o.at: data x). line { a, b } | { P, Q } | { x }. o = { tone (8), r (50 px), label ('theta';
+ *       any mathSvg source; false hides), wedge (true), size, dim, narr }. '' for a horizontal line.
+ *   cutTriangleSvg(f, line, o)      the triangle O, x-intercept, y-intercept, shaded. o = { tone (7), area (true:
+ *       "area = A" from the intercepts; a string; default none), size, dim, narr, out }. '' through O or axis-parallel.
+ *   quadrantsSvg(f, o)              quadrants I-IV (anticlockwise from top right): o.tint (true | ['I', 'III']),
+ *       tone ('accent'), numerals (true), lit (list: those in the tone, the rest muted), size (>= 30), at ({ I: [x, y] }: a numeral's
+ *       data centre instead of the quadrant's middle), narr { I: id }.
+ *
  * Live layer (SvgScene animate):
  *   lineDrawOn(live, key, f, a, b, t, o) -> { done, p }   y = ax + b (clipped) drawing itself by x at clock
  *       t through SimPlotSvg plotLineSvg. o = { from (a data x: grows outward both ways from there; default
  *       the left end), dur, delay, ease, tone (1), width (5), head (false) }. No dash while drawing.
+ *
+ * Graphs of functions (added 2026-11-20, relations-and-functions; full options at each function):
+ *   curveRuns(f, fn, o) -> [[{ x, y }]]   y = fn(x) sampled over [o.from, o.to], broken where not finite, at o.breaks,
+ *       or at a jump (> o.jump), each piece clipped to the frame.
+ *   curveSvg(f, fn, o)              the graph: o = { tone (1), width (5), breaks, ends ('both' | 'start' | 'end':
+ *       arrowheads where it goes on), faint (the dimmed original under a shifted graph), dash, t (0..1 static draw
+ *       progress), draw (seconds: CSS draw-in), dur, dim, narr }.
+ *   endDotSvg(f, x, y, { open })    open = not included (ring), filled = included.
+ *   stepsSvg(f, o)                  [x] (o.fn, o.step): flat pieces, filled left ends, open right ends; o.narrStep ids.
+ *   projectSvg(f, P, { axis })      dashed drop from P to the foot of the perpendicular on the x- or y-axis + a foot dot.
+ *   projectBandSvg(f, [lo, hi], axis, o)   thick band on an axis (domain / range): openLo / openHi end dots, an
+ *       arrow for an infinite end ("goes on"), o.label placed clear (o.place, o.at).
+ *   meetingsAt(items, k) -> [{ x, y }]    where x = k meets points / functions / { at: k => [y] } relations.
+ *   meetWords(n)                    'no meeting' | 'meets once' | 'meets twice' | 'meets n times'.
+ *   vlineSvg(f, k, o)               the vertical line x = k, meetings ringed, the count in words beside its top
+ *       (o.countAt to move it), o.label 'x = k'.
+ *   sweepSvg(f, ks, o)              the vertical line sweeping across ks (CSS, o.each s a step, each step its own
+ *       computed count), resting on o.rest; no o.draw (cold landing): the rest line only.
+ *   shiftSvg(f, fn, dx, dy, o)      the faint original + the graph moved by (dx, dy) sliding into place, small move
+ *       arrows at o.arrows x values: every point moves by the same amount.
+ *   SIM_PLANE_MOTION_CSS            spl-draw / spl-in / spl-pop / spl-flash / spl-shift arrival classes (reduced
+ *       motion: at rest). Use only on the paint where arrivalStep() equals the step.
  *
  * Interaction:
  *   dragPoint(f | () => f, o) -> d     a grid-snapped draggable point over SimDrag dragHandle. o = { x, y
@@ -116,28 +172,36 @@ export function planeFrame(rect, xr, yr, o = {}) {
     b: Math.max(arrow + 8, y0 >= 0 ? size + 16 : 0),
   };
   const pad = typeof o.pad === 'number' ? { l: o.pad, r: o.pad, t: o.pad, b: o.pad } : { ...dp, ...(o.pad ?? {}) };
+  // o.unitRatio (opt-in): the y unit is r x the x unit (r a number), or 'fill' (each axis fills the rect on its own).
+  const fill = o.unitRatio === 'fill', r = fill ? 1 : (o.unitRatio > 0 ? +o.unitRatio : 1);
+  // 'fill' leaves no slack above the grid: keep room for the "y" axis name over the arrow, whatever pad says
+  // (o.yLabel '' or false: no name, no room).
+  if (fill && o.yLabel !== '' && o.yLabel !== false) pad.t = Math.max(pad.t, dp.t);
   const aw = Math.max(20, rect.w - pad.l - pad.r), ah = Math.max(20, rect.h - pad.t - pad.b);
-  let unit = Math.min(aw / (x1 - x0), ah / (y1 - y0));
-  if (o.fit === 'widen') {
-    const ex = aw / unit - (x1 - x0), ey = ah / unit - (y1 - y0);
+  let ux, uy;
+  const fit = () => { if (fill) { ux = aw / (x1 - x0); uy = ah / (y1 - y0); } else { ux = Math.min(aw / (x1 - x0), ah / ((y1 - y0) * r)); uy = ux * r; } };
+  fit();
+  if (o.fit === 'widen' && !fill) {
+    const ex = aw / ux - (x1 - x0), ey = ah / uy - (y1 - y0);
     const g = o.grid ?? 1;
     const wx0 = x0 - ex / 2, wx1 = x1 + ex / 2, wy0 = y0 - ey / 2, wy1 = y1 + ey / 2;
     x0 = Math.min(x0, Math.ceil(wx0 / g - 1e-9) * g); x1 = Math.max(x1, Math.floor(wx1 / g + 1e-9) * g);
     y0 = Math.min(y0, Math.ceil(wy0 / g - 1e-9) * g); y1 = Math.max(y1, Math.floor(wy1 / g + 1e-9) * g);
-    unit = Math.min(aw / (x1 - x0), ah / (y1 - y0));
+    fit();
   }
-  const pw = (x1 - x0) * unit, ph = (y1 - y0) * unit;
+  const unit = Math.min(ux, uy);
+  const pw = (x1 - x0) * ux, ph = (y1 - y0) * uy;
   const plot = {
     x: rect.x + pad.l + (aw - pw) * (o.alignX ?? 0.5),
     y: rect.y + pad.t + (ah - ph) * (o.alignY ?? 0.5),
     w: pw, h: ph,
   };
-  const px = (x) => plot.x + (x - x0) * unit;
-  const py = (y) => plot.y + (y1 - y) * unit;
-  const vx = (X) => x0 + (X - plot.x) / unit;
-  const vy = (Y) => y1 - (Y - plot.y) / unit;
+  const px = (x) => plot.x + (x - x0) * ux;
+  const py = (y) => plot.y + (y1 - y) * uy;
+  const vx = (X) => x0 + (X - plot.x) / ux;
+  const vy = (Y) => y1 - (Y - plot.y) / uy;
   const f = {
-    rect, plot, unit, size, step, arrow, x0, x1, y0, y1, px, py, vx, vy,
+    rect, plot, unit, ux, uy, size, step, arrow, x0, x1, y0, y1, px, py, vx, vy,
     grid: o.grid ?? 1, major: o.major ?? 5,
     toPx: (x, y) => ({ x: px(x), y: py(y) }),
     toData: (X, Y) => ({ x: vx(X), y: vy(Y) }),
@@ -145,8 +209,9 @@ export function planeFrame(rect, xr, yr, o = {}) {
   };
   // Tick numbers thin out when crowded: x needs the widest number plus a gap, y one line of text.
   const xLabW = Math.max(...ticksOf(x0, x1, step).map((v) => textWidth(fmtCoord(v), size)), textWidth('0', size));
-  const pick = (need) => [1, 2, 5, 10, 20, 50].find((k) => k * step * unit >= need) ?? 100;
-  f.labelEvery = o.labelEvery != null ? { x: o.labelEvery, y: o.labelEvery } : { x: pick(xLabW * 0.9 + 4), y: pick(size * 1.05 + 4) };
+  const pick = (need, u) => [1, 2, 5, 10, 20, 50].find((k) => k * step * u >= need) ?? 100;
+  f.labelEvery = o.labelEvery != null ? (typeof o.labelEvery === 'object' ? { ...o.labelEvery } : { x: o.labelEvery, y: o.labelEvery })
+    : { x: pick(xLabW * 0.9 + 4, ux), y: pick(size * 1.05 + 4, uy) };
   return f;
 }
 
@@ -198,24 +263,45 @@ function tickLabels(f, o = {}) {
   const oL = ol && f.x0 <= 0 && f.x1 >= 0 && f.y0 <= 0 && f.y1 >= 0
     ? { s: ol, x: ox - 5, y: oy + size + 3, anchor: 'end', kind: 'origin' } : null;
   if (oL) oL.box = boxOf(ol, oL.x, oL.y, size, 'end');
-  const clearOfO = (b) => !oL || !hits(b, oL.box, 1);
+  // A number that touches O is left out (as before); one merely close to it (inside gapO, the halos meet)
+  // is nudged away from O along its own axis by at most 0.4 size, else left out. Clear ones do not move.
+  const gapO = Math.max(8, Math.round(size * 0.5));
+  const awayFromO = (t, axis) => {
+    if (!oL) return t;
+    const B = t.box, O = oL.box;
+    if (hits(B, O, 1)) return null;
+    if (!hits(B, O, gapO)) return t;
+    const d = axis === 'x'
+      ? (B.x + B.w / 2 < O.x + O.w / 2 ? O.x - gapO - (B.x + B.w) : O.x + O.w + gapO - B.x)
+      : (B.y + B.h / 2 > O.y + O.h / 2 ? O.y + O.h + gapO - B.y : O.y - gapO - (B.y + B.h));
+    if (Math.abs(d) > size * 0.4) return null;
+    return axis === 'x' ? { ...t, x: t.x + d, box: { ...B, x: B.x + d } } : { ...t, y: t.y + d, box: { ...B, y: B.y + d } };
+  };
+  const hn = o.hideNumbers;
+  const hidden = !hn ? () => false
+    : typeof hn === 'function' ? hn
+      : (v, ax, b) => (hn[ax] || []).some((w) => Math.abs(w - v) < 1e-9);
   if (o.numbers !== false) {
     for (const v of ticksOf(f.x0, f.x1, f.step)) {
       if (Math.abs(v) < 1e-9 || !on(v, ex)) continue;
       const s = fmtCoord(v), x = f.px(v), y = oy + size + 6;
-      const b = boxOf(s, x, y, size);
       if (Math.abs(x - ox) < textWidth(s, size) / 2 + 6 && f.x0 < 0) continue;   // would sit on the y-axis
-      if (b.x < f.rect.x || b.x + b.w > f.rect.x + f.rect.w || !clearOfO(b)) continue;
-      out.push({ s, x, y, anchor: 'middle', box: b, kind: 'tick' });
+      const t = awayFromO({ s, x, y, anchor: 'middle', box: boxOf(s, x, y, size), kind: 'tick' }, 'x');
+      if (!t) continue;
+      const b = t.box;
+      if (b.x < f.rect.x || b.x + b.w > f.rect.x + f.rect.w || hidden(v, 'x', b)) continue;
+      out.push(t);
     }
     for (const v of ticksOf(f.y0, f.y1, f.step)) {
       if (Math.abs(v) < 1e-9 || !on(v, ey)) continue;
       const s = fmtCoord(v), x = ox - 9, y = f.py(v) + size * 0.36;
-      const b = boxOf(s, x, y, size, 'end');
       if (Math.abs(f.py(v) - oy) < size * 0.5 + 5 && f.y0 < 0) continue;   // would sit on the x-axis
       if (v < 0 && f.y0 < 0 && f.py(v) - size * 0.5 < oy + size + 10 && f.x0 < 0) continue;   // in the band of the x numbers
-      if (b.x < f.rect.x - 2 || !clearOfO(b)) continue;
-      out.push({ s, x, y, anchor: 'end', box: b, kind: 'tick' });
+      const t = awayFromO({ s, x, y, anchor: 'end', box: boxOf(s, x, y, size, 'end'), kind: 'tick' }, 'y');
+      if (!t) continue;
+      const b = t.box;
+      if (b.x < f.rect.x - 2 || hidden(v, 'y', b)) continue;
+      out.push(t);
     }
   }
   const xl = o.xLabel ?? 'x', yl = o.yLabel ?? 'y';
@@ -484,6 +570,317 @@ export function interceptSvg(f, b, o = {}) {
   return svg + '</g>';
 }
 
+// -- Maths text in SVG (stacked fractions), slope readout --------------------------------
+
+const SUB = 0.7;     // subscript size (em)
+const FR = 0.86;     // fraction part size (em of the line size)
+const GREEK = { Delta: String.fromCharCode(0x394), theta: String.fromCharCode(0x3b8) };
+
+// One run of maths source -> [{ t, it, sub }] pieces: '-' before a digit or between spaces a real minus,
+// '_2' a subscript, a single letter italic, words upright, 'Delta' / 'theta' Greek.
+function mathPieces(src) {
+  const s = String(src ?? ''), out = [];
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '_' && i + 1 < s.length) {
+      const m = s.slice(i + 1).match(/^\{([^}]*)\}|^([A-Za-z0-9])/);
+      out.push({ t: realMinus(m[1] ?? m[2]), sub: true });
+      i += 1 + m[0].length;
+      continue;
+    }
+    const w = s.slice(i).match(/^[A-Za-z]+/);
+    if (w) {
+      const word = w[0];
+      if (GREEK[word]) out.push({ t: GREEK[word], it: word === 'theta' });
+      else out.push({ t: word, it: /^[a-z]$/.test(word) });
+      i += word.length;
+      continue;
+    }
+    if (ch === '-' && (/[\d.]/.test(s[i + 1] ?? '') || (s[i - 1] === ' ' && s[i + 1] === ' '))) { out.push({ t: MINUS }); i++; continue; }
+    const n = s.slice(i).match(/^[^A-Za-z_-]+/);
+    if (n) { out.push({ t: n[0] }); i += n[0].length; continue; }
+    out.push({ t: ch }); i++;
+  }
+  return out;
+}
+const subPx = (size) => Math.max(size * SUB, 17);     // a subscript never under 17 design px (14 px at scale 0.84)
+const piecesW = (ps, size) => ps.reduce((s, p) => s + textWidth(p.t, p.sub ? subPx(size) : size) * (p.it ? 0.96 : 1), 0);
+function piecesSvg(ps, x, y, size, o) {
+  const body = ps.map((p) => {
+    if (p.sub) return `<tspan style="font-size:${f1(subPx(size))}px" dy="${f1(size * 0.24)}">${esc(p.t)}</tspan><tspan dy="${f1(-size * 0.24)}">${String.fromCharCode(0x200b)}</tspan>`;
+    return p.it ? `<tspan style="font-style:italic">${esc(p.t)}</tspan>` : `<tspan>${esc(p.t)}</tspan>`;
+  }).join('');
+  const halo = o.halo === false ? '' : `;stroke:var(--sim-bg-surface);stroke-width:${o.haloW ?? 5};paint-order:stroke;stroke-linejoin:round`;
+  return `<text x="${f1(x)}" y="${f1(y)}" text-anchor="start" style="fill:${o.col};font-size:${f1(size)}px;white-space:pre${halo}">${body}</text>`;
+}
+// Split source into runs and {num/den} fractions (the first '/' inside the braces splits).
+function mathSegs(src) {
+  const segs = [], re = /\{([^{}]*)\}/g, s = String(src ?? '');
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) segs.push({ run: s.slice(last, m.index) });
+    const k = m[1].indexOf('/');
+    if (k < 0) segs.push({ run: m[1] });
+    else segs.push({ num: m[1].slice(0, k).trim(), den: m[1].slice(k + 1).trim() });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) segs.push({ run: s.slice(last) });
+  return segs;
+}
+
+/**
+ * One line of maths as SVG text (see the header). src: 'm = {4/8} = {1/2}', 'm = {y_2 - y_1/x_2 - x_1}',
+ * '{Delta y/Delta x}'. o = { size (26), anchor ('start' | 'middle' | 'end'), col (or tone), cols (per-segment
+ * colours: [seg index] -> colour; a fraction is one segment), halo, narr (data-narr on the group), dim }.
+ * Returns { svg, w, h, top, bottom } (px; y is the baseline of the plain text, fractions centre on its maths axis).
+ */
+export function mathSvg(x, y, src, o = {}) {
+  const size = o.size ?? 26, col = o.col ?? (o.tone != null ? inkOf(o.tone) : 'var(--sim-label)');
+  const segs = mathSegs(src), fs = size * FR, gap = size * 0.12;
+  const lay = segs.map((g) => {
+    if (g.run != null) { const ps = mathPieces(g.run); return { ...g, ps, w: piecesW(ps, size) }; }
+    const n = mathPieces(g.num), d = mathPieces(g.den);
+    return { ...g, n, d, w: Math.max(piecesW(n, fs), piecesW(d, fs)) + 2 * gap + size * 0.16 };
+  });
+  const W = lay.reduce((s, g) => s + g.w, 0);
+  let cx = o.anchor === 'middle' ? x - W / 2 : o.anchor === 'end' ? x - W : x;
+  const axis = y - size * 0.32, hasFrac = lay.some((g) => g.num != null);
+  let svg = '';
+  lay.forEach((g, i) => {
+    const c = o.cols?.[i] ?? col, oo = { col: c, halo: o.halo, haloW: o.haloW };
+    if (g.run != null) { svg += piecesSvg(g.ps, cx, y, size, oo); cx += g.w; return; }
+    const mid = cx + g.w / 2, nw = piecesW(g.n, fs), dw = piecesW(g.d, fs), bw = Math.max(nw, dw) + gap * 1.2;
+    svg += piecesSvg(g.n, mid - nw / 2, axis - fs * 0.3, fs, oo);
+    svg += `<path d="M${f1(mid - bw / 2)} ${f1(axis)}H${f1(mid + bw / 2)}" style="fill:none;stroke:${c};stroke-width:${f1(Math.max(2.5, size * 0.1))};stroke-linecap:round"/>`;
+    svg += piecesSvg(g.d, mid - dw / 2, axis + fs * 1.0, fs, oo);
+    cx += g.w;
+  });
+  const top = hasFrac ? axis - fs * 1.1 : y - size * 0.82, bottom = hasFrac ? axis + fs * 1.24 : y + size * 0.22;
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  const x0 = cx - W;
+  return { svg: `<g${narr} style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`, w: W, h: bottom - top, top, bottom, box: { x: x0, y: top, w: W, h: bottom - top } };
+}
+
+const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; };
+
+/**
+ * The slope readout "m = rise/run" with a true stacked fraction (see the header). rise / run: numbers (or text).
+ * o = { lead ('m ='), reduce (true: '= 1/2' after an unreduced fraction, or '= 2' when whole), undef ('undefined':
+ * the text when run is 0), size (26), tone / col, anchor, narr, dim }. Run 0 shows "m undefined", never a number.
+ */
+export function slopeSvg(x, y, rise, run, o = {}) {
+  const lead = o.lead ?? 'm =';
+  if (typeof run === 'number' && Math.abs(run) < 1e-12) return mathSvg(x, y, `${lead.replace(/\s*=\s*$/, '')} ${o.undef ?? 'undefined'}`, o);
+  const t = (v) => (typeof v === 'number' ? fmtCoord(v) : String(v));
+  let src = `${lead} {${t(rise)}/${t(run)}}`;
+  if (o.reduce !== false && typeof rise === 'number' && typeof run === 'number' && Number.isInteger(rise) && Number.isInteger(run)) {
+    const g = gcd(rise, run), s = run < 0 ? -1 : 1, n = (s * rise) / g, d = (s * run) / g;
+    if (d === 1) src += ` = ${fmtCoord(n)}`;
+    else if (g !== 1 || s < 0) src += ` = ${n < 0 ? MINUS : ''}{${Math.abs(n)}/${d}}`;
+  }
+  return mathSvg(x, y, src, o);
+}
+
+// -- Mirror, translation, angle, cut-off triangle, quadrants ------------------------------
+
+const narrG = (id, svg, alpha = 1) => `<g${id ? ` data-narr="${esc(id)}"` : ''}${alpha < 1 ? ` style="opacity:${alpha}"` : ''}>${svg}</g>`;
+// A line as { a, b } (y = ax + b) or { v: x } (vertical) from { a, b } | { P, Q } | { x } | 'x' | 'y'.
+function lineOf(m) {
+  if (m === 'x') return { a: 0, b: 0 };
+  if (m === 'y') return { v: 0 };
+  if (m.x != null && m.P == null && m.a == null) return { v: m.x };
+  if (m.a != null) return Number.isFinite(m.a) ? { a: m.a, b: m.b ?? 0 } : { v: m.b ?? 0 };
+  const P = ptOf(m.P), Q = ptOf(m.Q);
+  if (Math.abs(Q.x - P.x) < 1e-12) return { v: P.x };
+  const a = (Q.y - P.y) / (Q.x - P.x);
+  return { a, b: P.y - a * P.x };
+}
+
+/** The image of P in a mirror: 'x' | 'y' (an axis), 'O' (the origin), { a, b } | { P, Q } | { x } (a line). */
+export function reflectPoint(P, mirror) {
+  const p = ptOf(P);
+  if (mirror === 'O') return { x: -p.x, y: -p.y };
+  const L = lineOf(mirror);
+  if (L.v != null) return { x: 2 * L.v - p.x, y: p.y };
+  // Reflect in y = ax + b: d = (x + (y - b) a) / (1 + a^2).
+  const d = (p.x + (p.y - L.b) * L.a) / (1 + L.a * L.a);
+  return { x: 2 * d - p.x, y: 2 * d * L.a - p.y + 2 * L.b };
+}
+
+function arrowPath(p, q, c, w, o = {}) {
+  const L = Math.hypot(q.x - p.x, q.y - p.y);
+  if (L < 2) return '';
+  const ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, h = Math.min(o.head ?? 16, L * 0.45), bx = q.x - ux * h, by = q.y - uy * h;
+  return `<path d="M${f1(p.x)} ${f1(p.y)}L${f1(bx)} ${f1(by)}" style="fill:none;stroke:${c};stroke-width:${f1(w)};stroke-linecap:round"/>`
+    + `<path d="M${f1(q.x)} ${f1(q.y)}L${f1(bx - uy * h * 0.6)} ${f1(by + ux * h * 0.6)}L${f1(bx + uy * h * 0.6)} ${f1(by - ux * h * 0.6)}Z" style="fill:${c};stroke:${c};stroke-width:2;stroke-linejoin:round"/>`;
+}
+
+/**
+ * A reflection (see the header): the mirror lit, P and its image P', a dashed join, equal-distance ticks on its
+ * two halves and a right-angle mark where it meets a line mirror. mirror: 'x' | 'y' | 'O' | { a, b } | { P, Q } | { x }.
+ * o = { tone (point and join, 'accent'), mirrorTone (6), mirror (true: light the mirror line / ring O),
+ * names (['P', "P'"]; null: no tags), tags (true), place ([P, image] tag places), size, r, avoid, dim,
+ * narr { mirror, P, image, join } }. Returns markup; o.out receives { image, boxes }.
+ */
+export function mirrorSvg(f, mirror, P, o = {}) {
+  const p = ptOf(P), q = reflectPoint(p, mirror), t = o.tone ?? 'accent', c = colOf(t), mc = colOf(o.mirrorTone ?? 6);
+  const nr = o.narr ?? {}, size = o.size ?? Math.max(26, f.size), L = lookOf();
+  let svg = '';
+  if (o.mirror !== false) {
+    let m = '';
+    if (mirror === 'O') {
+      const O = f.toPx(0, 0);
+      m = `<circle cx="${f1(O.x)}" cy="${f1(O.y)}" r="11" style="fill:${mc};fill-opacity:0.25;stroke:${mc};stroke-width:${f1(4 * L.rim)}"/>`;
+    } else {
+      const ln = lineOf(mirror), ends = ln.v != null ? clipLine(f, Infinity, ln.v) : clipLine(f, ln.a, ln.b);
+      if (ends) {
+        const a = f.toPx(ends[0].x, ends[0].y), b = f.toPx(ends[1].x, ends[1].y);
+        m = `<path d="M${f1(a.x)} ${f1(a.y)}L${f1(b.x)} ${f1(b.y)}" style="fill:none;stroke:${mc};stroke-width:12;stroke-linecap:round;opacity:0.28"/>`
+          + `<path d="M${f1(a.x)} ${f1(a.y)}L${f1(b.x)} ${f1(b.y)}" style="fill:none;stroke:${mc};stroke-width:4;stroke-linecap:round"/>`;
+      }
+    }
+    svg += narrG(nr.mirror, m);
+  }
+  // The join, dashed, with a double tick on each half (equal distances) and a right-angle mark at the foot.
+  const A = f.toPx(p.x, p.y), B = f.toPx(q.x, q.y), M = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+  const len = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / len, uy = (B.y - A.y) / len, nx = -uy, ny = ux;
+  let j = `<path d="M${f1(A.x)} ${f1(A.y)}L${f1(B.x)} ${f1(B.y)}" style="fill:none;stroke:${c};stroke-width:3;stroke-dasharray:9 7;stroke-linecap:round"/>`;
+  if (o.ticks !== false && len > 60) {
+    let d = '';
+    for (const k of [0.25, 0.75]) {
+      const cx = A.x + (B.x - A.x) * k, cy = A.y + (B.y - A.y) * k;
+      for (const s of [-4, 4]) d += `M${f1(cx + ux * s - nx * 9)} ${f1(cy + uy * s - ny * 9)}l${f1(nx * 18)} ${f1(ny * 18)}`;
+    }
+    j += `<path d="${d}" style="fill:none;stroke:${c};stroke-width:3;stroke-linecap:round"/>`;
+  }
+  if (mirror !== 'O' && len > 60) {
+    const k = 12;
+    j += `<path d="M${f1(M.x + ux * k)} ${f1(M.y + uy * k)}l${f1(nx * k)} ${f1(ny * k)}l${f1(-ux * k)} ${f1(-uy * k)}" style="fill:none;stroke:${c};stroke-width:2.5;stroke-linejoin:round"/>`;
+  }
+  svg += narrG(nr.join, j);
+  const names = o.names === undefined ? ['P', 'P\u2032'] : o.names, avoid = [...(o.avoid ?? [])];
+  if (mirror !== 'O') { const ln = lineOf(mirror); avoid.push(ln.v != null ? { P: { x: ln.v, y: 0 }, Q: { x: ln.v, y: 1 } } : { a: ln.a, b: ln.b }); }
+  const boxes = [];
+  [[p, 0, nr.P], [q, 1, nr.image]].forEach(([pt, i, id]) => {
+    const out = {};
+    const tag = o.tags === false || !names ? undefined : `${names[i]}(${fmtCoord(pt.x)}, ${fmtCoord(pt.y)})`;
+    svg += narrG(id, pointSvg(f, pt.x, pt.y, { tone: t, r: o.r, size, tag, place: o.place?.[i], avoid: [...avoid, ...boxes], out }));
+    if (out.box) boxes.push(out.box);
+  });
+  if (o.out) { o.out.image = q; o.out.boxes = boxes; }
+  return `<g style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * A translation by (dx, dy) from P (see the header): the run arrow across, then the rise arrow up (or down),
+ * each labelled, the image point at the end. o = { runTone (5), riseTone (3), tone (points, 'accent'),
+ * runLabel / riseLabel (default '3 right', '2 up'; false hides), names (['P', "P'"]; null: no tags), points
+ * (true), size, avoid, place, dim, narr { run, rise, P, image } }. Returns markup.
+ */
+export function translateSvg(f, P, dx, dy, o = {}) {
+  const p = ptOf(P), C = { x: p.x + dx, y: p.y }, q = { x: p.x + dx, y: p.y + dy };
+  const a = f.toPx(p.x, p.y), c = f.toPx(C.x, C.y), b = f.toPx(q.x, q.y), nr = o.narr ?? {};
+  const size = o.size ?? Math.max(26, f.size), w = o.width ?? 5;
+  const rc = colOf(o.runTone ?? 5), uc = colOf(o.riseTone ?? 3), lab = [];
+  let svg = '';
+  const runL = o.runLabel === false ? '' : realMinus(o.runLabel ?? `${fmtCoord(Math.abs(dx))} ${dx < 0 ? 'left' : 'right'}`);
+  const riseL = o.riseLabel === false ? '' : realMinus(o.riseLabel ?? `${fmtCoord(Math.abs(dy))} ${dy < 0 ? 'down' : 'up'}`);
+  if (Math.abs(dx) > 1e-9) {
+    const ry = c.y + (dy > 0 ? 1 : -1) * (size * 0.62 + 10) + size * 0.36;
+    if (runL) lab.push(boxOf(runL, (a.x + c.x) / 2, ry, size));
+    svg += narrG(nr.run, arrowPath(a, c, rc, w) + (runL ? textSvg(runL, (a.x + c.x) / 2, ry, { size, col: inkOf(o.runTone ?? 5) }) : ''));
+  }
+  if (Math.abs(dy) > 1e-9) {
+    const tw = textWidth(riseL, size), side = dx < 0 ? -1 : 1;
+    if (riseL) lab.push(boxOf(riseL, c.x + side * (tw / 2 + 12), (c.y + b.y) / 2 + size * 0.36, size));
+    svg += narrG(nr.rise, arrowPath(c, b, uc, w) + (riseL ? textSvg(riseL, c.x + side * (tw / 2 + 12), (c.y + b.y) / 2 + size * 0.36, { size, col: inkOf(o.riseTone ?? 3) }) : ''));
+  }
+  if (o.points !== false) {
+    const names = o.names === undefined ? ['P', 'P\u2032'] : o.names, t = o.tone ?? 'accent', boxes = [];
+    [[p, 0, nr.P], [q, 1, nr.image]].forEach(([pt, i, id]) => {
+      const out = {};
+      const tag = names ? `${names[i]}(${fmtCoord(pt.x)}, ${fmtCoord(pt.y)})` : undefined;
+      svg += narrG(id, pointSvg(f, pt.x, pt.y, { tone: t, size, tag, place: o.place?.[i], avoid: [...(o.avoid ?? []), ...lab, ...boxes, { P: p, Q: C }, { P: C, Q: q }], out }));
+      if (out.box) boxes.push(out.box);
+    });
+  }
+  return `<g style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * The angle theta a line makes with the positive x-axis, 0 to 180 degrees, as an arc at the point where it cuts
+ * the x-axis (o.at: a data x instead). line: { a, b } | { P, Q } | { x }. o = { tone (8), r (arc radius px, 50),
+ * label ('theta'; a string: 'theta = 45 deg' style is the caller's; false hides), size, wedge (true: a soft tint),
+ * dim, narr }. '' when the line is horizontal (theta 0) or misses the x-axis inside the frame.
+ */
+export function angleArcSvg(f, line, o = {}) {
+  const L = lineOf(line);
+  let x0, deg;
+  if (L.v != null) { x0 = L.v; deg = 90; } else {
+    if (Math.abs(L.a) < 1e-12) return '';
+    x0 = o.at ?? -L.b / L.a; deg = Math.atan(L.a) * 180 / Math.PI; if (deg < 0) deg += 180;
+  }
+  if (x0 < f.x0 || x0 > f.x1) return '';
+  const V = f.toPx(x0, 0), r = o.r ?? 50, c = colOf(o.tone ?? 8), th = deg * Math.PI / 180;
+  const E = { x: V.x + r * Math.cos(th), y: V.y - r * Math.sin(th) }, big = deg > 180 ? 1 : 0;
+  let svg = '';
+  if (o.wedge !== false) svg += `<path d="M${f1(V.x)} ${f1(V.y)}L${f1(V.x + r)} ${f1(V.y)}A${f1(r)} ${f1(r)} 0 ${big} 0 ${f1(E.x)} ${f1(E.y)}Z" style="fill:${c};opacity:0.18"/>`;
+  svg += `<path d="M${f1(V.x + r)} ${f1(V.y)}A${f1(r)} ${f1(r)} 0 ${big} 0 ${f1(E.x)} ${f1(E.y)}" style="fill:none;stroke:${c};stroke-width:4;stroke-linecap:round"/>`;
+  if (o.label !== false) {
+    const size = o.size ?? Math.max(26, f.size), text = o.label ?? 'theta', mid = th / 2, R = r + size * 0.75;
+    const m = mathSvg(V.x + R * Math.cos(mid), V.y - R * Math.sin(mid) + size * 0.34, text, { size, col: inkOf(o.tone ?? 8), anchor: 'middle' });
+    svg += m.svg;
+  }
+  return narrG(o.narr, svg, o.dim ? 0.38 : 1);
+}
+
+/**
+ * The triangle a line cuts off with the axes (O, its x-intercept, its y-intercept), shaded (see the header).
+ * line: { a, b } | { P, Q }. o = { tone (7), area (true: 'area = A' from the intercepts; a string: that text;
+ * false: none), size, dim, narr, out }. '' when the line passes through O or is parallel to an axis.
+ */
+export function cutTriangleSvg(f, line, o = {}) {
+  const L = lineOf(line);
+  if (L.v != null || Math.abs(L.a) < 1e-12 || Math.abs(L.b) < 1e-12) return '';
+  const xi = -L.b / L.a, O = f.toPx(0, 0), X = f.toPx(xi, 0), Y = f.toPx(0, L.b), c = colOf(o.tone ?? 7);
+  let svg = `<path d="M${f1(O.x)} ${f1(O.y)}L${f1(X.x)} ${f1(X.y)}L${f1(Y.x)} ${f1(Y.y)}Z" style="fill:${c};fill-opacity:0.24;stroke:${c};stroke-width:3;stroke-linejoin:round"/>`;
+  if (o.area !== false && o.area != null) {
+    const size = o.size ?? Math.max(26, f.size);
+    const text = o.area === true ? `area = ${fmtCoord(Math.abs(xi * L.b) / 2)}` : realMinus(o.area);
+    const cx = (O.x + X.x + Y.x) / 3, cy = (O.y + X.y + Y.y) / 3 + size * 0.36;
+    svg += textSvg(text, cx, cy, { size, col: inkOf(o.tone ?? 7) });
+    if (o.out) o.out.box = boxOf(text, cx, cy, size);
+  }
+  return narrG(o.narr, svg, o.dim ? 0.38 : 1);
+}
+
+/**
+ * Quadrants I to IV (anticlockwise from top right): a soft tint and a big numeral in each quadrant's visible part
+ * (see the header). o = { tint (true: all; a list ['I', 'III']: those; false: none), tone ('accent'), numerals
+ * (true), lit (a list: those numerals in the tone, the rest muted), size (numeral px, 1.5 x f.size, >= 30),
+ * at ({ I: [x, y] }: numeral centre in data units), narr ({ I: id, ... }) }.
+ */
+export function quadrantsSvg(f, o = {}) {
+  const Q = [['I', 0, f.x1, 0, f.y1], ['II', f.x0, 0, 0, f.y1], ['III', f.x0, 0, f.y0, 0], ['IV', 0, f.x1, f.y0, 0]];
+  const c = colOf(o.tone ?? 'accent'), size = o.size ?? Math.max(30, f.size * 1.5);
+  let svg = '';
+  for (const [n, xa, xb, ya, yb] of Q) {
+    const x0 = Math.max(f.x0, xa), x1 = Math.min(f.x1, xb), y0 = Math.max(f.y0, ya), y1 = Math.min(f.y1, yb);
+    if (x1 - x0 < 1e-9 || y1 - y0 < 1e-9) continue;
+    const a = f.toPx(x0, y1), b = f.toPx(x1, y0);
+    const tinted = o.tint === true || (Array.isArray(o.tint) && o.tint.includes(n));
+    let g = tinted ? `<rect x="${f1(a.x)}" y="${f1(a.y)}" width="${f1(b.x - a.x)}" height="${f1(b.y - a.y)}" style="fill:${c};opacity:0.12"/>` : '';
+    if (o.numerals !== false && b.x - a.x > size && b.y - a.y > size) {
+      const lit = !o.lit || o.lit.includes(n);
+      const at = o.at?.[n] ? f.toPx(o.at[n][0], o.at[n][1]) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      g += textSvg(n, at.x, at.y + size * 0.36, { size, col: lit && o.lit ? inkOf(o.tone ?? 'accent') : 'var(--sim-label-muted)', alpha: lit ? 0.9 : 0.45, halo: false });
+    }
+    svg += narrG(o.narr?.[n], g);
+  }
+  return svg;
+}
+
 // -- Drag ---------------------------------------------------------------------------------
 
 /** A grid-snapped draggable point (see the header). */
@@ -528,4 +925,311 @@ export function dragPoint(frame, o = {}) {
     },
   };
   return d;
+}
+
+// -- Curves, end dots, projections, vertical lines (added 2026-11-20, relations-and-functions) -----------
+
+/** Arrival motion classes for the parts below (add to the scene css). Use them only on the paint where
+ *  arrivalStep() equals the step, so a cold landing shows the finished picture at rest. */
+export const SIM_PLANE_MOTION_CSS = `
+svg .spl-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1; animation: spl-draw var(--dur, 0.6s) ease-in-out forwards; animation-delay: var(--d, 0s); }
+@keyframes spl-draw { to { stroke-dashoffset: 0; } }
+svg .spl-in { animation: spl-in 0.45s ease both; animation-delay: var(--d, 0s); }
+@keyframes spl-in { from { opacity: 0; } to { opacity: 1; } }
+svg .spl-pop { transform-box: fill-box; transform-origin: center; animation: spl-pop 0.4s ease-out both; animation-delay: var(--d, 0s); }
+@keyframes spl-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
+svg .spl-flash { opacity: 0; animation: spl-flash var(--dur, 0.12s) linear both; animation-delay: var(--d, 0s); }
+@keyframes spl-flash { 0% { opacity: 0; } 1% { opacity: 1; } 99% { opacity: 1; } 100% { opacity: 0; } }
+svg .spl-shift { animation: spl-shift var(--dur, 0.9s) ease-in-out both; animation-delay: var(--d, 0s); }
+@keyframes spl-shift { from { transform: translate(var(--sx, 0px), var(--sy, 0px)); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  svg .spl-draw { animation: none; stroke-dashoffset: 0; } svg .spl-in, svg .spl-pop, svg .spl-shift { animation: none; }
+  svg .spl-flash { display: none; }
+}
+`;
+
+const motionAt = (o) => (o.draw != null ? { cls: true, d: +o.draw || 0, dur: o.dur ?? 0.6 } : null);
+
+/**
+ * The visible polylines of y = fn(x) sampled over [o.from, o.to] (default the frame), in data units:
+ * a break where fn is not finite, at each x in o.breaks, or where it jumps more than o.jump (default half the
+ * y span) between samples; each piece clipped to the frame. Returns [[{ x, y }...], ...].
+ */
+export function curveRuns(f, fn, o = {}) {
+  const a = o.from ?? f.x0, b = o.to ?? f.x1, n = o.samples ?? 320, span = f.y1 - f.y0;
+  const jump = o.jump ?? span * 0.5, lim = span * 4, br = (o.breaks ?? []).slice().sort((p, q) => p - q);
+  const raw = [];
+  let cur = [];
+  const flush = () => { if (cur.length > 1) raw.push(cur); cur = []; };
+  let prev = null;
+  for (let i = 0; i <= n; i++) {
+    const x = a + (b - a) * i / n;
+    if (prev != null && br.some((k) => k > prev.x && k <= x)) flush();
+    const y = fn(x);
+    if (!Number.isFinite(y)) { flush(); prev = null; continue; }
+    const yc = clamp(y, f.y0 - lim, f.y1 + lim);
+    if (prev && Math.abs(yc - prev.y) > jump) flush();
+    // A sample exactly on a break counts with the piece on its right.
+    if (br.includes(x) && cur.length) flush();
+    cur.push({ x, y: yc });
+    prev = { x, y: yc };
+  }
+  flush();
+  const out = [];
+  for (const run of raw) {
+    let vis = [];
+    for (let i = 1; i < run.length; i++) {
+      const c = clipSeg(f, run[i - 1], run[i]);
+      if (!c) { if (vis.length > 1) out.push(vis); vis = []; continue; }
+      const last = vis[vis.length - 1];
+      if (!last || Math.hypot(last.x - c[0].x, last.y - c[0].y) > 1e-9) { if (vis.length > 1) out.push(vis); vis = [c[0]]; }
+      vis.push(c[1]);
+    }
+    if (vis.length > 1) out.push(vis);
+  }
+  return out;
+}
+
+// An arrowhead at px point q, pointing from px point p towards q.
+function headAt(p, q, c, w) {
+  const L = Math.hypot(q.x - p.x, q.y - p.y) || 1, ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, s = Math.max(12, w * 3);
+  const bx = q.x - ux * s, by = q.y - uy * s;
+  return `<path d="M${f1(q.x + ux * 2)} ${f1(q.y + uy * 2)}L${f1(bx - uy * s * 0.55)} ${f1(by + ux * s * 0.55)}L${f1(bx + uy * s * 0.55)} ${f1(by - ux * s * 0.55)}Z" style="fill:${c}"/>`;
+}
+
+/**
+ * The graph of y = fn(x) (see curveRuns for breaks and clipping). o = { from, to, breaks, jump, samples,
+ * tone (1), width (5), dash, faint (a dimmed thin copy: the original under a shifted graph), dim,
+ * ends ('both' | 'start' | 'end' | true: arrowheads where a piece goes on; default none),
+ * t (0..1: static draw progress over the whole length, for a live tween), draw (seconds: CSS draw-in from
+ * then, o.dur long; arrowheads pop at the end), narr }. Returns markup.
+ */
+export function curveSvg(f, fn, o = {}) {
+  const runs = curveRuns(f, fn, o), c = colOf(o.tone ?? 1), w = o.faint ? (o.width ?? 4) : (o.width ?? 5);
+  const px = runs.map((r) => r.map((p) => f.toPx(p.x, p.y)));
+  const lens = px.map((r) => r.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r[i - 1].x, p.y - r[i - 1].y) : 0), 0));
+  const total = lens.reduce((s, v) => s + v, 0) || 1, t = o.t == null ? 1 : clamp(o.t, 0, 1), m = motionAt(o);
+  const ends = o.ends === true ? 'both' : o.ends;
+  let svg = '', acc = 0;
+  px.forEach((r, i) => {
+    if (r.length < 2) return;
+    const from = acc / total, to = (acc + lens[i]) / total; acc += lens[i];
+    const local = t >= to ? 1 : t <= from ? 0 : (t - from) / (to - from);
+    if (local <= 0) return;
+    const d = 'M' + r.map((p) => `${f1(p.x)} ${f1(p.y)}`).join('L');
+    const dash = o.dash ? `;stroke-dasharray:${o.dash === true ? '13 10' : o.dash}` : local < 1 ? `;stroke-dasharray:${local.toFixed(4)} 2` : '';
+    const anim = m && !o.dash && local >= 1 ? ` class="spl-draw" style="--d:${f1(m.d + m.dur * from)}s;--dur:${f1(Math.max(0.2, m.dur * (to - from)))}s;` : ' style="';
+    svg += `<path pathLength="1" d="${d}"${anim}fill:none;stroke:${c};stroke-width:${w};stroke-linecap:round;stroke-linejoin:round${dash}"/>`;
+    if (ends && local >= 1) {
+      let h = '';
+      if (ends === 'both' || ends === 'start') h += headAt(r[Math.min(3, r.length - 1)], r[0], c, w);
+      if (ends === 'both' || ends === 'end') h += headAt(r[Math.max(0, r.length - 4)], r[r.length - 1], c, w);
+      svg += m ? `<g class="spl-in" style="--d:${f1(m.d + m.dur * to)}s">${h}</g>` : h;
+    }
+  });
+  const op = o.faint ? 0.32 : o.dim ? 0.38 : 1;
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr} style="opacity:${op}">${svg}</g>`;
+}
+
+/** An end dot at (x, y): o.open true = not included (a ring on the paper), else filled = included.
+ *  o = { open, tone (1), r (7), dim, narr }. */
+export function endDotSvg(f, x, y, o = {}) {
+  const p = f.toPx(x, y), c = colOf(o.tone ?? 1), r = o.r ?? 7;
+  const dot = o.open
+    ? `<circle cx="${f1(p.x)}" cy="${f1(p.y)}" r="${f1(r)}" style="fill:var(--sim-bg-surface);stroke:${c};stroke-width:3.5"/>`
+    : `<circle cx="${f1(p.x)}" cy="${f1(p.y)}" r="${f1(r)}" style="fill:${c};stroke:${shade(c, 58)};stroke-width:2"/>`;
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr} style="opacity:${o.dim ? 0.38 : 1}">${dot}</g>`;
+}
+
+/**
+ * The step graph y = fn(x) with steps o.step wide (default the greatest integer [x]: fn Math.floor, step 1)
+ * over [o.from, o.to] (default the frame): each piece [k, k + step) flat at fn(k), a filled dot at its left
+ * end (included) and an open dot at its right end (not included); pieces outside the frame left out.
+ * o = { fn, step, from, to, tone (1), width (5), r (7), dim, draw (seconds: pieces draw in left to right,
+ * o.each (0.25) apart), narr, narrStep (prefix: each piece gets data-narr prefix + k, minus as m) }.
+ */
+export function stepsSvg(f, o = {}) {
+  const fn = o.fn ?? Math.floor, s = o.step ?? 1, c = colOf(o.tone ?? 1), w = o.width ?? 5;
+  const a = Math.floor((o.from ?? f.x0) / s) * s, b = o.to ?? f.x1;
+  let svg = '', i = 0;
+  for (let k = a; k < b - 1e-9; k += s) {
+    const y = fn(k + s * 1e-6);
+    if (!Number.isFinite(y) || y < f.y0 - 1e-9 || y > f.y1 + 1e-9) continue;
+    const x0 = Math.max(k, f.x0), x1 = Math.min(k + s, f.x1);
+    if (x1 <= x0) continue;
+    const p = f.toPx(x0, y), q = f.toPx(x1, y), r = o.r ?? 7;
+    let g = `<path d="M${f1(p.x)} ${f1(p.y)}H${f1(q.x - (x1 === k + s ? r : 0))}" style="fill:none;stroke:${c};stroke-width:${w};stroke-linecap:round"/>`;
+    if (x0 === k) g += endDotSvg(f, k, y, { tone: o.tone, r });
+    if (x1 === k + s) g += endDotSvg(f, k + s, y, { tone: o.tone, r, open: true });
+    const id = o.narrStep ? ` data-narr="${esc(o.narrStep + String(fmtCoord(k)).replace(MINUS, 'm'))}"` : '';
+    const anim = o.draw != null ? ` class="spl-in" style="--d:${f1(+o.draw + (o.each ?? 0.25) * i)}s"` : '';
+    svg += `<g${id}${anim}>${g}</g>`;
+    i++;
+  }
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr} style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * The projection of point P on an axis: a dashed drop from P to the foot of the perpendicular on the axis
+ * (o.axis 'x': straight down or up to the x-axis; 'y': across to the y-axis) and a foot dot.
+ * o = { axis ('x'), tone (5), width (3), foot (true), r (6), t (0..1 static progress), draw (seconds: the
+ * drop draws in, o.dur 0.5, then the foot pops), dim, narr }. Returns markup.
+ */
+export function projectSvg(f, P, o = {}) {
+  const p0 = ptOf(P), ax = o.axis ?? 'x', c = colOf(o.tone ?? 5), w = o.width ?? 3;
+  const footD = ax === 'x' ? { x: p0.x, y: clamp(0, f.y0, f.y1) } : { x: clamp(0, f.x0, f.x1), y: p0.y };
+  const p = f.toPx(p0.x, p0.y), q = f.toPx(footD.x, footD.y), t = o.t == null ? 1 : clamp(o.t, 0, 1);
+  const e = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }, m = motionAt({ draw: o.draw, dur: o.dur ?? 0.5 });
+  let svg = `<path d="M${f1(p.x)} ${f1(p.y)}L${f1(e.x)} ${f1(e.y)}"${m ? ` class="spl-in" style="--d:${f1(m.d)}s;` : ' style="'}fill:none;stroke:${c};stroke-width:${w};stroke-dasharray:7 6;stroke-linecap:round"/>`;
+  if (o.foot !== false && t >= 1) {
+    const dot = `<circle cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(o.r ?? 6)}" style="fill:${c};stroke:${shade(c, 58)};stroke-width:2"/>`;
+    svg += m ? `<g class="spl-pop" style="--d:${f1(m.d + m.dur)}s">${dot}</g>` : dot;
+  }
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr} style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * A thick band on an axis for a domain or a range: [lo, hi] on axis 'x' or 'y' (null or +-Infinity: to the
+ * frame edge with an arrow, "goes on"). o = { tone (5), width (10), openLo, openHi (open end dots: not
+ * included; default filled), arrowLo, arrowHi (an arrow at that end instead of a dot), dots (true),
+ * label (text beside the band, placed clear: o.place 's' | 'n' for x, 'w' | 'e' for y; o.at 0..1 along the band,
+ * 0.5), size (f.size),
+ * avoid, draw (seconds: the band pops in), dim, narr, out (receives { box } of the label) }.
+ */
+export function projectBandSvg(f, range, axis = 'x', o = {}) {
+  const c = colOf(o.tone ?? 5), w = o.width ?? 10, X = axis === 'x';
+  const lo0 = range[0], hi0 = range[1];
+  const goLo = o.arrowLo || lo0 == null || lo0 === -Infinity, goHi = o.arrowHi || hi0 == null || hi0 === Infinity;
+  const lo = goLo && !Number.isFinite(lo0) ? (X ? f.x0 : f.y0) : lo0, hi = goHi && !Number.isFinite(hi0) ? (X ? f.x1 : f.y1) : hi0;
+  const at = (v) => (X ? f.toPx(v, clamp(0, f.y0, f.y1)) : f.toPx(clamp(0, f.x0, f.x1), v));
+  const p = at(lo), q = at(hi);
+  let svg = `<path d="M${f1(p.x)} ${f1(p.y)}L${f1(q.x)} ${f1(q.y)}" style="fill:none;stroke:${c};stroke-width:${w};stroke-linecap:butt;opacity:0.55"/>`;
+  if (goLo) svg += headAt(q, p, c, w * 0.7);
+  if (goHi) svg += headAt(p, q, c, w * 0.7);
+  if (o.dots !== false) {
+    const r = Math.max(7, w * 0.75);
+    if (!goLo) svg += endDotSvg(f, X ? lo : clamp(0, f.x0, f.x1), X ? clamp(0, f.y0, f.y1) : lo, { tone: o.tone ?? 5, r, open: o.openLo });
+    if (!goHi && hi !== lo) svg += endDotSvg(f, X ? hi : clamp(0, f.x0, f.x1), X ? clamp(0, f.y0, f.y1) : hi, { tone: o.tone ?? 5, r, open: o.openHi });
+  }
+  if (o.label) {
+    const size = o.size ?? f.size, u = o.at ?? 0.5, mid = { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u };
+    const pl = placeTag(f, mid, realMinus(o.label), { size, r: w + 4, order: o.place ? [o.place] : (X ? ['s', 'n'] : ['w', 'e']), avoid: o.avoid });
+    if (o.out) o.out.box = pl.box;
+    svg += textSvg(realMinus(o.label), pl.x, pl.y, { size, col: inkOf(o.tone ?? 5) });
+  }
+  const cls = o.draw != null ? ` class="spl-in" style="--d:${f1(+o.draw)}s;` : ' style="';
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr}${cls}opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * Where the vertical line x = k meets a graph. items: a point list [[x, y] | { x, y }...] (exact x match),
+ * a function y = fn(x), a list of functions, or objects { at: (k) => [y...] } (a relation such as x = |y|:
+ * return every y with (k, y) on it); mixed lists are fine. o.eps (1e-9). Returns [{ x, y }] (no repeats).
+ */
+export function meetingsAt(items, k, o = {}) {
+  const eps = o.eps ?? 1e-9, list = typeof items === 'function' || (items && !Array.isArray(items)) ? [items] : (items ?? []);
+  const isPt = (it) => Array.isArray(it) ? typeof it[0] === 'number' : it && typeof it.x === 'number' && typeof it.y === 'number';
+  const out = [];
+  const add = (y) => { if (Number.isFinite(y) && !out.some((p) => Math.abs(p.y - y) < 1e-7)) out.push({ x: k, y }); };
+  for (const it of list) {
+    if (isPt(it)) { const p = ptOf(it); if (Math.abs(p.x - k) < eps) add(p.y); } else if (typeof it === 'function') add(it(k)); else if (it && typeof it.at === 'function') (it.at(k) ?? []).forEach(add);
+  }
+  return out.sort((a, b) => b.y - a.y);
+}
+
+/** The count words for n meetings: 'meets once', 'meets twice', 'meets 3 times', 'no meeting'. */
+export function meetWords(n) { return n === 0 ? 'no meeting' : n === 1 ? 'meets once' : n === 2 ? 'meets twice' : `meets ${n} times`; }
+
+/**
+ * The vertical line x = k across the grid, its meeting points with a graph ringed and the count in words at
+ * the top, beside the line (o.countDown: rows of text below the top, 1.1; o.countAt { x, y } px baseline centre:
+ * anywhere else, e.g. a status line under the plane on a phone). o = { items (as meetingsAt; or o.points [{ x, y }] already found), tone ('accent'), width (4),
+ * dash (true), ring (true), ringTone ('accent'), r (13), count (true: meetWords; a function n -> text; false:
+ * none), label (true: 'x = k' at the bottom; text), size (f.size), onlyVisible (true: count the meetings
+ * inside the frame only), dim, narr, narrCount (id on the count text) }. Returns markup; o.out receives
+ * { meets, box } (box of the count text).
+ */
+export function vlineSvg(f, k, o = {}) {
+  const c = colOf(o.tone ?? 'accent'), size = o.size ?? f.size;
+  let pts = o.points ?? meetingsAt(o.items ?? [], k);
+  if (o.onlyVisible !== false) pts = pts.filter((p) => p.y >= f.y0 - 1e-9 && p.y <= f.y1 + 1e-9);
+  const top = f.toPx(k, f.y1), bot = f.toPx(k, f.y0);
+  const dash = o.dash === false ? '' : `;stroke-dasharray:${o.dash === true || o.dash == null ? '12 8' : o.dash}`;
+  let svg = `<path d="M${f1(top.x)} ${f1(top.y)}V${f1(bot.y)}" style="fill:none;stroke:${c};stroke-width:${o.width ?? 4};stroke-linecap:round${dash}"/>`;
+  if (o.ring !== false) {
+    const rc = colOf(o.ringTone ?? 'accent');
+    for (const p of pts) { const q = f.toPx(p.x, p.y); svg += `<circle cx="${f1(q.x)}" cy="${f1(q.y)}" r="${f1(o.r ?? 13)}" style="fill:none;stroke:${rc};stroke-width:4"/>`; }
+  }
+  let box = null;
+  if (o.count !== false) {
+    const txt = typeof o.count === 'function' ? o.count(pts.length) : meetWords(pts.length);
+    // Beside the line near its top: on the right when it fits, else on the left.
+    const tw = textWidth(txt, size), right = top.x + 10 + tw <= f.plot.x + f.plot.w - 2;
+    const at = o.countAt, x = at ? at.x : right ? top.x + 10 : top.x - 10, y = at ? at.y : top.y + size * (o.countDown ?? 1.1);
+    const anc = at ? 'middle' : right ? 'start' : 'end';
+    box = { x: anc === 'start' ? x : anc === 'end' ? x - tw : x - tw / 2, y: y - size * 0.82, w: tw, h: size };
+    const id = o.narrCount ? ` data-narr="${esc(o.narrCount)}"` : '';
+    svg += `<g${id}>${textSvg(txt, x, y, { size, anchor: anc, col: inkOf(o.tone ?? 'accent'), haloW: 6 })}</g>`;
+  }
+  if (o.label !== false && o.label != null) {
+    const txt = o.label === true ? `x = ${fmtCoord(k)}` : realMinus(o.label), tw = textWidth(txt, size);
+    const x = clamp(bot.x, f.plot.x + tw / 2 + 4, f.plot.x + f.plot.w - tw / 2 - 4);
+    svg += textSvg(txt, x, bot.y - size * 0.45, { size, col: inkOf(o.tone ?? 'accent'), haloW: 6 });
+  }
+  if (o.out) { o.out.meets = pts.length; o.out.box = box; }
+  const narr = o.narr ? ` data-narr="${esc(o.narr)}"` : '';
+  return `<g${narr} style="opacity:${o.dim ? 0.38 : 1}">${svg}</g>`;
+}
+
+/**
+ * The vertical line sweeping across: the line at each k in ks, shown in turn (o.each seconds apart, 0.14)
+ * from o.draw seconds, each with its own computed meeting count; the last one (o.rest, default the last k)
+ * stays at rest. Without o.draw (a cold landing, a repaint) only the rest line is drawn. o: vlineSvg's
+ * options + ks handling { draw, each, rest }. Returns markup; o.out receives the rest line's { meets, box }.
+ */
+export function sweepSvg(f, ks, o = {}) {
+  const each = o.each ?? 0.14, d0 = o.draw, rest = o.rest ?? ks[ks.length - 1];
+  let svg = '';
+  if (d0 != null) {
+    ks.forEach((k, i) => {
+      if (k === rest && i === ks.length - 1) return;
+      svg += `<g class="spl-flash" style="--d:${f1(+d0 + each * i)}s;--dur:${f1(each)}s">${vlineSvg(f, k, { ...o, out: null, narr: null, narrCount: null })}</g>`;
+    });
+  }
+  const tail = d0 != null ? ` class="spl-in" style="--d:${f1(+d0 + each * Math.max(0, ks.length - 1))}s"` : '';
+  return svg + `<g${tail}>${vlineSvg(f, rest, o)}</g>`;
+}
+
+/**
+ * A graph shift: every point of y = fn(x) moved by (dx, dy) (data units), the original kept faint under it.
+ * Draws the faint original, then the moved graph y = fn(x - dx) + dy (it slides into place from the original,
+ * o.dur 0.9 s, when o.draw is set), and o.arrows (data x values) small arrows from (x, fn(x)) to (x + dx,
+ * fn(x) + dy): the same move for every point. o = curveSvg's (tone, ends, breaks...) + { faintTone (tone),
+ * arrows, arrowTone ('label-muted'), draw, dur, narr { from, to, arrows } }. Returns markup.
+ */
+export function shiftSvg(f, fn, dx, dy, o = {}) {
+  const nr = o.narr ?? {}, moved = (x) => fn(x - dx) + dy;
+  const breaks = o.breaks ? o.breaks.map((b) => b + dx) : undefined;
+  let svg = curveSvg(f, fn, { ...o, tone: o.faintTone ?? o.tone, faint: true, draw: undefined, t: undefined, narr: nr.from });
+  let arr = '';
+  for (const x of o.arrows ?? []) {
+    const y = fn(x);
+    if (!Number.isFinite(y)) continue;
+    const p = f.toPx(x, y), q = f.toPx(x + dx, y + dy), L = Math.hypot(q.x - p.x, q.y - p.y);
+    if (L < 14) continue;
+    const ac = colOf(o.arrowTone ?? 'label-muted'), ux = (q.x - p.x) / L, uy = (q.y - p.y) / L;
+    const e = { x: q.x - ux * 9, y: q.y - uy * 9 }, s = { x: p.x + ux * 9, y: p.y + uy * 9 };
+    arr += `<path d="M${f1(s.x)} ${f1(s.y)}L${f1(e.x - ux * 8)} ${f1(e.y - uy * 8)}" style="fill:none;stroke:${ac};stroke-width:3;stroke-linecap:round"/>` + headAt(s, e, ac, 3.4);
+  }
+  const m = o.draw != null;
+  if (arr) svg += `<g${nr.arrows ? ` data-narr="${esc(nr.arrows)}"` : ''}${m ? ` class="spl-in" style="--d:${f1(+o.draw + (o.dur ?? 0.9))}s"` : ''}>${arr}</g>`;
+  const sx = -dx * (f.ux ?? f.unit), sy = dy * (f.uy ?? f.unit);
+  const body = curveSvg(f, moved, { ...o, breaks, draw: undefined, narr: nr.to });
+  svg += m ? `<g class="spl-shift" style="--d:${f1(+o.draw)}s;--dur:${f1(o.dur ?? 0.9)}s;--sx:${f1(sx)}px;--sy:${f1(sy)}px">${body}</g>` : body;
+  return svg;
 }

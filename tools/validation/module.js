@@ -33,6 +33,37 @@ function checkCourseMap(data, errors) {
   }
 }
 
+/** Optional module.chapterCheck (C1, the 2-minute chapter check): exactly 5 question
+ *  refs, asked in this order in every check of the chapter. Shape only. */
+function checkChapterCheck(data, errors) {
+  if (data.chapterCheck === undefined) return;
+  const cc = data.chapterCheck;
+  if (!cc || typeof cc !== 'object' || Array.isArray(cc)) { errors.push('chapterCheck must be an object { questions: [5 question refs] }'); return; }
+  const q = cc.questions;
+  if (!Array.isArray(q) || q.length !== 5 || q.some((r) => typeof r !== 'string' || !r.trim())) {
+    errors.push('chapterCheck.questions must be exactly 5 question file refs');
+  } else if (new Set(q).size !== 5) {
+    errors.push('chapterCheck.questions must be 5 different question refs');
+  }
+}
+
+/** Optional module.entryCheck (thinking layer, Q-135a S3): 1-5 question refs plus a
+ *  compress map { lessonRef: [spine block ids] }. Shape only. */
+function checkEntryCheck(data, errors) {
+  if (data.entryCheck === undefined) return;
+  const ec = data.entryCheck;
+  if (!ec || typeof ec !== 'object' || Array.isArray(ec)) { errors.push('entryCheck must be an object { questions, compress }'); return; }
+  if (!Array.isArray(ec.questions) || ec.questions.length < 1 || ec.questions.length > 5 || ec.questions.some((q) => typeof q !== 'string' || !q.trim())) {
+    errors.push('entryCheck.questions must be 1-5 question file refs (3 is the norm)');
+  }
+  if (ec.compress !== undefined) {
+    if (!ec.compress || typeof ec.compress !== 'object' || Array.isArray(ec.compress)) { errors.push('entryCheck.compress must be an object { "<lessonRef>": ["<block id>", ...] }'); return; }
+    for (const [ref, ids] of Object.entries(ec.compress)) {
+      if (!Array.isArray(ids) || !ids.length || ids.some((x) => typeof x !== 'string' || !x)) errors.push(`entryCheck.compress[${JSON.stringify(ref)}] must be a non-empty list of block ids`);
+    }
+  }
+}
+
 export function validateModule(moduleData) {
   const errors = [];
   if (!moduleData || typeof moduleData !== 'object') return { valid: false, errors: ['Module must be an object'] };
@@ -50,5 +81,7 @@ export function validateModule(moduleData) {
     errors.push(...r.errors);
   }
   checkCourseMap(moduleData, errors);
+  checkEntryCheck(moduleData, errors);
+  checkChapterCheck(moduleData, errors);
   return { valid: errors.length === 0, errors };
 }

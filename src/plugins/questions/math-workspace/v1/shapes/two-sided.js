@@ -9,7 +9,7 @@ import { icBulb } from '../lib/icons.js';
  * trails that converge on a meeting node in the middle. Fork chips and the
  * hint ladder act on the side the student last worked on (LHS by default).
  * Hints carry "side": "rhs" for the right side (no side means the left), and
- * modelSolutionRhs holds the right side's model lines. A side with no clue
+ * modelSolutionRhs holds the right side's model lines (movesRhs, its choices). A side with no clue
  * for its next step points the student to the other side instead.
  *
  * Response: { lhs: [latex], rhs: [latex], hintsUsed } (two chains, so two
@@ -78,7 +78,9 @@ export class MwTwoSided extends MwStepChain {
 
   _other(ctl) { return ctl?.side === 'rhs' ? this.lhs : this.rhs; }
   _sideName(ctl) { return ctl?.side === 'rhs' ? 'right' : 'left'; }
-  _hasClue(ctl) { return this._hintSteps(ctl.forkIndex(), ctl.side).length > 0; }
+  // Each side has its own choices: moves are the left side's, movesRhs (optional) the right's.
+  _moves(ctl) { return ctl?.side === 'rhs' ? this.part?.movesRhs : this.part?.moves; }
+  _hasClue(ctl) { return this._hintSteps(this._stepAt(ctl), ctl.side).length > 0; }
 
   /** Move the student to a side: focus its next line. */
   _switchTo(ctl) {
@@ -92,17 +94,17 @@ export class MwTwoSided extends MwStepChain {
   _otherSideNote(ctl) {
     const other = this._other(ctl);
     if (!other || this._hasClue(ctl) || !this._hasClue(other)) return null;
-    return html`<button class="chip" @click=${() => { this._switchTo(other); this._openHint(other, other.forkIndex()); }}>${icBulb}<span>Clue: work on the ${this._sideName(other)} side</span></button>`;
+    return html`<button class="chip" @click=${() => { this._switchTo(other); this._openHint(other, this._stepAt(other)); }}>${icBulb}<span>Clue: work on the ${this._sideName(other)} side</span></button>`;
   }
 
   requestHint() {
     if (!this.live || this._reached) return false;
     const ctl = this.activeChain();
-    if (this._openHint(ctl, ctl.forkIndex())) return true;
+    if (this._openHint(ctl, this._stepAt(ctl))) return true;
     const other = this._other(ctl);
     if (!this._hasClue(other)) return false;
     this._switchTo(other);
-    return this._openHint(other, other.forkIndex());
+    return this._openHint(other, this._stepAt(other));
   }
 
   onLineFocus(ctl, line) {
@@ -154,6 +156,8 @@ export class MwTwoSided extends MwStepChain {
     if (!this.lhs.values().length && !this.rhs.values().length) return 'idle';
     return this.lhs.intact() && this.rhs.intact() ? 'partial' : 'wrong';
   }
+
+  get partDone() { return !!this._reached; }
 
   _isDone() {
     if (!this.lhs.intact() || !this.rhs.intact()) return false;

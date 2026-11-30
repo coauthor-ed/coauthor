@@ -4,6 +4,8 @@ import { showConfirm } from './dialogs.js';
 import { btn3dStyles } from '../sharedStyles.js';
 import { iconDownload, iconUpload, iconShare, iconFork } from '../icons/uiIcons.js';
 import { SyncFileService } from '../../core/sync/SyncFileService.js';
+import { JOINED_IMPORT_STORES, joinAnswerRow } from '../../core/sync/mergeRules.js';
+import { TEACHER_STORES } from '../../core/migrations/015-teacher-assignments.js';
 import './GuideHelp.js';
 import './SyncDevicesPanel.js';
 
@@ -97,15 +99,22 @@ export class DataExportImportPanel extends LitElement {
   // time, not export; there's no reason to leave your own data out of your
   // own backup. The one exception is the meta row sync_pairing (the sync
   // group secret), dropped in _buildExportBlob below.
+  // Teach's stores (P-141, A11) are teacher data, not the family's: never in
+  // a backup; the teacher exports them as CSV/JSON from Teach.
   async _exportableStoreNames(db) {
-    return [...db.objectStoreNames];
+    return [...db.objectStoreNames].filter((n) => !TEACHER_STORES.includes(n));
   }
 
   // Q-104 step 3: meta rows that belong to this device only. The sync group
   // secret never goes into a file; on restore, this device keeps its own id
   // and group (a copied deviceId would make two devices look like one, and
   // they would ignore each other's hello).
-  static DEVICE_LOCAL_META = ['deviceId', 'sync_pairing'];
+  // device_role / console_keep_gate / sync_child_seen (parent-device design
+  // sec 6): what this device is for and when its children last synced here.
+  // parent_area_here / parent_lock_offered / console_lock_codes (sec 6.4):
+  // the parent-area lock and its recovery codes.
+  static DEVICE_LOCAL_META = ['deviceId', 'sync_pairing', 'device_role', 'console_keep_gate', 'sync_child_seen',
+    'parent_area_here', 'parent_lock_offered', 'console_lock_codes'];
 
   /** @returns {Promise<Blob>} */
   async _buildExportBlob() {
@@ -114,7 +123,8 @@ export class DataExportImportPanel extends LitElement {
     for (const name of await this._exportableStoreNames(db)) {
       stores[name] = await db.getAll(name);
     }
-    if (stores.meta) stores.meta = stores.meta.filter((r) => r?.key !== 'sync_pairing');
+    // Teach's own meta rows (PIN, mode, last From name) are teacher data too (P-141).
+    if (stores.meta) stores.meta = stores.meta.filter((r) => r?.key !== 'sync_pairing' && !String(r?.key || '').startsWith('teach_'));
     // Feedback pictures are Blobs, which JSON cannot hold: backups keep the text only.
     if (stores.feedback) stores.feedback = stores.feedback.map(({ shots, ...r }) => r);
     const payload = {
@@ -217,13 +227,24 @@ export class DataExportImportPanel extends LitElement {
         // device's schema doesn't have is skipped rather than thrown on, so
         // an otherwise-compatible (older-or-equal schemaVersion) backup
         // still imports everything it can.
-        if (TRUST_GATED_STORES.includes(storeName) || !db.objectStoreNames.contains(storeName)) continue;
+        if (TRUST_GATED_STORES.includes(storeName) || TEACHER_STORES.includes(storeName) || !db.objectStoreNames.contains(storeName)) continue;
         if (!Array.isArray(rows)) continue;
         const tx = db.transaction(storeName, 'readwrite');
+        const joined = JOINED_IMPORT_STORES.includes(storeName);
+        const kp = tx.store.keyPath;
         for (const row of rows) {
-          if (storeName === 'meta' && DataExportImportPanel.DEVICE_LOCAL_META.includes(row?.key)) continue;
+          if (storeName === 'meta' && (DataExportImportPanel.DEVICE_LOCAL_META.includes(row?.key) || String(row?.key || '').startsWith('teach_'))) continue;
+          let put = row;
+          if (joined) {
+            // P-143 D14d: answer folds + watermark are joined, never overwritten (mergeRules.joinAnswerRow).
+            const key = Array.isArray(kp) ? kp.map((k) => row?.[k]) : row?.[kp];
+            const ok = Array.isArray(key) ? key.every((k) => typeof k === 'string') : typeof key === 'string';
+            // eslint-disable-next-line no-await-in-loop
+            put = joinAnswerRow(storeName, row, ok ? (await tx.store.get(key)) ?? null : null);
+            if (!put) continue;
+          }
           // eslint-disable-next-line no-await-in-loop
-          await tx.store.put(row);
+          await tx.store.put(put);
         }
         // eslint-disable-next-line no-await-in-loop
         await tx.done;
@@ -319,7 +340,7 @@ export class DataExportImportPanel extends LitElement {
       const decisions = Object.fromEntries(matches.map((m) => [m.remote.profileId, m.suggest]));
       // D61: the other device's courses this one lacks come with the merge.
       const newCourses = await SyncFileService.newCourses(parsed.courses).catch(() => []);
-      this._merge = { snap: parsed.snap, courses: parsed.courses, newCourses, localProfiles, matches, decisions, preview: null };
+      this._merge = { snap: parsed.snap, courses: parsed.courses, newCourses, localProfiles, matches, decisions, preview: null, fromDevice: parsed.fromDevice || null };
       await this._refreshPreview();
     } catch (err) {
       this._status = { type: 'err', text: `Merge failed: ${err.message}` };
@@ -350,7 +371,7 @@ export class DataExportImportPanel extends LitElement {
         // First merge on this device: keep a safety copy, as restore does.
         this._downloadBlob(await this._buildExportBlob(), `coauthor-backup-before-merge-${new Date().toISOString().slice(0, 10)}.json`);
       }
-      const res = await SyncFileService.apply(m.snap, m.decisions, { via: 'file' });
+      const res = await SyncFileService.apply(m.snap, m.decisions, { via: 'file', from: { deviceId: m.fromDevice } });
       // Courses after the rows (D61), before the reload: a course that cannot
       // load here waits and is tried again later (see Sync with another device).
       const cr = await SyncFileService.addCourses(m.courses || [], res.map || {}).catch(() => ({ added: [], pending: [] }));
@@ -376,16 +397,20 @@ export class DataExportImportPanel extends LitElement {
     const label = (p) => `${p.avatar ? `${p.avatar} ` : ''}${p.name || 'Unnamed'}`;
     const c = m.preview?.counts || {};
     const names = [
-      ['lessonProgress', 'lesson', 'lessons'], ['questionAttempts', 'answer', 'answers'],
+      ['lessonProgress', 'lesson', 'lessons'], ['questionAttempts', 'answer', 'answers'], ['calibrationEvents', 'thinking note', 'thinking notes'],
       ['testAttempts', 'finished test or practice walk', 'finished tests and practice walks'],
       ['xpEvents', 'XP award', 'XP awards'], ['courseNotes', 'saved note', 'saved notes'],
-      ['enrollments', 'course choice', 'course choices'], ['profiles', 'new child', 'new children'],
+      ['enrollments', 'course choice', 'course choices'], ['practiceTests', 'practice test change', 'practice test changes'],
+      ['parentSettings', 'settings change', 'settings changes'], ['deletedAttempts', 'attempt replaced by a retake', 'attempts replaced by a retake'],
+      ['answerSummaries', 'summary of older answers', 'summaries of older answers'], ['answerDays', 'day of older answers', 'days of older answers'],
+      ['answersBefore', 'older-answers cutoff', 'older-answers cutoffs'],
+      ['profiles', 'new child', 'new children'],
     ];
     const anyChosen = Object.values(m.decisions).some((d) => d && d !== 'skip');
     const nc = (m.newCourses || []).length;
     return html`
       <div class="merge" role="group" aria-label="Merge from another device">
-        <p>Which child on this device is each child in the file? Progress is combined; nothing on this device is removed.</p>
+        <p>Which child on this device is each child in the file? Progress is combined. A practice test deleted there, or an attempt replaced by a retake, is removed here too.</p>
         ${m.matches.map((x) => html`
           <label>
             <span>${label(x.remote)} (from the other device)</span>
@@ -428,7 +453,7 @@ export class DataExportImportPanel extends LitElement {
       <div class="actions">
         <div class="action">
           <h3>Send to another device</h3>
-          <p>Downloads a small file with lessons, answers, XP, notes and courses. Send it to the other device and merge it there.</p>
+          <p>Downloads a small file with lessons, answers, practice tests, XP, notes and courses. Send it to the other device and merge it there.</p>
           <button class="btn-3d btn-secondary btn-sm" ?disabled=${this._busy} @click=${this._handleSyncExport}>${iconShare} Make sync file</button>
         </div>
         <div class="action">

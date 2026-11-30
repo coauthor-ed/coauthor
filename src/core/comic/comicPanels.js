@@ -32,6 +32,16 @@
  * nearest speaker's pose; never the same crop or picture twice on a page.
  */
 
+/**
+ * Comic Focus on a phone held sideways (owner r10): the least width (px) of
+ * the side column right of the panel. It holds the beat's line (one phrase,
+ * so about 20 characters a line is comfortable) and, at its foot, the nav row
+ * (Back, Next, More: 192 px plus its margins). The panel gets all the rest.
+ */
+export const comicSideW = (vw) => Math.round(Math.min(224, Math.max(210, vw * 0.25)));
+/** ...and the widest the line's box grows in a column with room to spare (a scene the height limits). */
+export const COMIC_SIDE_CAP_MAX = 300;
+
 export const TONES = ['paper', 'gold', 'sage', 'sky', 'rose', 'night'];
 const SAY_RE = /^\s*<!--\s*SAY\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s+([A-Za-z][A-Za-z0-9_-]*))?(?:\s+([Ss][Hh][Oo][Uu][Tt]))?\s*-->[ \t]*(?:\r?\n[ \t]*)*/;
 const LENS_RE = /^\s*>\s*\*\*\s*The Lens says:?\s*\*\*:?\s*/i;

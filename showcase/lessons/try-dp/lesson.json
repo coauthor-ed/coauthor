@@ -1,0 +1,18 @@
+{
+  "id": "try-dp",
+  "type": "lesson",
+  "subject": "science",
+  "grade": 9,
+  "title": {
+    "en": "Conservation of mechanical energy"
+  },
+  "_comment": "Showcase mini-lesson (first screen v2, D48): opened from the poster wall, never enrolled. Slides copied from the approved source lesson; the core item is the shared showcase item.",
+  "blocks": [
+    {
+      "blockRef": "lessons/try-dp/blocks/L05/blk-l05-p00.json"
+    },
+    {
+      "blockRef": "questions/landing-dp.json"
+    }
+  ]
+}

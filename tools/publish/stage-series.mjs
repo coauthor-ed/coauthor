@@ -157,7 +157,7 @@ writeFresh(path.join(opt.out, 'bundle-manifest.json'), JSON.stringify(bm, null, 
 
 // validators + the two engine files manifest.js imports
 fs.cpSync(path.join(ENGINE, 'tools/validation'), path.join(opt.out, 'tools/validation'), { recursive: true });
-for (const f of ['engineVersion.js', 'ErrorReporter.js']) {
+for (const f of ['engineVersion.js', 'ErrorReporter.js', 'schemaCheck.js', 'schemaParts.js']) {
   fs.mkdirSync(path.join(opt.out, 'src/core'), { recursive: true });
   fs.copyFileSync(path.join(ENGINE, 'src/core', f), path.join(opt.out, 'src/core', f));
 }

@@ -19,6 +19,8 @@
  *   skin?: 'sky', rounds?: 12, lives?: 3, relaxed?: false, fall?: 8 (seconds at the start),
  *   shuffleEvery?: 5, how?: 'one line that replaces the default how-to', boss?: true,
  * }
+ * Set-piece hooks (a course's own world, ArcadeScene header): drawBin(ctx, c, o) draws one bin (o: x, y, w, h,
+ * col, label, glow 0..1, mood, crate, world, lit, t, group; the base registers the tap), drawBelt(ctx, c, t) the belt.
  * why: an item's own `why` wins, else its group's. Do not give items art that
  * names their group (a "KE" badge on a kinetic item gives the answer away).
  */
@@ -136,7 +138,8 @@ export class ArcadeSortScene extends ArcadeScene {
     if ([].concat(cur.item.is).includes(b.g.id)) {
       this.right(bx, BIN_Y - 10, cur.item);
       b.flash = 1;
-      pl.fly = { item: cur.item, x0: cur.x, y0: cur.y, x1: bx, y1: by, t: 0 };
+      const at = cur.at ?? cur;   // where the card was last drawn (a bigger card rides its own path)
+      pl.fly = { item: cur.item, x0: at.x, y0: at.y, x1: bx, y1: by, t: 0 };
       pl.cur = null;
     } else {
       b.sad = 1.2;
@@ -152,34 +155,111 @@ export class ArcadeSortScene extends ArcadeScene {
 
   floeY() { return BIN_Y + 30; }
 
+  /** The streak / speed sign sits between the HUD and the belt's top rim, never over a riding card (P-095), and
+   *  left of the "next" preview card in the top right corner (P-100). */
+  signZone() {
+    if (this.cfg.skin !== 'belt') return null;
+    return { y0: HUD_H + 2, y1: BELT_Y - 34 - 52, x0: 20, x1: W - 100 - 172 / 2 - 14 };
+  }
+
   drawPlay(ctx, c, t) {
     const pl = this.play;
-    if (this.cfg.skin === 'belt') this._drawBeltSet(ctx, c, t);
+    if (this.cfg.skin === 'belt') this.drawBelt(ctx, c, t);
     else this._drawSkySet(ctx, c, t);
     // Quill waits behind the first bin, watching what falls
-    this.drawMascot(ctx, c, t, { x: 58, y: BIN_Y + 34, h: 124, lookAt: pl.cur ? { x: pl.cur.x, y: pl.cur.y } : null });
+    this.drawMascot(ctx, c, t, { x: 58, y: BIN_Y + 34, h: 124, lookAt: pl.cur ? { x: (pl.cur.at ?? pl.cur).x, y: (pl.cur.at ?? pl.cur).y } : null });
     pl.bins.forEach((b, i) => this._drawBin(ctx, c, b, i, t));
     const nextItem = this.run.queue[0];
     if (nextItem && this.phase !== 'end') {
-      ctx.font = font(c, 700, 13);
-      ctx.fillStyle = c.labelMuted;
+      ctx.font = font(c, 700, Math.max(13, this.cssPx(14)));
+      ctx.fillStyle = c.label;
       ctx.textAlign = 'right';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = c.bgDeep;   // a page-colour halo: the word reads over any sky (P-108)
+      ctx.lineWidth = 4;
+      ctx.strokeText('next', W - 16, HUD_H + 16);
       ctx.fillText('next', W - 16, HUD_H + 16);
       ctx.textAlign = 'left';
-      this.drawToken(ctx, c, nextItem, W - 100, HUD_H + 46, 172, 44, { alpha: 0.75, t, tint: c.accent, maxLines: 1 });
+      // the waiting card shows its words only when they fit whole on one line at the 14 px floor; else face down (P-108)
+      const peek = this._peekFit(ctx, c, nextItem);
+      this.drawToken(ctx, c, nextItem, W - 100, HUD_H + 46, 172, 44, { alpha: 0.75, t, tint: c.accent, maxLines: 1, ...(peek ? { fit: peek } : { label: '' }) });
     }
     if (pl.cur) {
       const cur = pl.cur;
       const belt = this.cfg.skin === 'belt';
       const sway = belt ? Math.sin(cur.age * 9) * 0.015 : Math.sin(cur.age * 2.2) * 0.05;
       const pop = Math.min(1, cur.age / 0.25);
-      this.drawToken(ctx, c, cur.item, cur.x, cur.y, 224, 66, { glow: true, t, tilt: sway, scale: 0.6 + 0.4 * pop, tint: c.accent });
+      const k = this.sortCard(ctx, c, cur.item), at = this._cardAt(cur, k);
+      cur.at = at;
+      this.drawToken(ctx, c, cur.item, at.x, at.y, k.w, k.h, { glow: true, t, tilt: sway, scale: 0.6 + 0.4 * pop, tint: c.accent, fit: k.fit });
     }
     if (pl.fly) {
       const f = pl.fly, u = f.t, e = u * u;
       const x = f.x0 + (f.x1 - f.x0) * e, y = f.y0 + (f.y1 - f.y0) * e - Math.sin(u * Math.PI) * 40;
-      this.drawToken(ctx, c, f.item, x, y, 224, 66, { scale: 1 - 0.55 * u, t, tint: c.accent, mood: 'happy' });
+      const k = this.sortCard(ctx, c, f.item);
+      this.drawToken(ctx, c, f.item, x, y, k.w, k.h, { scale: 1 - 0.55 * u, t, tint: c.accent, mood: 'happy', fit: k.fit });
     }
+  }
+
+  /**
+   * The moving card's size and words (P-108): every word shows, never cut, at 14 CSS px or more on this screen.
+   * The card starts 224 x 66 (the old card, same text for short names) and grows wider, then taller, for a
+   * longer sentence. -> { w, h, fit: { lines, size } }. Cached per name and text floor.
+   */
+  sortCard(ctx, c, item) {
+    const name = itemName(item), min = Math.max(12, this.cssPx(14));
+    const key = `${name}|${min}|${c.bgDeep}`;
+    this._sortCards ??= new Map();
+    let k = this._sortCards.get(key);
+    if (k) return k;
+    const top = Math.max(18, min), gap = 2, pad = 12;
+    const textW = (w, h) => w - (8 + 2 * Math.min(h * 0.36, 26) + 8) - 10;   // drawToken's text column beside the art disc
+    for (const lines of [2, 3, 4]) {
+      for (let w = 224; w <= 560; w += 28) {
+        const f = this.fitText(ctx, c, name, textW(w, 66), top, min, 800, false, lines);
+        if (f.size < min || f.lines.some((l) => l.endsWith('...'))) continue;
+        const h = Math.max(66, f.lines.length * (f.size + gap) + 2 * pad);
+        const f2 = this.fitText(ctx, c, name, textW(w, h), top, min, 800, false, lines);
+        if (f2.size < min || f2.lines.some((l) => l.endsWith('...'))) continue;
+        k = { w, h: Math.max(66, f2.lines.length * (f2.size + gap) + 2 * pad), fit: f2 };
+        break;
+      }
+      if (k) break;
+    }
+    if (!k) {   // still too long: every word, as many lines as it takes, at the floor
+      ctx.font = font(c, 800, min);
+      const lines = [];
+      let cur = '';
+      for (const wd of name.split(/\s+/).filter(Boolean)) {
+        const nx = cur ? `${cur} ${wd}` : wd;
+        if (ctx.measureText(nx).width <= textW(560, 120) || !cur) cur = nx; else { lines.push(cur); cur = wd; }
+      }
+      if (cur) lines.push(cur);
+      k = { w: 560, h: lines.length * (min + gap) + 2 * pad, fit: { lines, size: min } };
+    }
+    this._sortCards.set(key, k);
+    return k;
+  }
+
+  /** Where the moving card is drawn: its run (cur.x / cur.y) mapped so a bigger card keeps the old card's start and end edges. */
+  _cardAt(cur, k) {
+    if (this.cfg.skin === 'belt') {
+      const a = 90 + (k.w - 224) / 2, b = this.skin.land - (k.w - 224) / 2;
+      const u = (cur.x - 90) / (this.skin.land - 90);
+      return { x: k.w > 224 ? a + (b - a) * u : cur.x, y: cur.y };
+    }
+    const y0 = HUD_H + 36, y1 = this.skin.land - 30;
+    const a = y0 + (k.h - 66) / 2, b = y1 - (k.h - 66) / 2;
+    const u = (cur.y - y0) / (y1 - y0);
+    const x = clamp(cur.x, k.w / 2 + 8, W - k.w / 2 - 8);
+    return { x, y: k.h > 66 ? a + (b - a) * u : cur.y };
+  }
+
+  /** The "next" card's words when they fit whole on one line at the floor, else null (drawn face down). */
+  _peekFit(ctx, c, item) {
+    const min = Math.max(12, this.cssPx(14));
+    const f = this.fitText(ctx, c, itemName(item), 172 - (8 + 2 * Math.min(44 * 0.36, 26) + 8) - 10, Math.max(Math.min(18, 44 * 0.36), min), min, 800, false, 1);
+    return f.lines.length === 1 && f.size >= min && !f.lines[0].endsWith('...') ? f : null;
   }
 
   _drawSkySet(ctx, c, t) {
@@ -228,7 +308,8 @@ export class ArcadeSortScene extends ArcadeScene {
     ctx.setLineDash([]);
   }
 
-  _drawBeltSet(ctx, c, t) {
+  /** The belt skin's set: the conveyor, the drop at its end (a course may override it). */
+  drawBelt(ctx, c, t) {
     const pl = this.play;
     // the field-guide conveyor: a framed belt with sliding diagonal treads and two roller holes
     const x0 = 14, x1 = W - 70, bh = 104, y = BELT_Y - 34 - bh / 2, r = 14;
@@ -280,11 +361,18 @@ export class ArcadeSortScene extends ArcadeScene {
       rr(ctx, x - 8, y - 8, w + 16, h + 16, 22); ctx.fill();
     }
     const mood = b.flash > 0.2 ? 'happy' : b.sad > 0 ? 'oops' : 'smile';
-    if (!crate && this.arcadeWorld()) {
-      this._drawIgloo(ctx, c, b, x, y, w, col, mood, t + i);
-      if (!lit) this.hit('bin', { x, y: y - 6, w, h: h + 12 }, i);
-      return;
-    }
+    this.drawBin(ctx, c, { x, y, w, h, col, label: g.label, glow: Math.min(1, b.flash), mood, crate, world: this.arcadeWorld(), lit, t: t + i, group: g, bin: b });
+    if (!lit) this.hit('bin', { x, y: y - 6, w, h: h + 12 }, i);
+  }
+
+  /**
+   * One bin (a crate on the belt skin): o = { x, y, w, h, col, label, glow, mood, crate, world, lit, t, group, bin }.
+   * Default: an igloo in the arcade world, else the field-guide bin. A course's world draws its own.
+   */
+  drawBin(ctx, c, o) {
+    const { x, y, w, h, col, mood, crate } = o;
+    if (!crate && o.world) { this._drawIgloo(ctx, c, o.bin, x, y, w, col, mood, o.t); return; }
+    const { bin: b, group: g, t } = o;
     // the field-guide bin button: flat deep fill, tone rim, solid tone lip
     const rad = crate ? 10 : 18;
     ctx.fillStyle = col;
@@ -301,7 +389,7 @@ export class ArcadeSortScene extends ArcadeScene {
     const fc = lighten(col, 0.3);
     ctx.fillStyle = fc;
     ctx.beginPath(); ctx.arc(x + w / 2, y + 30, 19, 0, Math.PI * 2); ctx.fill();
-    drawFace(ctx, x + w / 2, y + 31, 17, { col: fc, c, mood, t: t + i });
+    drawFace(ctx, x + w / 2, y + 31, 17, { col: fc, c, mood, t });
     const f = this.fitText(ctx, c, g.label, w - 14, 18, 13, 800, true);
     ctx.font = font(c, 800, f.size, true);
     ctx.fillStyle = c.label;
@@ -309,7 +397,6 @@ export class ArcadeSortScene extends ArcadeScene {
     ctx.textBaseline = 'middle';
     f.lines.forEach((l, k) => ctx.fillText(l, x + w / 2, y + 68 + (k - (f.lines.length - 1) / 2) * (f.size + 2)));
     ctx.textAlign = 'left';
-    if (!lit) this.hit('bin', { x, y: y - 6, w, h: h + 12 }, i);
   }
 
   /** The bin as an igloo: the group's sign across the dome, a friend peeking from the tunnel (his face is the bin's mood). */

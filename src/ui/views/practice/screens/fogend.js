@@ -6,6 +6,7 @@ import { badgeMarkup } from '../../../../core/chai/badges.js';
 import { mountJugnu } from '../../../../core/chai/jugnu.js';
 import { landscapeMarkup, lampMarkup, twinklesMarkup, icon } from '../../../../core/chai/art.js';
 import { fogMarkup } from './fogMarkup.js';
+import { surpriseEndSlot, fillSurpriseEnd } from './home.js';
 import { esc, $, $$, wait, countUp, go, fmtDay } from '../ui.js';
 
 export default function fogEnd(root, params) {
@@ -42,6 +43,8 @@ export default function fogEnd(root, params) {
           <div class="stat panel"><b><span data-count="${gained}">0</span></b><span>${esc(str('common.xp'))}${gained ? '' : esc(str('fogend.xpEarned'))}</span></div>
         </div>
 
+        ${surpriseEndSlot()}
+
         <div class="fe-badge panel ${isNew ? 'is-new' : ''}">
           <div class="fe-badge-art"><span class="rays" aria-hidden="true"></span>${badgeMarkup('fog-walker')}</div>
           <div class="fe-badge-t">
@@ -64,6 +67,7 @@ export default function fogEnd(root, params) {
   const j = mountJugnu($(root, '#jugnu'), { pose: 'idle', title: str('fogend.jugnuTitle') });
   $(root, '#keep')?.addEventListener('click', () => { store.markBadgeSeen('fog-walker'); go('#/practice/badges'); });
   let alive = true;
+  fillSurpriseEnd($(root, '.pjar-end'), last, { alive: () => alive });
   (async () => {
     await wait(300);
     if (!alive) return;

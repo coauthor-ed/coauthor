@@ -8,19 +8,32 @@ import { useLook, capCorners } from './kit/lookProfile.js';
 // it fit: a label that no longer fits is a layout fix in the scene (migration runbook, WAVE-2). Keep MIN_PX equal to
 // the kit's (kit/SimLook.js MIN_PX); the engine does not import the kit.
 const FLOOR_PX = 14;
-export function floorFontString(v) {
-  return String(v).replace(/(\d+(?:\.\d+)?)px/, (m, n) => (parseFloat(n) < FLOOR_PX ? `${FLOOR_PX}px` : m));
+export function floorFontString(v, floor = FLOOR_PX) {
+  return String(v).replace(/(\d+(?:\.\d+)?)px/, (m, n) => (parseFloat(n) < floor ? `${+floor.toFixed(2)}px` : m));
 }
-/** Wrap the context's `font` setter. `desc` is the prototype's descriptor for 'font' (injected by tests); no accessor, no change. */
+/** Wrap the context's `font` setter. `desc` is the prototype's descriptor for 'font' (injected by tests); no accessor, no change.
+ *  `floorOf()` returns the current floor in design px (default 14); it is read on every assignment, so it can follow a resize. */
 export function installFontFloor(ctx, desc = (typeof CanvasRenderingContext2D !== 'undefined'
-  ? Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font') : null)) {
+  ? Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'font') : null), floorOf = () => FLOOR_PX) {
   if (!ctx || !desc || !desc.set || !desc.get) return false;
   Object.defineProperty(ctx, 'font', {
     configurable: true,
     get() { return desc.get.call(this); },
-    set(v) { desc.set.call(this, floorFontString(v)); },
+    set(v) { desc.set.call(this, floorFontString(v, floorOf())); },
   });
   return true;
+}
+
+// Shown-size floor (P-136 item 12). A 680 px scene shown 358 px wide on a phone draws 17 px text at 9 px. With
+// `static SHOWN_FONT_FLOOR = 13` the floor is 13 SHOWN px: design floor = 13 x WIDTH / shown width, recomputed on resize,
+// so text grows only on a narrow canvas (at or above design width the floor is 13 design px). TYPE_FLOOR still adds its
+// 14 design px minimum. Before layout (shown width 0) only TYPE_FLOOR applies.
+/** Design-px font floor for a scene class shown `shownW` css px wide. 0 = no floor. */
+export function fontFloorFor(C, shownW) {
+  const base = C.TYPE_FLOOR ? FLOOR_PX : 0;
+  const shown = Number(C.SHOWN_FONT_FLOOR) || 0;
+  if (!(shown > 0) || !(shownW > 0)) return base;
+  return Math.max(base, (shown * C.WIDTH) / shownW);
 }
 
 
@@ -76,6 +89,10 @@ export class CanvasSimulation extends SimulationBase {
    `static TYPE_FLOOR = true` in a scene raises canvas text set in code under 14 px to 14 (see installFontFloor); fix what overflows. */
   static TYPE_FLOOR = false;
 
+  /** OPT-IN, default 0 (off). `static SHOWN_FONT_FLOOR = 13` keeps canvas text at least 13 px as SHOWN on screen (see
+   fontFloorFor): on a 390 phone that is about 25 design px, so check the scene's layout at 390 when you opt in. */
+  static SHOWN_FONT_FLOOR = 0;
+
   constructor(container) {
     super(container);
     this._canvas   = null;
@@ -101,7 +118,24 @@ export class CanvasSimulation extends SimulationBase {
 
     this._ctx = this._canvas.getContext('2d');
     capCorners(this._ctx);
-    if (this.constructor.TYPE_FLOOR) installFontFloor(this._ctx);
+    const C = this.constructor;
+    if (Number(C.SHOWN_FONT_FLOOR) > 0) {
+      const sf = this._shownFloor = { px: fontFloorFor(C, this._canvas.clientWidth), ro: null };
+      installFontFloor(this._ctx, undefined, () => sf.px);
+      if (typeof ResizeObserver === 'function') {
+        // Created before any subclass observer, so it runs first in a resize and the subclass redraw uses the new floor.
+        sf.ro = new ResizeObserver(() => {
+          if (!this._canvas) return;
+          const w = this._canvas.clientWidth;
+          if (!w) return;   // hidden: keep the last floor
+          const px = fontFloorFor(C, w);
+          if (Math.abs(px - sf.px) < 0.25) return;
+          sf.px = px;
+          this.refreshTheme();
+        });
+        sf.ro.observe(this._canvas);
+      }
+    } else if (C.TYPE_FLOOR) installFontFloor(this._ctx);
 
     // Base class wires IntersectionObserver + visibilitychange
     await super.setup();
@@ -113,6 +147,7 @@ export class CanvasSimulation extends SimulationBase {
   }
 
   destroy() {
+    this._shownFloor?.ro?.disconnect();
     if (this._canvas) this._canvas.remove();
     super.destroy();   // calls pause(), disconnects observer
   }

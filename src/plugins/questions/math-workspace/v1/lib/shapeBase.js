@@ -4,6 +4,7 @@ import { LookMixin } from '../../../../../core/mixins/LookMixin.js';
 import { loc, rich } from './rich.js';
 import { templateToPrompts } from './latexUtil.js';
 import { matchMistake } from './chain.js';
+import { mathReady, loadMathApi } from './mathApi.js';
 
 /**
  * MwShapeBase - common plumbing for every shape element (mw-shape-*).
@@ -30,11 +31,15 @@ import { matchMistake } from './chain.js';
  * has a template, a pattern level that writes the template into the answer
  * box. They implement partDone, hintField() and, if they key hints by slot,
  * hintFits(h) and hintKey(). With Quill in the lesson (coached), Quill says
- * the hint, so the inline hint bubble is left out.
+ * the hint, so the inline hint bubble is left out - except on a phone with
+ * choices showing (inlineClue, P-059): his bubble would cover them, so the
+ * clue is written above them in the working.
  *
  * Look (LookMixin: this.look, host data-look): a look whose celebration is a tick
  * (plain) gets a tick for the flag, no stars and no spark burst (calm).
  */
+export const NO_CLUE = 'That was my last clue for this step. Compare your line with the one above it.';
+
 export class MwShapeBase extends LookMixin(LitElement) {
   static properties = {
     part: { attribute: false },
@@ -44,6 +49,7 @@ export class MwShapeBase extends LookMixin(LitElement) {
     locked: { type: Boolean },
     graded: { attribute: false },
     coached: { type: Boolean },
+    inlineClue: { type: Boolean, reflect: true, attribute: 'inline-clue' },
   };
 
   constructor() {
@@ -55,6 +61,7 @@ export class MwShapeBase extends LookMixin(LitElement) {
     this.locked = false;
     this.graded = null;
     this.coached = false;
+    this.inlineClue = false;
     this._hintsUsed = 0;
     this._singleUsed = {};
     this._singleNote = null;
@@ -71,8 +78,53 @@ export class MwShapeBase extends LookMixin(LitElement) {
     clearTimeout(this._stuckTimer);
   }
 
+  /**
+   * The math core may still be downloading (the shape is tappable before it is in). Returns true
+   * when the caller must stop: say() shows a quiet note (this.waitNote), retry() runs once it lands.
+   * One retry is kept per key (two slots committed while waiting both get checked); none run after
+   * the shape left the page. If the core AND the fallback fail to load, nothing is retried (no
+   * loop): each say() runs again with the "could not load" note and the next press tries again.
+   * No verdict is ever given without the core.
+   */
+  waitMath(retry, say, key = 'main') {
+    if (mathReady()) return false;
+    if (!this._mathRetries) this._mathRetries = new Map();
+    this._mathFailed = false;
+    this._mathRetries.set(key, { retry, say });
+    try { say?.(); } catch { /* ignore */ }
+    this.requestUpdate();
+    if (!this._mathWaiting) {
+      this._mathWaiting = true;
+      loadMathApi().then(() => {
+        this._mathWaiting = false;
+        const all = [...this._mathRetries.values()]; this._mathRetries.clear();
+        if (this.isConnected) for (const e of all) { try { e.retry?.(); } catch { /* ignore */ } }
+        this.requestUpdate();
+      }, () => {
+        // Kept, not run: they run when a later press brings the core in.
+        this._mathWaiting = false;
+        this._mathFailed = true;
+        for (const e of this._mathRetries.values()) { try { e.say?.(); } catch { /* ignore */ } }
+        this.requestUpdate();
+      });
+    }
+    return true;
+  }
+
+  /** The note a waiting check shows: "Checking..." or, after a failed load, how to try again. */
+  get waitNote() {
+    return this._mathFailed ? 'Could not load the checker. Check your connection, then try again.' : 'Checking...';
+  }
+
   _emitChange(status) {
     this.bridge?.change?.(this.getPartResponse(), { status });
+  }
+
+  /** Does this shape write the clue itself (no coach, or his bubble is held back)? */
+  get saysClue() { return !this.coached || this.inlineClue; }
+
+  clueTpl(text, key) {
+    return html`<div class="bubble hint" role="status"><span class="hint-tag">${icBulb}<strong>${this.coached ? 'Clue' : 'Hint'}</strong></span> ${rich(text, key, this)}</div>`;
   }
 
   /** Bring an element fully into view above the sticky lesson footer. */
@@ -103,9 +155,9 @@ export class MwShapeBase extends LookMixin(LitElement) {
     const mk = matchMistake(this.part, latex, this.item, { slot });
     if (!mk) return null;
     this.bridge?.event?.('math:mistake', {
-      index, ...(slot ? { slot } : {}), mistake: mk.index, why: loc(mk.mistake.why), rect: this.rectOf(anchor),
+      index, ...(slot ? { slot } : {}), mistake: mk.index, ...(mk.mistakeId ? { mistakeId: mk.mistakeId } : {}), why: loc(mk.mistake.why), rect: this.rectOf(anchor),
     });
-    return rich(mk.mistake.why, `mk-${slot || ''}-${mk.index}`);
+    return rich(mk.mistake.why, `mk-${slot || ''}-${mk.index}`, this);
   }
 
   /** Viewport rect of the line being worked on (math:hint rect, Q-130): a
@@ -192,8 +244,10 @@ export class MwShapeBase extends LookMixin(LitElement) {
   }
 
   /** Report a finished single-answer part and burst at the flag. */
-  finish(stars, steps = 1) {
-    this.bridge?.goal?.({ stars, hintsUsed: this._hintsUsed, steps });
+  finish(stars, steps = 1, { missed = false } = {}) {
+    // missed (P-108): the part is over but was not got right (bug-hunt wrong tap): no burst, no praise.
+    this.bridge?.goal?.({ stars, hintsUsed: this._hintsUsed, steps, ...(missed ? { missed: true } : {}) });
+    if (missed) return;
     this.updateComplete.then(() => {
       this.sparkBurst(this.shadowRoot?.querySelector('#done-flag'), 18);
       this.reveal(this.shadowRoot?.querySelector('.done'));
@@ -249,6 +303,12 @@ export class MwShapeBase extends LookMixin(LitElement) {
   /** Quill's clue chip (math:hint-request). */
   requestHint() { return this.openSingleHint(); }
 
+  noClue() {
+    if (!this.live || this.partDone) return;
+    this._singleNote = { key: this.hintKey(), text: NO_CLUE };
+    this.requestUpdate();
+  }
+
   hintTpl() {
     if (!this.live || this.partDone) return nothing;
     const levels = this.hintLevels();
@@ -266,7 +326,7 @@ export class MwShapeBase extends LookMixin(LitElement) {
         <span class="spacer"></span>
         ${this._hintsUsed ? html`<span class="count">Hints used: ${this._hintsUsed}</span>` : nothing}
       </div>
-      ${note && !this.coached ? html`<div class="bubble hint" role="status"><span class="hint-tag">${icBulb}<strong>Hint</strong></span> ${rich(note.text, `sh-${key}-${used}`)}</div>` : nothing}`;
+      ${note && this.saysClue ? this.clueTpl(note.text, `sh-${key}-${used}`) : nothing}`;
   }
 
   /** 40 s by contract; a debug override (window.__mwStuckMs) lets a test

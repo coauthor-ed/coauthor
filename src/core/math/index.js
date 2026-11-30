@@ -33,7 +33,8 @@
  * Domain-aware: two equations defined at different points are never judged
  * equivalent by the fast ratio test, so combining logs reports 'implies'.
  */
-import { setEngine, getEngine, parseLine, expandPM, preprocess, hasHead } from './parse.js';
+import { setEngine, getEngine, parseLine, expandPM, preprocess, hasHead, segmentNames } from './parse.js';
+export { segmentSymbols } from './parse.js';
 import { compileReal, compileComplex } from './evaluate.js';
 import { parseDomain, samplePoints, close, fmt, fmtPoint, REALS } from './sample.js';
 import { solveGroups, windowFor, sameSet, isSubset, witness, contains, parseIntervalNotation, normalize, holds } from './solve.js';
@@ -485,8 +486,19 @@ export const check = {
   },
 };
 
+// opts.names === 'segments': AM, ON, PQR are single symbols (see parse.js segmentNames). Applied to every check.
+for (const k of Object.keys(check)) {
+  const f = check[k];
+  check[k] = (a, b, opts = {}) => {
+    if (opts.names !== 'segments') return f(a, b, opts);
+    const o = opts.start ? { ...opts, start: segmentNames(opts.start) } : opts;
+    return f(segmentNames(a), segmentNames(b), o);
+  };
+}
+
 export function form(latex, rule, opts = {}) {
   ensure();
+  if (opts.names === 'segments') latex = segmentNames(latex);
   return formRule(parseLine(latex), rule, opts);
 }
 

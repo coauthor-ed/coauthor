@@ -3,11 +3,13 @@ import { CourseSourceManager } from './CourseSourceManager.js';
 import { ProgressStore } from './ProgressStore.js';
 import { PRNG } from './PRNG.js';
 import { isPracticeBank } from './practice/eligibility.js';
+import { tr } from './i18nProvider.js';
 
 /** path -> loaded bank index (with _bundleId/_path stamped on), for the
  *  lifetime of the tab. A bank index is small (refs + metadata, no question
- *  bodies) and immutable-for-the-session, so there's no eviction need —
- *  mirrors how QuestionRegistry/BlockRegistry cache their own registries. */
+ *  bodies), so there's no eviction need — mirrors how QuestionRegistry/
+ *  BlockRegistry cache their own registries. listAvailableBanks({ fresh })
+ *  clears it (a bank can be approved or edited while the tab is open). */
 const _bankCache = new Map();
 
 /** curriculum.json, fetched once per tab — used only to turn a bank's raw
@@ -63,13 +65,21 @@ export const PracticeTestBuilder = {
    * Only 'exam-prep' banks are listed (bank `purpose`, absent = exam-prep;
    * Q-109): a bank made for some other use is left out quietly, here and so
    * also in auto practice (practice/pool.js reads this list).
+   *
+   * opts.fresh (the parent's wizard): drop the per-tab bank cache and load
+   * every bank index past the SW's stale copy (ContentLoader `fresh`), so a
+   * bank approved or edited since this tab first read it shows up. Default
+   * stays cached and cheap for auto practice. A bank still marked
+   * 'ai-draft' is flagged `_draft` as well as `_unreachable` (so it stays
+   * out of every "usable" filter) and the wizard can say why it's missing.
    */
-  async listAvailableBanks() {
+  async listAvailableBanks(opts = {}) {
+    if (opts.fresh) _bankCache.clear();
     await CourseSourceManager.init();
     const items = (await CourseSourceManager.listCatalogItems()).filter((i) => i.type === 'bank');
     const listed = await Promise.all(items.map(async (item) => {
       try {
-        const bank = await this.loadBankIndex(item);
+        const bank = await this.loadBankIndex(item, { fresh: !!opts.fresh });
         if (!isPracticeBank(bank)) return null;
         const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
         return {
@@ -82,7 +92,8 @@ export const PracticeTestBuilder = {
           chapterLabels: await this.resolveChapterLabels(bank, chapterIds),
         };
       } catch (e) {
-        return { ...item, title: item._remoteTitle, questionCount: 0, _unreachable: true };
+        const draft = e?.code === 'draft-content';
+        return { ...item, title: item._remoteTitle, questionCount: 0, _unreachable: true, ...(draft ? { _draft: true } : {}) };
       }
     }));
     return listed.filter(Boolean);
@@ -93,11 +104,13 @@ export const PracticeTestBuilder = {
    * of {ref, type, topicId, difficulty, weight, estimatedTimeSec}), cached
    * by catalog path. `item` is a `{path, _remoteSource, ...}` entry from
    * listCatalogItems() (or listAvailableBanks()'s own enriched version).
+   * opts.fresh: skip the cache read and load past the SW's stale copy
+   * (the result still refills the cache).
    */
-  async loadBankIndex(item) {
-    if (_bankCache.has(item.path)) return _bankCache.get(item.path);
+  async loadBankIndex(item, opts = {}) {
+    if (!opts.fresh && _bankCache.has(item.path)) return _bankCache.get(item.path);
     const bundleId = item._remoteSource || CourseSourceManager.deriveBundleId(item.path);
-    const data = await ContentLoader.loadJSON(`/${item.path}`);
+    const data = await ContentLoader.loadJSON(`/${item.path}`, opts.fresh ? { fresh: true } : undefined);
     const bank = { ...data, _bundleId: bundleId, _path: item.path };
     _bankCache.set(item.path, bank);
     return bank;
@@ -318,16 +331,69 @@ export const PracticeTestBuilder = {
       : `pt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const now = Date.now();
     const row = { profileId, practiceTestId, createdAt: now, updatedAt: now, ...definition };
+    const titles = await this.courseTitlesOf(definition.questions);
+    if (Object.keys(titles).length) row.courseTitles = titles;
     await ProgressStore.put('practiceTests', row);
     return row;
   },
 
-  /** Every practice test this profile has saved, for the dashboard listing. */
-  async listPracticeTests(profileId) {
-    return ProgressStore.getAllFromIndex('practiceTests', 'by_profile', profileId);
+  /** { bundleId: title } of the courses a test draws from. The test travels
+   *  with sync, and a device without the course can only name it from this. */
+  async courseTitlesOf(questions) {
+    const used = new Set((questions || []).map((q) => q.bundleId));
+    const out = {};
+    try {
+      for (const s of await CourseSourceManager.listSources()) {
+        const title = s.manifest?.title?.en || s.manifest?.title;
+        if (used.has(s.bundleId) && typeof title === 'string') out[s.bundleId] = title;
+      }
+    } catch { /* a name only: never block saving the test */ }
+    return out;
   },
 
+  /** practiceTestId -> names of the courses it needs that this device lacks. */
+  async missingCourses(rows) {
+    const out = new Map();
+    if (!rows.length) return out;
+    const here = new Set((await CourseSourceManager.listSources()).map((s) => s.bundleId));
+    for (const row of rows) {
+      const gone = new Set((row.questions || []).map((q) => q.bundleId).filter((id) => id && !here.has(id)));
+      if (!gone.size) continue;
+      out.set(row.practiceTestId, [...gone].map((id) => {
+        const name = row.courseTitles?.[id];
+        return typeof name === 'string' && name ? name : id;
+      }));
+    }
+    return out;
+  },
+
+  /** What the shelf and TestEngine say about a test whose courses are not here. */
+  needsCourseText(names, adult) {
+    const courses = names.join(', ');
+    return adult
+      ? tr('home.practice_needs_course_adult', 'Needs a course that is not on this device: {courses}. Add it to start this test.', { courses })
+      : tr('home.practice_needs_course', 'Needs a course that is not on this device: {courses}. Ask a parent to add it.', { courses });
+  },
+
+  /** Every practice test this profile has saved, for the dashboard listing. */
+  async listPracticeTests(profileId) {
+    const rows = await ProgressStore.getAllFromIndex('practiceTests', 'by_profile', profileId);
+    return rows.filter((r) => !r.deletedAt);
+  },
+
+  /**
+   * Leaves a tombstone (no questions, so TestEngine refuses it), as a hard
+   * delete would come back from the other device on the next sync (P-055).
+   * An old plan row (criteria.auto) never travels, so it is simply deleted.
+   */
   async deletePracticeTest(profileId, practiceTestId) {
-    return ProgressStore.delete('practiceTests', [profileId, practiceTestId]);
+    const row = await ProgressStore.get('practiceTests', [profileId, practiceTestId]);
+    if (!row || row.deletedAt) return;
+    if (row.criteria?.auto) {
+      await ProgressStore.delete('practiceTests', [profileId, practiceTestId]);
+      return;
+    }
+    const now = Date.now();
+    await ProgressStore.put('practiceTests', { profileId, practiceTestId, createdAt: row.createdAt, updatedAt: now, deletedAt: now });
   },
 };

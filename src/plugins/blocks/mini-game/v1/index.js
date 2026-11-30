@@ -13,6 +13,8 @@ import '../../../../ui/components/LookSlots.js';
 import { LookMixin } from '../../../../core/mixins/LookMixin.js';
 import { LookManager } from '../../../../core/LookManager.js';
 import { restTopChanged } from '../../../../core/components/blockImageLayout.js';
+import { NarrationCover } from '../../../../core/components/narrationCover.js';
+import { isBoardFocusCue, gameCoverSpec, gameFocusState } from './gameNarration.js';
 
 /** Q-86: readability floor for a fitted DOM board (kit .btn 15 px stays >= 13 px). */
 const MIN_FIT_SCALE = 0.87;
@@ -63,6 +65,22 @@ const GAME_FLOW_CONTROLS = '[class*="-check"], [class*="-next"], [data-act="next
  * spec (LookManager.getLookSpec()), so Quill is untouched even in a course
  * that turns gamification off. docs/mini-games.md "Exercise, not game".
  *
+ * Narration (P-014; feature-detected by LessonEngine, all no-ops otherwise):
+ * - `narrationCover` ({ "<step>": spec } or { "prompt": spec }, narrationCover.js):
+ *   an opening picture while the prompt is spoken. Narrated only, like a
+ *   predict's (Focus never holds a card, D29n): the block holds itself
+ *   (narrationCoverHold), the picture takes the card's place and the board,
+ *   still mounted, waits out of sight; at the prompt's last phrase (or Pause,
+ *   Read instead, an answer) the cover goes and the card fades in, so the
+ *   board and Check are never under it.
+ * - Focus cues ([[focus.<id>]], show., focus.all/none/rest): parts of the
+ *   board tagged data-narr="<id>" are lit/dimmed/held exactly as
+ *   content-block does for a scene, and a scene may draw its own through
+ *   narrationFocus({ narrated, on, held }). [[show.card]] stays the pacer's
+ *   card cue. The first move on the board ends the light: the board is the
+ *   learner's then. A scene's onCue(id) hears every cue once a beat.
+ *   Untagged, cue-free games are unchanged.
+ *
  * Deliberately no timer. A countdown converts understanding into reflex, which
  * is the failure mode the whole tie taxonomy exists to avoid; retries are
  * unlimited and unpenalised.
@@ -86,6 +104,7 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
     _solved: { state: true },
     _error: { state: true },
     _ready: { state: true },
+    _mgHold: { state: true },
   };
 
   // Classes here are prefixed `mg-` (except `.sim-host`/`.q-sim-controls`,
@@ -96,7 +115,16 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
   // component's rules for that name. Found for real: a redesigned scene's
   // own `.verdict` picked up `flex:1`, stretching it to fill the card.
   static styles = [btn3dStyles, feedbackAnimStyles, css`
-    :host { display: block; margin-bottom: var(--space-6); }
+    :host { display: block; position: relative; margin-bottom: var(--space-6); }
+    /* P-014: the narrated prompt's opening picture, in the card's place. The card
+       stays mounted (the board keeps its width) but out of flow and out of sight. */
+    .mg-cover { position: relative; width: min(100%, 1040px, calc((100vh - 340px) * 16 / 9)); aspect-ratio: 16 / 9; margin: 12px auto 0; }
+    @media (max-width: 600px) and (orientation: portrait) { .mg-cover { width: 100%; margin-top: 4px; } }
+    .mg-card.mg-held { position: absolute; left: 0; right: 0; top: 0; max-height: 100%; overflow: hidden !important; visibility: hidden !important; pointer-events: none; }
+    .mg-card.mg-held-room { visibility: hidden !important; pointer-events: none; }
+    :host([mg-card-in]) .mg-card { animation: mg-card-in 380ms ease-out both; }
+    @keyframes mg-card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { :host([mg-card-in]) .mg-card { animation: none; } }
     .mg-card {
       border: 3px solid var(--border-color);
       border-radius: var(--radius-lg);
@@ -235,11 +263,14 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
     this._ready = false;
     this._scene = null;
     this._SceneClass = null;
+    this._mgHold = false;
   }
 
   init(data, ctx) {
     this._data = data || {};
+    this._ctx = ctx || {};
     this._bundleId = ctx?.bundleId ?? null;
+    this._mgNarrated = !!ctx?.narrated;
   }
 
   connectedCallback() {
@@ -252,6 +283,9 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
     this._fitWatch?.disconnect();
     this._fitWatch = null;
     clearTimeout(this._fitTimer);
+    clearTimeout(this._mgInTimer);
+    this._mgCover?.remove();
+    this._mgCover = null;
     destroyQuestionSimulation(this._scene);
     this._scene = null;
     super.disconnectedCallback();
@@ -266,6 +300,8 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
       const { scene, SceneClass } = await mountQuestionSimulation(host, src, this._bundleId, {
         residents: () => [this._companion],
         beside: () => this.renderRoot.querySelectorAll('.mg-foot'),
+        // A round change on a timer can show new controls (isControlHidden): re-render them (P-077).
+        requestUiUpdate: () => this.requestUpdate(),
       });
       this._scene = scene;
       this._SceneClass = SceneClass;
@@ -278,6 +314,7 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
       this._ready = true;
       this._status = 'playing';
       await this.updateComplete;
+      this._narrFocusAt(this._mgMs || 0);
       this._watchFit();
       this._playIntro();
     } catch (e) {
@@ -305,6 +342,7 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
   }
 
   _onControl = (id, value) => {
+    this._narrPlayed();
     try {
       this._scene?.onControlChange?.(id, value);
     } catch (err) {
@@ -320,6 +358,7 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
   // The click that ran a check (requestCheck) just wrote the verdict, and a game's
   // own check or next-round control is not a move.
   _onBoardMove = (e) => {
+    this._narrPlayed();
     if (performance.now() - this._checkedAt < 50) return;
     const path = e.composedPath();
     const inside = path.slice(0, path.indexOf(e.currentTarget));
@@ -409,7 +448,176 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
     const host = this.renderRoot?.querySelector('.sim-host');
     host?.style.setProperty('--mg-sim-aspect', String(this._simAspect()));
     if (this._SceneClass?.WIDTH) host?.style.setProperty('--mg-sim-w', `${this._SceneClass.WIDTH}px`);
+    this._mgCoverSync();
     this._fitBoard();
+  }
+
+  // -- Narration (P-014): opening picture + focus cues. See the class comment.
+
+  setNarrated(on) {
+    on = !!on;
+    this._mgNarrated = on;
+    if (!on) {
+      if (this._mgHold) { this._mgHold = false; this.requestUpdate(); }
+      this._mgSeg = null;
+    }
+    this._narrFocusAt(this._mgMs || 0);
+  }
+
+  /** The cover for the current beat: its step id, else "prompt"; before the
+   *  beat's segment has arrived (the hold comes first), the only one there is. */
+  _mgCoverSpec() {
+    return gameCoverSpec(this._data?.narrationCover, this._mgSeg?.step);
+  }
+
+  /** LessonEngine's prompt hold. With a cover this block holds itself (the
+   *  picture instead of the card) and the engine leaves its wrapper alone. */
+  narrationCoverHold(on) {
+    const c = this._data?.narrationCover;
+    const has = !!c && typeof c === 'object' && Object.keys(c).length > 0;
+    if (!this._mgNarrated || !has || this._ctx?.previewOnly) {
+      if (this._mgHold) { this._mgHold = false; this.requestUpdate(); }
+      return false;
+    }
+    on = !!on;
+    if (on !== !!this._mgHold) {
+      if (this._mgHold && !on) {
+        this.setAttribute('mg-card-in', '');
+        clearTimeout(this._mgInTimer);
+        this._mgInTimer = setTimeout(() => this.removeAttribute('mg-card-in'), 420);
+      }
+      this._mgHold = on;
+      this.requestUpdate();
+    }
+    return true;
+  }
+
+  narrationWord(seg) {
+    const fseg = seg ? (seg.defaultSeg || seg) : null;
+    if (fseg !== this._mgSeg) {
+      this._mgSeg = fseg;
+      this._mgMs = 0;
+      this._mgPlayedSeg = null;
+      this._firedCueIds = new Set();
+      this.requestUpdate();   // the cover for this step (re-rendered held box)
+      this._mgCoverSync();
+      this._narrFocusAt(0);
+    }
+    return false;
+  }
+
+  narrationSeek(beat, ms) {
+    this._mgMs = Number.isFinite(ms) ? ms : 0;
+    this._mgCoverSync();
+    this._narrFocusAt(this._mgMs);
+  }
+
+  /** A narration cue: focus cues re-derive the board's light; the scene's
+   *  onCue(id) hears each cue once a beat. */
+  fireCue(id) {
+    if (!id) return;
+    if (isBoardFocusCue(id)) {
+      const c = (this._mgSeg?.cues || []).find((x) => x.id === id);
+      this._narrFocusAt(Math.max(this._mgMs || 0, c && Number.isFinite(c.t) ? c.t : 0));
+    }
+    if (!this._scene) return;
+    if (!this._firedCueIds) this._firedCueIds = new Set();
+    if (this._firedCueIds.has(id)) return;
+    this._firedCueIds.add(id);
+    try { this._scene.onCue?.(id); } catch (e) { console.error('[mini-game@1] onCue', e); }
+  }
+
+  _mgCoverSync() {
+    const host = this._mgHold ? this.shadowRoot?.getElementById('mg-cover') : null;
+    const spec = host ? this._mgCoverSpec() : null;
+    if (!spec) { this._mgCover?.remove(); this._mgCover = null; return; }
+    const c = this._mgCover;
+    if (!c || c.spec !== spec || c.parent !== host || !c.el?.isConnected) {
+      c?.remove();
+      this._mgCover = new NarrationCover(host, spec, this._bundleId);
+    }
+    this._mgCover.update(this._mgMs || 0, this._mgSeg?.cues);
+  }
+
+  /** While the cover holds the stage, captions keep off the picture. */
+  narrationStage() {
+    if (!this._mgHold) return null;
+    const box = this.shadowRoot?.getElementById('mg-cover')?.getBoundingClientRect();
+    if (!box || !box.height) return null;
+    const r = (b) => ({ left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height });
+    return { kind: 'media', stage: r(box), area: r(this.getBoundingClientRect()), free: null, proseHidden: true };
+  }
+
+  /** The learner moved a piece: the board is theirs, the light goes for this beat. */
+  _narrPlayed() {
+    if (!this._mgNarrated || !this._mgSeg || this._mgPlayedSeg === this._mgSeg) return;
+    this._mgPlayedSeg = this._mgSeg;
+    this._narrFocusAt(this._mgMs || 0);
+  }
+
+  /** The focus contract (narration.md sec 8), as content-block applies it to a
+   *  scene: lit parts ringed, other tagged parts dimmed, show.<id> parts held. */
+  _narrFocusAt(ms) {
+    const { tagged, ...state } = gameFocusState(this._mgSeg, ms, {
+      narrated: this._mgNarrated, played: !!this._mgSeg && this._mgPlayedSeg === this._mgSeg,
+    });
+    const key = JSON.stringify(state);
+    const scene = this._scene;
+    if (key === this._mgFocusKey && scene === this._mgFocusScene) return;
+    this._mgFocusKey = key;
+    this._mgFocusScene = scene;
+    const host = this.shadowRoot?.querySelector('.sim-host');
+    if (host) {
+      host.toggleAttribute('data-narr-mode', state.narrated && tagged);
+      host.toggleAttribute('data-narr-focus', state.narrated && state.on.length > 0);
+    }
+    this._narrFocusCss(state);
+    if (tagged || this._mgFocusSent) {
+      this._mgFocusSent = tagged;
+      try { scene?.narrationFocus?.(state); } catch (e) { console.error('[mini-game@1] narrationFocus', e); }
+    }
+    const lit = state.narrated ? state.on.join('+') : '';
+    if (lit && lit !== 'narr-rest' && lit !== this._mgLitKey) setTimeout(() => this._narrScrollToLit(state.on), 120);
+    this._mgLitKey = lit;
+  }
+
+  _narrFocusCss({ narrated, on, held }) {
+    const root = this.shadowRoot;
+    if (!root) return;
+    let el = root.getElementById('narr-focus-dyn');
+    if (!el) {
+      if (!narrated || (!on.length && !held.length)) return;
+      el = document.createElement('style');
+      el.id = 'narr-focus-dyn';
+      root.appendChild(el);
+    }
+    if (!narrated || (!on.length && !held.length)) { el.textContent = ''; return; }
+    const sel = (ids) => ids.map((i) => `[data-narr~="${CSS.escape(i)}"]`).join(',');
+    const H = '.sim-host[data-narr-mode]';
+    let css = '';
+    if (held.length) css += `${H} :is(${sel(held)}) { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }\n`;
+    if (on.length) {
+      const lit = sel(on);
+      css += `${H}[data-narr-focus] [data-narr]:not(:is(${lit})):not(:is(${lit}) *):not(:has(:is(${lit}))) { filter: opacity(var(--narr-dim, 0.26)); }\n`;
+      css += `${H}[data-narr-focus] :is(${lit}):not(svg *) { outline: 2px solid var(--sim-annot); outline-offset: 3px; border-radius: 4px; }\n`;
+      css += `${H}[data-narr-focus] svg :is(${lit}) { filter: drop-shadow(0 0 1.5px var(--sim-annot)) drop-shadow(0 0 5px var(--sim-annot)); }\n`;
+    }
+    el.textContent = css;
+  }
+
+  /** The lit part must be on screen (a tall board on a phone). */
+  _narrScrollToLit(on) {
+    const host = this.shadowRoot?.querySelector('.sim-host');
+    if (!host || !this._mgNarrated || this._mgHold) return;
+    const el = host.querySelector(on.map((i) => `[data-narr~="${CSS.escape(i)}"]`).join(','));
+    const r = el?.getBoundingClientRect();
+    if (!r || !r.height) return;
+    const cs = getComputedStyle(document.documentElement);
+    const top = (parseFloat(cs.getPropertyValue('--lesson-sticky-header-h')) || 0) + 8;
+    const bottom = window.innerHeight - (parseFloat(cs.getPropertyValue('--lesson-chrome-bottom')) || 0) - 12;
+    if (r.top >= top && r.bottom <= bottom) return;
+    const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: r.height > (bottom - top) * 0.7 ? 'start' : 'center', behavior: smooth ? 'smooth' : 'auto' });
   }
 
   /** Q-61: refit on a resize, when the card changes size (the goal line
@@ -496,8 +704,11 @@ export class MiniGamePlugin extends LookMixin(LitElement) {
     if (this._error) return html`<div class="mg-card"><media-wait kind="simulation" state="missing" style="border-radius: 16px;"></media-wait></div>`;
     const exercise = this._isExercise();
     const [cls, text] = this._verdict(exercise);
+    const cover = this._mgHold && !!this._mgCoverSpec();
+    const held = this._mgHold ? (cover ? 'mg-held' : 'mg-held-room') : '';
     return html`
-      <div class="mg-card">
+      ${cover ? html`<div class="mg-cover" id="mg-cover"></div>` : ''}
+      <div class="mg-card ${held}" ?inert=${this._mgHold} aria-hidden=${this._mgHold ? 'true' : 'false'}>
         <div class="mg-head">
           ${exercise ? html`<span class="mg-label">Exercise</span>` : html`<span class="mg-badge">Challenge</span>`}
           <span class="mg-goal">${this._goalText()}</span>

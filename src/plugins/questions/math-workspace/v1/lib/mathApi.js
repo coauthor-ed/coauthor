@@ -11,21 +11,32 @@ import { ErrorReporter } from '../../../../../core/ErrorReporter.js';
 let api = null;
 let loading = null;
 let fallback = false;
+// A failed module import is cached by the browser for that URL: a retry after a double failure
+// asks for a fresh URL (?retry=N) so it really goes back to the network.
+let tries = 0;
 
 export function loadMathApi() {
   if (api) return Promise.resolve(api);
   if (!loading) {
     loading = (async () => {
+      const q = tries ? `?retry=${tries}` : '';
       try {
-        const m = await import('core/math/index.js');
+        const m = await import(`core/math/index.js${q}`);
         await m.loadMath();
         api = m;
       } catch (err) {
         console.warn('[math-workspace] math core unavailable, using thin fallback', err);
-        const f = await import('./fallbackMath.js');
-        await f.loadMath();
-        api = f;
-        fallback = true;
+        try {
+          const f = await import(`./fallbackMath.js${q}`);
+          await f.loadMath();
+          api = f;
+          fallback = true;
+        } catch (err2) {
+          // Both failed (line dropped, no SW yet): forget this attempt so the next call tries again.
+          loading = null;
+          tries++;
+          throw err2;
+        }
       }
       return api;
     })();

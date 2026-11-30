@@ -1,0 +1,35 @@
+{
+ "id": "blk-l04-s02",
+ "type": "poe-predict@1",
+ "promptRef": "blocks/landing-mm.md",
+ "options": [
+  {
+   "id": "a",
+   "text": "kitten",
+   "feedback": {
+    "en": "Kitten is a sensible guess, yet it reaches only 0.43. Dog is the nearest word to cat, with a closeness of 0.68. Closeness compares two lists: its top value is 1, and higher means more alike. The nearest word is not always the word closest in meaning."
+   }
+  },
+  {
+   "id": "b",
+   "text": "dog",
+   "feedback": {
+    "en": "Yes. Dog is the nearest word to cat, with a closeness of 0.68, while kitten reaches only 0.43. Closeness compares two lists: its top value is 1, and higher means more alike. The nearest word is not always the word closest in meaning."
+   }
+  },
+  {
+   "id": "c",
+   "text": "tiger",
+   "feedback": {
+    "en": "Not tiger. Dog is the nearest word to cat, with a closeness of 0.68, and kitten reaches only 0.43. Closeness compares two lists: its top value is 1, and higher means more alike. The nearest word is not always the word closest in meaning."
+   }
+  }
+ ],
+ "correctOptionId": "b",
+ "deferVerdict": false,
+ "authoring": {
+  "status": "human-approved",
+  "flags": [],
+  "reviewedAt": "2026-10-31T17:30:04.291Z"
+ }
+}

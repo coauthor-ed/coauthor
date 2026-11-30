@@ -8,6 +8,7 @@ import { LookManager } from '../../core/LookManager.js';
 import '../components/NeedsUpdateNotice.js';
 import { loadCourseManifest, bundleNeedsNewerEngine } from '../../core/courseManifest.js';
 import { slideTitleOf, stripLeadingHeading, leadingHeading } from '../../core/markdown/slideTitle.js';
+import { fillRecallText } from '../../core/metacog/recallSlot.js';
 import '../components/ProgressBar.js';
 import { btn3dStyles } from '../sharedStyles.js';
 import { showConfirm } from '../components/dialogs.js';
@@ -22,6 +23,7 @@ import { iconArrowLeft, iconArrowRight, iconStar, iconCheck, iconFlag, iconOffli
 import { OfflineAvailability } from '../../core/OfflineAvailability.js';
 import { splitSteps } from '../../core/markdown/splitSteps.js';
 import { tr } from '../../core/i18nProvider.js';
+import { tryCardId, landingConfig, continueToLesson } from '../first/firstVisit.js';
 import { iconBack as ICON_BACK, iconHome as ICON_HOME, iconPrev as ICON_PREV, iconNext as ICON_NEXT, iconAutoplay } from '../icons/navIcons.js';
 import { NarrationPacer } from '../../engines/lesson/NarrationPacer.js';
 import { checkSidecarShape, FOCUS_RATES, captionPhrases, phraseAt, wordSpans } from '../../core/narration/narrationModel.js';
@@ -29,7 +31,9 @@ import { getVoicePref, setVoicePref, narrateKey, courseNarrateKey, getCourseNarr
   getFocusPref, setFocusPref, getFocusRate, setFocusRate, shouldOfferFocus, markFocusOffered } from '../../core/narration/voicePref.js';
 import { readCourseMeta } from '../../core/courseMeta.js';
 import { A11yAnnouncer } from '../../core/A11yAnnouncer.js';
-import '../components/NarrationUi.js';
+import { signalsOf, answerTextOf } from '../../core/branching/route.js';
+import '../components/NarrationUi.js'; // defines <narration-strip>
+import '../components/thinking/ChapterCheckButton.js'; // C1: the 2-minute check after the chapter's last lesson
 
 // "Narrate": a headphones mark, for the toggle shown only when a lesson has narrationRef.
 const ICON_NARRATE = html`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.6"/></svg>`;
@@ -307,6 +311,70 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       color: var(--text-muted);
       margin-bottom: 2px;
     }
+    /* Side trip (Q-135a): while a detour runs, the crumb (or plain's eyebrow)
+       says the learner has left the main path, and what for. */
+    .trip-cue {
+      display: flex; align-items: center; gap: 6px; min-width: 0;
+      margin-top: 0; color: var(--primary-text);
+    }
+    .lesson-head .crumb.trip-cue { color: var(--primary-text); }
+    .trip-cue .trip-ic { flex: none; width: 1.2em; height: 1.2em; }
+    .trip-cue > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* The step count stays whole on a phone; only the label shortens. */
+    .trip-cue > .trip-where { flex: none; overflow: visible; }
+
+    /* "What if...?" chips (Q-135a): under the slide, before the chrome's
+       bottom padding (the slide gives that padding over to the row). Flat
+       chips with a solid lip, read through the shape tokens like an ask
+       beat's options, so plain flattens them and comic slants them. */
+    #block-container:has(~ .whatif) { padding-bottom: var(--space-3); }
+    /* Maths pattern line (P-086): the same slip on 3+ questions, said once
+       under the slide. A quiet note, not an alert: no icon, no colour fill. */
+    #block-container:has(~ .idea-pattern) { padding-bottom: var(--space-3); }
+    .idea-pattern {
+      margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3);
+      max-width: 46rem; box-sizing: border-box;
+      font-size: 0.92rem; line-height: 1.45; color: var(--text-main);
+      background: var(--bg-panel); border-left: 4px solid var(--accent-amber);
+      border-radius: var(--radius-sm);
+    }
+    :host([data-look="plain"]) .idea-pattern { background: none; border-left-width: 2px; padding-left: var(--space-3); }
+    .whatif {
+      min-width: 0;
+      padding-bottom: max(var(--space-2), calc(var(--lesson-chrome-bottom, 0px) + var(--space-2) - var(--shell-main-pad-bottom, var(--space-4))));
+    }
+    :host([data-look="plain"]) .whatif { padding-bottom: calc(var(--lesson-chrome-bottom, 0px) + var(--space-2)); }
+    .whatif-k { margin: 0 0 var(--space-2); font-size: 0.85rem; font-weight: var(--fw-strong); color: var(--text-muted); }
+    .whatif-row { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-width: 0; }
+    .whatif-chip {
+      display: inline-flex; align-items: center; gap: var(--space-2);
+      max-width: 100%; min-height: 44px; box-sizing: border-box;
+      margin-bottom: 3px; /* room for the lip */
+      padding: 0.55rem 1rem 0.55rem 0.6rem; text-align: left; cursor: pointer;
+      font: inherit; font-family: var(--font-family); font-weight: var(--fw-medium, 600); font-size: 0.95rem;
+      color: var(--text-main); background: var(--bg-surface);
+      border: var(--rule-w, 2px) solid var(--border-color);
+      border-radius: var(--radius-md, 12px);
+      box-shadow: var(--lip) var(--lip-color);
+      overflow-wrap: anywhere;
+      transition: transform var(--motion-fast, 120ms) ease-out, border-color var(--motion-fast, 120ms),
+                  background-color var(--motion-fast, 120ms), box-shadow var(--motion-fast, 120ms);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .whatif-chip:hover { border-color: var(--border-hover); background: var(--bg-base); }
+    .whatif-chip:active { transform: translateY(var(--option-press, var(--press-travel-sm, 3px))); box-shadow: none; }
+    .whatif-chip:focus-visible { outline: var(--focus-ring, 3px solid var(--primary-color)); outline-offset: var(--focus-ring-offset, 2px); }
+    .whatif-ic {
+      flex: none; display: grid; place-items: center;
+      width: 24px; height: 24px; border-radius: var(--radius-pill);
+      background: var(--primary-light); color: var(--primary-text);
+      font-weight: var(--fw-heavy); font-size: 0.85rem; line-height: 1;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .whatif-chip { transition: none; }
+      .whatif-chip:active { transform: none; }
+    }
+
     .lesson-head h1 {
       font-size: 1.35rem;
       line-height: var(--lh-tight);
@@ -366,6 +434,22 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     .off-chip.away { color: var(--text-main); border-style: dashed; }
     :host([data-look="plain"]) .off-chip { border-radius: var(--radius-sm, 4px); font-weight: 600; }
 
+    /* C2: the surprise card found on a confident miss (spec 3.1.1). An overlay
+       under the lesson head, out of the way of the answer and its feedback;
+       it needs no tap, so taps pass through it. */
+    surprise-drop.surprise-float {
+      position: fixed;
+      z-index: 40;
+      top: calc(var(--lesson-sticky-header-h, 0px) + var(--space-3));
+      right: var(--space-4);
+      width: min(420px, calc(100vw - 2 * var(--space-4)));
+      margin: 0;
+      pointer-events: none;
+      filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--text-main) 18%, transparent));
+    }
+    @media (max-width: 600px) {
+      surprise-drop.surprise-float { right: var(--space-4); left: var(--space-4); width: auto; }
+    }
     /* ── Bottom action bar (prototype A's .actionbar). Fixed rather than
        sticky so it is always one reach away, whatever the slide's height;
        its measured height is published as --lesson-chrome-bottom (see
@@ -633,6 +717,25 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     :host([data-look="plain"]) .nav-prev { background: transparent; box-shadow: none; }
     :host([data-look="plain"]) .kbd-hint { font-weight: 500; }
     :host([data-look="plain"]) .kbd-hint kbd { border-width: 1px; padding: 1px 6px; }
+    /* Phone: the plain sizes above would beat the narrow rules (P-077: Check
+       answer squeezed to two clipped lines, Skip pushed past the edge). Check
+       grows, Skip keeps its own width, labels stay on one line. */
+    @media (max-width: 600px) {
+      :host([data-look="plain"]) .action-bar .btn-lg { padding: 11px 14px; font-size: 0.95rem; white-space: nowrap; }
+      :host([data-look="plain"]) .nav-next { min-width: 0; }
+      :host([data-look="plain"]) .nav-check { flex: 1 1 auto; }
+      :host([data-look="plain"]) .nav-check + .nav-next { flex: 0 0 auto; }
+    }
+    @media (max-width: 480px) {
+      :host([data-look="plain"]) .nav-check + .nav-next .arrow { display: none; }
+    }
+    @media (max-width: 400px) {
+      :host([data-look="plain"]) .nav-check-more { display: none; }
+      :host([data-look="plain"]) .action-bar .btn-lg { padding: 11px 12px; }
+    }
+    @media (max-width: 340px) {
+      :host([data-look="plain"]) .action-bar .btn-lg { padding: 11px 8px; }
+    }
 
     /* ── Story (prototype v2 b/) ─────────────────────────────────────── */
     :host([data-lesson-mode="story"]) .lesson-head .crumb {
@@ -829,6 +932,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     .compact-controls .icon-btn[aria-pressed="true"] {
       background: var(--reveal-scrim-strong);
     }
+    /* Sideways phone (24): the rail's own Check, the bottom bar's Check is hidden there. */
+    .compact-controls .icon-btn.rail-check {
+      background: var(--accent-teal);
+      color: var(--on-accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-teal) 35%, transparent);
+    }
+    .compact-controls .icon-btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 
     @media (max-height: 600px) and (orientation: landscape) {
       .full-header, .lesson-head, .action-bar, .turn-hint,
@@ -997,6 +1107,50 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         max-width: none;
         padding: 3px calc(64px + env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
       }
+      /* Comic Focus on a phone held sideways (owner r8): no floating rail over
+         the page; Home joins the bottom bar's round buttons, and the page
+         takes the full width. */
+      :host([data-look="comic"][focus-on]) .compact-controls { display: none; }
+      :host([data-look="comic"][focus-on]) .content-area { padding-right: 0; }
+      :host([data-look="comic"][focus-on]) .narr-bar .narr-inner { padding-right: calc(10px + env(safe-area-inset-right)); }
+    }
+    /* Comic Focus on a phone held sideways (owner r10). The nav is one
+       compact row (narration-strip compact: Back, Next, More) in the
+       bottom-right corner on every slide. A slide with a side column (a
+       picture, words or scene panel, its line beside it) has the row at the
+       column's foot and no bar, so the panel takes the full height
+       (host side-nav; the column's least width is comicSideW()). A card
+       with no column (a question, a predict, a game) gets a slim bottom bar
+       under the same row. */
+    @media (max-height: 500px) and (orientation: landscape) {
+      /* Every pixel counts sideways: the page keeps an 8 px gutter (plus the notch), not the desk's 3 % margins. */
+      :host([data-look="comic"][focus-on]) {
+        max-width: none; width: auto; align-self: stretch;
+        /* AppShell's main keeps 16 px each side: half of it is given back. */
+        margin-left: calc(env(safe-area-inset-left) - 8px); margin-right: calc(env(safe-area-inset-right) - 8px);
+      }
+      :host([data-look="comic"][focus-on]) .sticky-header { padding: 3px 0 3px; }
+      :host([data-look="comic"][focus-on]) .content-area { padding-top: 5px; }
+      :host([data-look="comic"][focus-on]) .narr-bar .narr-inner {
+        padding: 4px calc(8px + env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+      }
+      :host([data-look="comic"][focus-on]) .narr-bar .narr-check { min-height: 44px; padding: 8px 16px; margin: 0 4px 0 0; white-space: nowrap; }
+      :host([data-look="comic"][focus-on][side-nav]) .action-bar.narr-bar {
+        left: auto; right: calc(8px + env(safe-area-inset-right)); bottom: calc(7px + env(safe-area-inset-bottom));
+        width: 192px; border-top: 0; background: none;
+      }
+      :host([data-look="comic"][focus-on][side-nav]) .narr-bar .narr-inner { padding: 0; }
+      /* Every other look in Focus sideways (2026-11-27): the same compact row; Home and
+         Read instead (Focus off) are in its More menu, so the floating rail goes and the
+         page takes the full width. */
+      :host([focus-on][compact-nav]) .compact-controls { display: none; }
+      /* ...and the page is exactly the view's height (the theatre's own calc keeps 16 px): no scroll, so the frame's top never slides under the view's edge. */
+      :host([focus-on][compact-nav]) .content-area { padding-right: 0; padding-top: 5px; padding-bottom: calc(var(--lesson-chrome-bottom, 0px) + 1px); }
+      :host([focus-on][compact-nav]) .sticky-header { padding: 3px 0 3px; }
+      :host([focus-on][compact-nav]) .narr-bar .narr-inner {
+        padding: 4px calc(8px + env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+      }
+      :host([focus-on][compact-nav]) .narr-bar .narr-check { min-height: 44px; padding: 8px 16px; margin: 0 4px 0 0; white-space: nowrap; }
     }
   `];
 
@@ -1006,6 +1160,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     _currentBlockIndex: { type: Number, state: true },
     _totalBlocks: { type: Number, state: true },
     _isComplete: { type: Boolean, state: true },
+    _tryCont: { state: true },
+    _tryBusy: { type: Boolean, state: true },
+    _tryError: { type: String, state: true },
     _error: { type: String, state: true },
     _needsUpdate: { type: Boolean, state: true },
     _nextLessonRef: { type: String, state: true },
@@ -1167,7 +1324,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // Each mounted slide: its title, for the plain look's head.
     this._beatChangedListener = ({ lessonId, current } = {}) => {
       if (!this._engine || lessonId !== this._engine.lessonId) return;
-      this._slideTitle = slideTitleOf(current) || '';
+      // A detour title may say "You wrote {{recall:q}}": the plain head shows it filled, like the body.
+      this._slideTitle = fillRecallText(slideTitleOf(current) || '', (id) => this._engine?.recallText?.(id));
       // Narrated: the slide's title is shown, never spoken (a fading overlay;
       // under plain too, whose head drops it while narrated).
       const prompt = current?.prompt?.en ?? current?.prompt;
@@ -1178,11 +1336,26 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this._slideDeck = (typeof deck === 'string' ? deck : deck?.en) || '';
     };
     EventBus.on('lesson:beat-changed', this._beatChangedListener);
+    // C2: a surprise card found on this lesson's answer (thinkingLog 'thinking:surprise-found').
+    this._surpriseListener = (e) => this._onSurpriseFound(e);
+    EventBus.on('thinking:surprise-found', this._surpriseListener);
+    // A block's Focus steps changed after the pacer split the beat (r5).
+    this._rephraseListener = () => this._narr?.rephrase?.();
+    EventBus.on('narration:rephrase', this._rephraseListener);
+    // A block's side column came or went (an ask beat, a scene mounted late): the compact row follows (owner r10).
+    this._sideColListener = () => this._syncSideNav();
+    EventBus.on('lesson:side-column', this._sideColListener);
     EventBus.on('offline:availability', this._onAvail);
     EventBus.on('offline:network', this._onNet);
     this._online = OfflineAvailability.online();
     this._narrowMq?.addEventListener('change', this._onNarrow);
     this._phoneMq?.addEventListener?.('change', this._onPhone);
+    // Comic Focus sideways (owner r8/r9): Home in the row, and (short) the nav as a side cluster.
+    if (!this._landMqs && typeof window !== 'undefined' && window.matchMedia) {
+      this._landMqs = [window.matchMedia('(max-height: 600px) and (orientation: landscape)'), window.matchMedia('(max-height: 500px) and (orientation: landscape)')];
+      this._onLandMq = () => { this.requestUpdate(); this.updateComplete.then(() => this._publishSideNav?.()); };
+    }
+    for (const mq of this._landMqs || []) mq.addEventListener?.('change', this._onLandMq);
 
     // A plugin that knows its question is solved (math-workspace@1 when every
     // part reaches its goal) asks for the Check itself, so a "Solved!" board
@@ -1194,6 +1367,14 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       if (this._canCheck()) this._handleCheck();
     };
     EventBus.on('question:request-check', this._requestCheckListener);
+    // A question whose Check availability changed by itself (mcq-single@2's
+    // recall gate opening, Q-135c) asks the bar to look again at _canCheck().
+    this._checkStateListener = ({ questionId } = {}) => {
+      const el = this._engine?._mountedEl;
+      if (!el || (questionId && el._data?.id !== questionId)) return;
+      this.requestUpdate();
+    };
+    EventBus.on('question:check-state', this._checkStateListener);
 
     // Keyboard advance. Once clicking is the primary verb of a lesson, having
     // to aim at a button for every beat is the wrong ergonomics — and there was
@@ -1215,6 +1396,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   disconnectedCallback() {
+    if (this._offerTapAway) { this.removeEventListener('click', this._offerTapAway, true); this._offerTapAway = null; }
     if (this._fsStop) {
       window.removeEventListener('wheel', this._fsStop);
       window.removeEventListener('touchmove', this._fsStop);
@@ -1231,6 +1413,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._dialogAbort?.abort();
     EventBus.off('lesson:header-action', this._headerActionListener);
     EventBus.off('lesson:beat-changed', this._beatChangedListener);
+    EventBus.off('thinking:surprise-found', this._surpriseListener);
+    this._surpriseDrop?.remove();
+    this._surpriseDrop = null;
+    EventBus.off('narration:rephrase', this._rephraseListener);
+    EventBus.off('lesson:side-column', this._sideColListener);
     EventBus.off('offline:availability', this._onAvail);
     EventBus.off('offline:network', this._onNet);
     this._unwatchOffline?.();
@@ -1238,12 +1425,16 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._offLessonId = null;
     this._narrowMq?.removeEventListener('change', this._onNarrow);
     this._phoneMq?.removeEventListener?.('change', this._onPhone);
+    for (const mq of this._landMqs || []) mq.removeEventListener?.('change', this._onLandMq);
     EventBus.off('question:request-check', this._requestCheckListener);
+    EventBus.off('question:check-state', this._checkStateListener);
     // Tells AppShell's merged bar to stop showing this lesson's controls
     // immediately — its own route-changed safety net covers the same case,
     // but this is the direct signal and fires first.
     EventBus.emit('lesson:header-nav', { active: false });
     document.documentElement.style.removeProperty('--shell-main-pad-top');
+    if (this._compactPad) { this._compactPad = false; document.documentElement.style.removeProperty('--shell-main-pad-bottom'); }
+    this._sideWas = this._compactWas = undefined;
     window.removeEventListener('keydown', this._keyListener);
     this.removeEventListener('touchstart', this._touchStartListener);
     this.removeEventListener('touchend', this._touchEndListener);
@@ -1308,7 +1499,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       // content-block sizes its simulation from this value but only re-renders
       // on its own column/window resizes; on a fresh lesson start the first
       // slide mounts before this is published, so it stayed oversized.
-      if (prevTotal !== `${total}px`) window.dispatchEvent(new CustomEvent('lesson-chrome-changed'));
+      // ...and a head that is not pinned still moves the slide's top when its own height changes
+      // (Focus folds the lesson head away): blocks that fill the view below it measure again.
+      const rawH = cur?.offsetHeight || 0;
+      const moved = rawH !== this._headRawH;
+      this._headRawH = rawH;
+      if (prevTotal !== `${total}px` || moved) window.dispatchEvent(new CustomEvent('lesson-chrome-changed'));
       // Short landscape: .content-area keeps a fixed 64px right gutter for the
       // floating .compact-controls rail. --lesson-chrome-right is what the rail
       // really covers (viewport right edge to its left edge), so a block that
@@ -1365,8 +1561,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // Space on a focused button is that button's own activation.
     if (e.key === ' ' && tag === 'button') return;
 
-    // The comic look's Focus (its only view, D54) turns the page with Space, as the page view did.
-    if (e.key === ' ' && this._narr?.focus && this._focusLocked()) {
+    // Focus (pilot 2026-11-26; the comic look's only view, D54): Space is Next, as the page view did.
+    if (e.key === ' ' && this._narr?.focus) {
       e.preventDefault();
       this._narrNext(true);
       return;
@@ -1423,6 +1619,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const dy = e.changedTouches[0].clientY - this._touchStartY;
     if (Math.abs(dx) < SWIPE_THRESHOLD_PX) return;
     if (Math.abs(dx) < Math.abs(dy) * SWIPE_AXIS_RATIO) return;
+    // Focus (pilot 2026-11-26): a swipe steps phrases, as Next and Back do.
+    if (this._narr?.focus) { if (dx < 0) this._narrNext(true); else this._narrPrev(); return; }
     if (dx < 0) this._handleAdvanceOrNextLesson();
     else this._handleRetreatOrPrevLesson();
   }
@@ -1433,11 +1631,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this.toggleAttribute('narr-on', !!this._narrOn);
       // ...and the shell's own top padding over the slim head (plain, desktop).
       const rootStyle = document.documentElement.style;
-      if (this._narrOn && this.look === 'plain' && !this._narrow) rootStyle.setProperty('--shell-main-pad-top', '4px');
+      if (this._compactPad) { /* _syncSideNav holds it (comic Focus sideways) */ }
+      else if (this._narrOn && this.look === 'plain' && !this._narrow) rootStyle.setProperty('--shell-main-pad-top', '4px');
       else rootStyle.removeProperty('--shell-main-pad-top');
     }
     // The same lesson reopened under another module (its module decides the
     // forced look and mode, and the next/previous links) is a fresh start too.
+    if (changedProperties.has('lessonId')) this._loadTryCard();
     if ((changedProperties.has('lessonId') || (changedProperties.has('moduleId') && this._engine)) && this.lessonId) {
       await this._initEngine();
     } else if (
@@ -1464,6 +1664,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       if (toOther) await this._swapSlide(seek);
       else await seek();
     }
+    if ((changedProperties.has('_focusOffer') || changedProperties.has('_stepState')) && this._offerShows()) markFocusOffered(this.profileId);
+    if (changedProperties.has('_focusOffer') || changedProperties.has('_stepState')) this._armOfferTapAway();
     // A new block mounted (an intra-block beat change leaves
     // `_currentBlockIndex` untouched, per its own property doc comment
     // above) — scroll it into view the same way ProgressiveDisclosureMixin
@@ -1484,6 +1686,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this._focusSettle();
     }
     if (changedProperties.has('_focusOn')) this.toggleAttribute('focus-on', !!this._focusOn);
+    this._syncSideNav();
     // The comic look (or story mode) can arrive after the first block: a phone then goes into Focus.
     if ((changedProperties.has('look') || changedProperties.has('lessonMode')) && this._engine && !(this._narr && !this._narr.focus)) {
       if (this._comicPhone() || (this._narr?.focus && !getFocusPref(this.profileId))) this._comicPhoneSync();
@@ -1524,16 +1727,22 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._actionBarRO?.disconnect();
     this._actionBarEl = bar;
     const publish = () => {
-      const h = bar ? bar.offsetHeight : 0;
+      // The side cluster (owner r9) takes no height from the page: its height is the words' floor in the column.
+      const side = !!bar && this._sideNav();
+      const h = bar && !side ? bar.offsetHeight : 0;
       const root = document.documentElement;
+      const prevSide = root.style.getPropertyValue('--lesson-side-nav-h');
+      const sideH = side ? `${bar.offsetHeight}px` : '0px';
+      root.style.setProperty('--lesson-side-nav-h', sideH);
       const prev = root.style.getPropertyValue('--lesson-chrome-bottom');
       root.style.setProperty('--lesson-chrome-bottom', `${h}px`);
-      if (prev !== `${h}px`) window.dispatchEvent(new CustomEvent('lesson-chrome-changed'));
+      if (prev !== `${h}px` || prevSide !== sideH) window.dispatchEvent(new CustomEvent('lesson-chrome-changed'));
     };
     if (bar) {
       this._actionBarRO = new ResizeObserver(publish);
       this._actionBarRO.observe(bar);
     }
+    this._publishSideNav = publish;
     publish();
   }
 
@@ -1577,6 +1786,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._error = null;
     this._needsUpdate = false;
     this._isComplete = false;
+    this._surpriseHeld = 0; // C2: cards found while narrated, told once on the end screen
     this._currentBlockIndex = 0;
     this._prevBlockIndex = null;
     this._totalBlocks = 1;
@@ -1596,6 +1806,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     await this.updateComplete;
 
     const seq = ++this._initSeq;
+    this._narrFailed = false; // Q-132: this lesson's sidecar has not failed (yet)
     try {
       // A lesson opened outside a module context belongs to no story-only
       // module; the module branch below re-forces before the engine mounts.
@@ -1695,8 +1906,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         this._autoplay = on;
         // The timer and the narration are two ways of pacing one cursor: one at a time.
         // Focus is the comic look's only view on a phone: the timer gives way there instead.
-        if (on && (this._focusLocked() || this._comicAudio)) { this._engine?.setAutoplay(false); return; }
-        if (on && this._narr?.focus) { this._stopFocus({ remember: true }); return; }
+        // Focus (pilot 2026-11-26): autoplay is Focus's own pacing, never the timer,
+        // and never leaves Focus (comic Focus-locked included).
+        if (on && this._narr?.focus) { this._engine?.setAutoplay(false); this._setFocusAuto(true); return; }
+        if (on && this._comicAudio) { this._engine?.setAutoplay(false); return; }
         if (on && this._narr?.narrated) this._narr.setNarrated(false);
       };
 
@@ -1712,7 +1925,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
 
       const startAtEnd = this._pendingStartAtEnd;
       this._pendingStartAtEnd = false;
+      // A passed module entry check lets the learner skip the slides it named
+      // (each keeps a challenge question). Decided in core/metacog/modulePlan.js.
+      const compress = await this._compressFromModuleCheck();
       await this._engine.init({
+        compress,
         startAtEnd,
         blockIndex: this.blockIndex,
         nodeId: this.nodeId,
@@ -1737,14 +1954,17 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       }
 
       // Focus mode (Q-105): opt-in per profile; a narrated lesson the learner
-      // narrates stays narrated. A phone held upright is offered it once.
+      // narrates stays narrated (and Focus there IS narrated, Q-132: see
+      // _narrationWanted). A phone held upright is offered it once.
       // The comic look on a phone reads in Focus only (Q-106 r3): never saved as the learner's choice.
       const focusing = !narrating && (getFocusPref(this.profileId) || this._comicPhone());
       if (focusing) this._startFocus(this._engine, seq);
       else {
         this._focusClassic(false);
-        if (!narrating && shouldOfferFocus(this.profileId, { phonePortrait: !!window.matchMedia?.(PHONE_PORTRAIT_MQ).matches })) {
-          markFocusOffered(this.profileId);
+        // Not in a try lesson (D59): it would cover slide 1 of a 3-slide
+        // example. Not marked as offered, so the first real lesson offers it.
+        if (!narrating && !this._hasNarration() && !tryCardId(this.lessonId) && shouldOfferFocus(this.profileId, { phonePortrait: !!window.matchMedia?.(PHONE_PORTRAIT_MQ).matches })) {
+          // Waits for a slide that is not a question; counted as offered when it shows.
           this._focusOffer = true;
         }
       }
@@ -1784,6 +2004,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    */
   _syncUrl(pos) {
     if (!pos || !this.lessonId) return;
+    // Left the lesson (Back to home / all examples): a late position change
+    // from the old engine must not write the lesson URL over the new route.
+    if (!this.isConnected || !window.location.hash.startsWith('#/lesson/')) return;
+    // A side trip has no URL of its own: the URL keeps naming the fork's slide
+    // and a reload resumes the trip from saved progress (LessonEngine).
+    if (pos.detour) return;
     const key = pos.mode === 'flow' ? `node:${pos.nodeId}` : `block:${pos.blockIndex}`;
     const cleanRef = this.lessonId.replace(/^\//, '');
     const params = new URLSearchParams();
@@ -1821,6 +2047,39 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    * re-read something already seen is never a "you're about to lose this"
    * moment the way skipping forward past an unanswered question is.
    */
+  /**
+   * The sideways rail's Next (24): with an answer picked but not checked it
+   * checks it (the path the bottom bar's Check takes) instead of offering
+   * Skip; nothing picked keeps the usual skip confirm.
+   */
+  _handleCompactNext() {
+    if (this._stepState?.done && this._canCheck() && this._hasPick()) return this._handleCheck();
+    return this._handleNext();
+  }
+
+  /** The sideways rail shows Check: a question waits for it and no answer panel draws its own (plain). Autoplay steps aside for it. */
+  _showRailCheck() { return !this._narrOn && this._canCheck() && !this._offerPanelCheck(); }
+
+  /** The mounted question holds an answer: its own hasPendingAnswer() if any, else any filled leaf in getResponse(). */
+  _hasPick() {
+    const el = this._engine?._mountedEl;
+    if (!el) return false;
+    try {
+      if (typeof el.hasPendingAnswer === 'function') return !!el.hasPendingAnswer();
+      if (typeof el.getResponse !== 'function') return false;
+      const skip = new Set(['mode', 'evaluated']);
+      const filled = (v, d) => {
+        if (v == null || v === false || d > 6) return false;
+        if (typeof v === 'string') return v.trim() !== '';
+        if (typeof v === 'number' || v === true) return true;
+        if (Array.isArray(v)) return v.some((x) => filled(x, d + 1));
+        if (typeof v === 'object') return Object.entries(v).some(([k, x]) => !skip.has(k) && filled(x, d + 1));
+        return false;
+      };
+      return filled(el.getResponse(), 0);
+    } catch { return false; }
+  }
+
   async _handleNext() {
     if (!this._engine) return;
     // `_stepState.done` — no more of the mounted block's *own* beats left to
@@ -2049,8 +2308,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       if (!seg?.text) return '';
       const words = seg.words || [];
       if (!words.length) return String(seg.text);
-      const phrases = captionPhrases(seg);
-      const [a, b] = phrases[phraseAt(phrases, Math.max(0, st.wordIndex))] || [0, words.length - 1];
+      const phrases = st.focus && st.phrases?.length ? st.phrases : captionPhrases(seg);
+      const k = st.focus && st.phrases?.length ? Math.min(Math.max(0, st.phrase), phrases.length - 1) : phraseAt(phrases, Math.max(0, st.wordIndex));
+      const [a, b] = phrases[k] || [0, words.length - 1];
       const spans = wordSpans(seg.text, words);
       return String(seg.text).slice(spans[a][0], spans[b][1]).trim();
     } catch { return ''; }
@@ -2129,8 +2389,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       if (seq !== this._initSeq || engine !== this._engine) return;
       if (want) {
         this._narr.setNarrated(true);
-        // Opened narrated by the course's preference: its clips are worth fetching.
-        if (!turnOn && this._narrPreferred) EventBus.emit('narration:wanted', { lessonId: engine.lessonId, profileId: this.profileId });
+        // Opened narrated by the course's preference (or by Focus, Q-132): its clips are worth fetching.
+        if (!turnOn && (this._narrPreferred || this._narrViaFocus)) EventBus.emit('narration:wanted', { lessonId: engine.lessonId, profileId: this.profileId });
       }
     } catch (e) {
       console.warn('narration could not be loaded', e);
@@ -2147,8 +2407,12 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    */
   _narrationFailed(engine, seq) {
     if (seq !== this._initSeq || engine !== this._engine || this._narr) return;
+    // Q-132: from here on this lesson has no narration: no Narrate button
+    // comes back, and Focus is offered on its own again (silent, no audio UI).
+    this._narrFailed = true;
     this._narrAvail = false;
     this._narrOn = false;
+    this.requestUpdate();
     if (getFocusPref(this.profileId) || this._comicPhone()) this._startFocus(engine, seq);
   }
 
@@ -2156,11 +2420,27 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._narrUnsub = this._narr.subscribe((st) => {
       this._narrOn = st.narrated && !st.ended;
       if (st.narrated !== this._narrWas) { this._narrWas = st.narrated; this._comicNarrSync(); }
-      if (!this._narrOn || !st.playing || (st.waiting && st.waiting !== 'beat')) this._setNarrCalm(false);
+      if (!this._narrOn || !st.playing || (st.waiting && st.waiting !== 'beat' && st.waiting !== 'phrase')) this._setNarrCalm(false);
       this._applyNarrReading(st);
       this._applyNarrHold(st);
+      // The slide (or its beat) may have gained or lost its side column (owner r10).
+      this._syncSideNav();
+      const ans = !!st.focus && st.waiting === 'answer';
+      if (ans && !this._ansWas) this._revealAnswer();
+      this._ansWas = ans;
     });
   }
+
+  /**
+   * Focus on a phone held sideways (2026-11-27): the prompt has been read and the bar says
+   * "Answer to continue", but a predict card's options and Submit sat under the fold with
+   * nothing to say so. The page scrolls just far enough to bring the foot of the question
+   * (where its answer area is) above the bar; a question that already fits does not move.
+   */
+  _revealAnswer() {
+    if (this._compactNav()) this._focusSettle();
+  }
+
 
   // ── Focus mode (Q-105, owner D39) ─────────────────────────────────────
   //
@@ -2193,6 +2473,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         focus: true,
         bus: EventBus,
         rate: getFocusRate(this.profileId, FOCUS_RATES),
+        // Focus pacing (pilot 2026-11-26): the remembered autoplay choice; phrases as the view shows them.
+        auto: this._autoplayPref(),
+        phrasing: (seg) => this._focusPhrasing(seg),
       });
       this._focusOn = true;
       this._focusOffer = false;
@@ -2236,8 +2519,22 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (!main) return;
     const sticky = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-sticky-header-h')) || 0;
     const top = main.getBoundingClientRect().top + (parseFloat(getComputedStyle(main).paddingTop) || 0);
-    const dy = Math.round(top - sticky - 6);
+    let dy = Math.round(top - sticky - 6);
+    // Waiting for an answer on a phone held sideways (2026-11-27): the foot of the question
+    // (its options, Submit) above the bar, rather than its top under the view's edge.
+    if (this._answerFirst()) {
+      const r = this._engine?._mountedEl?.getBoundingClientRect?.();
+      const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-chrome-bottom')) || 0;
+      if (r?.height) dy += Math.max(0, Math.round(r.bottom - dy - (window.innerHeight - bar - 8)));
+    }
     if (Math.abs(dy) > 2) window.scrollBy({ top: dy, behavior: 'instant' });
+  }
+
+  /** Focus sideways, the prompt read: the page shows the answer area first (_focusAlign). */
+  _answerFirst() {
+    // Only a block that commits its answer at its own foot (a predict's Submit): a question whose
+    // Check is in the bar keeps its stem in sight, its options scroll as before.
+    return this._compactNav() && this._narr?.state?.()?.waiting === 'answer' && !this._canCheck();
   }
 
   /** Ends Focus (Read instead, the head toggle, Narrate): the lesson reads as before. */
@@ -2247,7 +2544,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._destroyNarration();
     if (remember) setFocusPref(this.profileId, false);
     // A narrated lesson's Narrate button comes back (its sidecar loads on the first tap, Q-56).
-    if (this._engine?.lessonData?.narrationRef) this._narrAvail = true;
+    if (this._hasNarration()) this._narrAvail = true;
   }
 
   /** The head's Focus toggle (and the phone offer's "Try Focus"). */
@@ -2260,6 +2557,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       return;
     }
     if (this._narr?.narrated || !this._engine) return; // narrated already reads phrase by phrase
+    // Q-132 (D67): where the lesson has narration, Focus IS narrated mode.
+    if (this._hasNarration()) {
+      setFocusPref(this.profileId, true);
+      if (this._autoplay) this._engine.setAutoplay(false);
+      await this._toggleNarration();
+      return;
+    }
     if (this._narr) this._destroyNarration();
     setFocusPref(this.profileId, true);
     if (this._autoplay) this._engine.setAutoplay(false);
@@ -2297,6 +2601,62 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   _comicPhone() {
     const look = this.look || LookManager.getLook?.();
     return look === 'comic' && !!this.isStoryMode;
+  }
+
+  /** Comic Focus on a short landscape screen (owner r8): Home joins the strip, no floating rail. */
+  _comicSideways() {
+    return this._focusLocked() && !!this._landMqs?.[0]?.matches;
+  }
+
+  /** ...and on a phone-height one (owner r10): the strip is one compact row, Back, Next and a More menu. */
+  _compactNav() {
+    // Every look in Focus (2026-11-27): the full strip overflowed a sideways phone (Check under Skip).
+    return !!this._narr?.focus && !!this._landMqs?.[1]?.matches;
+  }
+
+  /**
+   * ...which sits at the foot of the slide's side column when the slide has
+   * one (a picture, words or scene panel with its line beside it: the page
+   * then gets the full height, owner r9). A card with no column (a question,
+   * a predict, a game) keeps the row in a slim bottom bar, in the same corner.
+   */
+  _sideNav() {
+    return this._compactNav() && !!this._engine?._mountedEl?.focusSideColumn?.();
+  }
+
+  /** The mounted slide's own scene tools for the compact More menu ({ open }), or null. */
+  _sceneTools() {
+    return (this._compactNav() && this._engine?._mountedEl?.sceneTools?.()) || null;
+  }
+
+  /** Does the caption overlay show this slide's words (so "Full text" has a box to fill)? A block that letters its own words steps them itself. */
+  _captionShowsWords() {
+    return !this._engine?._mountedEl?.showsOwnWords?.();
+  }
+
+  /** The host's side-nav / compact-nav attributes follow the slide (CSS places the bar by them); a flip re-renders and re-publishes the chrome. */
+  _syncSideNav() {
+    const side = this._sideNav();
+    const compact = this._compactNav();
+    if (side === this._sideWas && compact === this._compactWas) return;
+    this._sideWas = side;
+    this._compactWas = compact;
+    this.toggleAttribute('side-nav', side);
+    this.toggleAttribute('compact-nav', compact);
+    // Sideways the shell's own top and bottom padding go to the slide (a 390 px high view has none to spare).
+    const rootStyle = document.documentElement.style;
+    if (compact) {
+      rootStyle.setProperty('--shell-main-pad-top', '4px');
+      rootStyle.setProperty('--shell-main-pad-bottom', '0px');
+      this._compactPad = true;
+    } else if (this._compactPad) {
+      this._compactPad = false;
+      rootStyle.removeProperty('--shell-main-pad-bottom');
+      if (this._narrOn && this.look === 'plain' && !this._narrow) rootStyle.setProperty('--shell-main-pad-top', '4px');
+      else rootStyle.removeProperty('--shell-main-pad-top');
+    }
+    this.requestUpdate();
+    this.updateComplete.then(() => this._publishSideNav?.());
   }
 
   /** Focus is on and may not be turned off (the comic look, D54). */
@@ -2353,7 +2713,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (p) this._destroyNarration({ keepGuided: true });
     if (this._autoplay) e.setAutoplay(false);
     this._startFocus(e, this._initSeq).then(() => {
-      if (this._engine === e && e.lessonData?.narrationRef) this._narrAvail = true;
+      if (this._engine === e && this._hasNarration()) this._narrAvail = true;
       this.requestUpdate();
     });
   }
@@ -2367,17 +2727,60 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._focusOffer = false;
   }
 
+  /**
+   * P-094: while the phone offer shows, the first tap anywhere else in the lesson puts it away
+   * (as "Not now") and still reaches what it tapped (capture listener, never stops the event).
+   * The strip sits on the bottom bar, so a game's lower controls are reachable right after.
+   * A scroll is no tap: it leaves the offer up.
+   */
+  _armOfferTapAway() {
+    const want = this._offerShows();
+    if (want && !this._offerTapAway) {
+      this._offerTapAway = (e) => {
+        const path = e.composedPath?.() || [];
+        if (path.some((n) => n?.classList?.contains?.('focus-offer'))) return;
+        this._dismissFocusOffer();
+      };
+      this.addEventListener('click', this._offerTapAway, true);
+    } else if (!want && this._offerTapAway) {
+      this.removeEventListener('click', this._offerTapAway, true);
+      this._offerTapAway = null;
+    }
+  }
+
+  /**
+   * Q-132 (D67): this lesson has narration (a narrationRef whose sidecar has
+   * not failed). Focus and Narrated are then one choice, offered as Narrate
+   * only; a sidecar that fails (404, bad shape) brings the silent Focus back.
+   */
+  _hasNarration() {
+    return !!this._engine?.lessonData?.narrationRef && !this._narrFailed;
+  }
+
+  /** The Focus toggle, or nothing where narration stands in for it (Q-132). */
+  _showFocusToggle() {
+    if (this._focusLocked()) return false;
+    if (this._focusOn) return true;
+    return !this._narrOn && !this._hasNarration();
+  }
+
   _renderFocusBtn(cls = '') {
-    if (this._narrOn && !this._focusOn) return '';
-    if (this._focusLocked()) return '';
+    if (!this._showFocusToggle()) return '';
     const on = !!this._focusOn;
-    const label = on ? 'Focus is on: turn it off and read the whole slide' : 'Focus: read one phrase at a time';
+    const label = on
+      ? tr('focus.toggle_on_label', 'Focus is on: turn it off and read the whole slide')
+      : tr('focus.toggle_label', 'Focus: read one phrase at a time');
     return html`<button class="focus-toggle ${cls}" @click=${() => this._toggleFocus()} aria-pressed=${on ? 'true' : 'false'}
-      aria-label=${label} title=${label}>${ICON_FOCUS}<span class="nav-label">Focus</span></button>`;
+      aria-label=${label} title=${label}>${ICON_FOCUS}<span class="nav-label">${tr('focus.toggle', 'Focus')}</span></button>`;
+  }
+
+  /** The offer is up: never on a question slide, where it would cover the choices. */
+  _offerShows() {
+    return !!this._focusOffer && !this._narrOn && !this._hasNarration() && !this._stepState?.question;
   }
 
   _renderFocusOffer() {
-    if (!this._focusOffer || this._narrOn) return '';
+    if (!this._offerShows()) return '';
     return html`<div class="focus-offer" role="region" aria-label="Try Focus mode">
       <p><b>Small screen?</b> Focus shows one short phrase at a time, with the picture bigger. You can turn it off any time.</p>
       <div class="fo-acts">
@@ -2399,6 +2802,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     let pref = '';
     try { pref = bid ? readCourseMeta(await loadCourseManifest(bid)).narration.preferredMode : ''; } catch { pref = ''; }
     this._narrPreferred = pref;
+    // Q-132 (D67): Focus = narrated where narration exists. A remembered
+    // Focus opens a narrated lesson narrated, with audio, whatever an older
+    // narrate key (profile-wide or this course's) says: mapped here when
+    // read, nothing stored. "Read instead" there turns Focus off
+    // (_toggleNarration), so the learner's text choice still sticks.
+    this._narrViaFocus = getFocusPref(this.profileId);
+    if (this._narrViaFocus) return true;
     if (pref) {
       const own = getCourseNarrateChoice(this.profileId, bid);
       return own ? own === '1' : pref === 'narrated';
@@ -2446,6 +2856,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const on = !this._narr.narrated;
     this._narr.setNarrated(on);
     this._storeNarrateChoice(on);
+    // Q-132: here Focus and Narrated are one choice; reading instead ends both.
+    if (!on && getFocusPref(this.profileId)) setFocusPref(this.profileId, false);
     // Q-35: narrated now, so the clips are worth fetching for offline use.
     if (on) EventBus.emit('narration:wanted', { lessonId: this._engine?.lessonId, profileId: this.profileId });
   }
@@ -2467,7 +2879,46 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     else if (action === 'narrate') this._toggleNarration(); // comic Focus's Listen (Q-106 r5)
     else if (action === 'voice') this._setNarrationVoice(e.detail.voice);
     else if (action === 'flag') this._handleFlag();
-    else if (action === 'fulltext') { this._narrFull = !this._narrFull; this._applyNarrReading(p.state()); }
+    else if (action === 'home') this._handleFinish();
+    else if (action === 'fulltext') { this._narrFull = !this._narrFull; this._applyNarrReading(p.state()); p.rephrase?.(); }
+    else if (action === 'autoplay') this._setFocusAuto(!p.auto);
+    // Explore pause (Focus autoplay): the autoplay button's resume tap goes on at once.
+    else if (action === 'explore-resume') p.resumeExplore?.();
+    // Compact Focus's More menu (owner r10): the slide's own scene tools; opening the menu reads their state afresh.
+    else if (action === 'tools') { this._engine?._mountedEl?.toggleSceneTools?.(); this.requestUpdate(); }
+    else if (action === 'menu') this.requestUpdate();
+  }
+
+  /** The remembered autoplay choice (per profile; the lesson's Autoplay toggle). */
+  _autoplayPref() {
+    try { return localStorage.getItem(this._autoplayKey) === '1'; } catch { return false; }
+  }
+
+  /**
+   * Focus pacing (pilot 2026-11-26): the lesson's Autoplay toggle chooses it.
+   * On: phrases, beats and slides go on at reading pace; off: learner-paced,
+   * stop where it is and wait for Next. Remembered as autoplay always was.
+   */
+  _setFocusAuto(on) {
+    const p = this._narr;
+    if (!p?.focus) return;
+    p.setAuto(on);
+    this._autoplay = false; // the engine's timer stays off; Focus paces itself
+    try { localStorage.setItem(this._autoplayKey, p.auto ? '1' : '0'); } catch { /* non-fatal */ }
+    A11yAnnouncer.announce(p.auto ? 'Autoplay on: the reading goes on by itself' : 'Autoplay off: Next shows the next part');
+  }
+
+  /** How a Focus pacer splits a beat (its `phrasing`): as the caption does at
+   *  this size; the whole beat where the view shows it whole (Full text, and
+   *  the comic look, whose panels and Lens caption hold the beat's line). */
+  _focusPhrasing(seg) {
+    // "Full text" fills the caption overlay; a block that letters its own words keeps its steps (it would show only the first).
+    if (this._narrFull && this._captionShowsWords()) return { whole: true };
+    // A block that shows its words step by step (the comic Lens) gives its own steps.
+    const ranges = this._engine?.focusRanges?.(seg);
+    if (ranges) return { ranges };
+    if (this._comicPhone()) return { whole: true };
+    return null; // sentence steps (NarrationPacer focusSentences defaults)
   }
 
   // ── presenter mode (Q-90): mute, hold per beat, remote keys, blank ──────
@@ -2590,7 +3041,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   _applyNarrReading(st) {
     // A presenter hold (Q-90) reads like playing: the prose stays back.
     // Focus (Q-105): a card shows as is (quiet), never held back.
-    const on = !!(st?.narrated && !st.ended && st.playing && (!st.waiting || st.waiting === 'beat') && !this._narrFull && !st.quiet);
+    const on = !!(st?.narrated && !st.ended && st.playing && (!st.waiting || st.waiting === 'beat' || st.waiting === 'phrase') && !this._narrFull && !st.quiet);
     if (on === !!this._narrReading) return;
     this._narrReading = on;
     this._engine?.setNarrationReading?.(on);
@@ -2621,13 +3072,17 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       const cs = getComputedStyle(node);
       if (cs.touchAction === 'none' || cs.touchAction === 'pan-y' || cs.cursor === 'pointer' || cs.cursor === 'grab') return;
     }
+    // Focus (pilot 2026-11-26): a tap is Next (never skips a question).
+    if (this._narr.focus) { this._narrNext(true); return; }
     this._narr.toggle();
   }
 
   _renderNarrateBtn(cls = '') {
     if (!this._narrAvail) return '';
+    // Q-132: also the lesson's Focus, so it says what both give.
+    const label = tr('narration.narrate_label', 'Narrate: hear the lesson, one phrase at a time');
     return html`<button class="narr-toggle ${cls}" @click="${this._toggleNarration}" aria-pressed="false"
-      aria-label="Narrate this lesson" title="Narrate this lesson">${ICON_NARRATE}<span class="nav-label">Narrate</span></button>`;
+      aria-label=${label} title=${label}>${ICON_NARRATE}<span class="nav-label">${tr('narration.narrate', 'Narrate')}</span></button>`;
   }
 
   /** Where captions may go: the block's own narrationStage(), else (a
@@ -2643,14 +3098,18 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
 
   /** Narrated: the bottom bar is the narration strip (plus Check on a question). */
   _renderNarrBar(canCheck, panelCheck) {
+    const compact = this._compactNav();
+    const check = canCheck && !panelCheck;
     return html`
       <div class="action-bar narr-bar" role="region" aria-label="Narration">
         <div class="action-bar-inner narr-inner">
-          <narration-strip .pacer=${this._narr} .canBack=${!!this._stepState?.canGoBack} data-look=${this.look || 'quill'} .focusLocked=${this._focusLocked()} .canNarrate=${this._focusLocked() && !!this._engine?.lessonData?.narrationRef}
+          <narration-strip .pacer=${this._narr} .canBack=${!!this._stepState?.canGoBack} data-look=${this.look || 'quill'} .focusLocked=${this._focusLocked()}
+            .home=${this._comicSideways() && !compact} .compact=${compact} ?side=${this._sideNav()} .canNarrate=${this._focusLocked() && !!this._engine?.lessonData?.narrationRef}
+            .canFull=${compact && this._sideNav() && this._captionShowsWords()} .full=${!!this._narrFull} .tools=${this._sceneTools()}
             .capOff=${!!this._narrCapOff} .helpOpen=${!!this._narrHelp}
             @narration-action=${(e) => this._onNarrationAction(e)}
-            @narration-calm=${(e) => this._setNarrCalm(e.detail?.calm)}></narration-strip>
-          ${canCheck && !panelCheck ? html`<button class="btn-3d btn-success nav-check narr-check" @click="${this._handleCheck}">Check answer</button>` : ''}
+            @narration-calm=${(e) => this._setNarrCalm(e.detail?.calm)}>${check && compact ? html`<button slot="lead" class="btn-3d btn-success nav-check narr-check" @click="${this._handleCheck}">Check answer</button>` : ''}</narration-strip>
+          ${check && !compact ? html`<button class="btn-3d btn-success nav-check narr-check" @click="${this._handleCheck}">Check answer</button>` : ''}
         </div>
       </div>
     `;
@@ -2658,6 +3117,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
 
   _handleAutoplayToggle() {
     if (!this._engine) return;
+    // Focus: the same toggle (and the same remembered choice) switches Focus's own pacing.
+    if (this._narr?.focus) { this._setFocusAuto(!this._narr.auto); return; }
     const on = this._engine.setAutoplay(!this._engine.isAutoplaying());
     this._autoplay = on;
     try { localStorage.setItem(this._autoplayKey, on ? '1' : '0'); } catch { /* non-fatal */ }
@@ -2739,7 +3200,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       <div class="plain-head ${narr ? 'narr' : ''}">
         ${linear ? html`<div class="ph-num" aria-hidden="true">${num}</div>` : ''}
         <div class="ph-text">
-          ${eyebrow ? html`<div class="ph-eyebrow">${eyebrow}</div>` : ''}
+          ${this._stepState?.detour ? this._renderTripCue('ph-eyebrow trip-cue') : eyebrow ? html`<div class="ph-eyebrow">${eyebrow}</div>` : ''}
           ${narr ? html`<h1 class="sr-only">${title}</h1>` : html`<h1>${title}</h1>`}
           ${deck ? html`<p class="ph-deck">${deck}</p>` : ''}
         </div>
@@ -2749,6 +3210,45 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
             ${this._renderFocusBtn('ph-focus')}
           </div>
         ` : this._renderFocusBtn('ph-focus')}
+      </div>
+    `;
+  }
+
+  /** The head's side-trip line while a detour runs (Q-135a), else ''. Plain words, by kind. */
+  _tripCue() {
+    const p = this._tripCueParts();
+    return p ? `${p.what}${p.where ? ` \u00b7 ${p.where}` : ''}` : '';
+  }
+
+  /** { what, where } of the side-trip line: the label may shorten, the "N of M" never does. */
+  _tripCueParts() {
+    const d = this._stepState?.detour;
+    if (!d) return null;
+    const what = { refute: 'checking an idea', whatif: 'a what-if question', deepen: 'going deeper', remedy: 'another way to see it' }[d.kind];
+    return { what: `Side trip${what ? `: ${what}` : ''}`, where: d.total > 1 ? `${d.index + 1} of ${d.total}` : '' };
+  }
+
+  _renderTripCue(cls = 'trip-cue') {
+    const p = this._tripCueParts();
+    if (!p) return '';
+    return html`<p class=${cls}><svg class="trip-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2v5.5a4 4 0 0 0 4 4h6M10 8.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${p.what}</span>${p.where ? html`<span class="trip-where">\u00b7 ${p.where}</span>` : ''}</p>`;
+  }
+
+  /**
+   * "What if...?" chips (Q-135a): a choice fork's side trips, offered under
+   * the slide once its last beat shows. One tap takes that trip; Next stays
+   * on the main path. Same flat lip chip as an ask beat's options.
+   */
+  _renderWhatIf() {
+    const chips = this._stepState?.chips;
+    if (!Array.isArray(chips) || !chips.length || this._stepState?.detour) return '';
+    return html`
+      <div class="whatif" role="group" aria-labelledby="whatif-k">
+        <p class="whatif-k" id="whatif-k">Want to explore? Pick one, or press Next to go on.</p>
+        <div class="whatif-row">
+          ${chips.map((c) => html`<button type="button" class="whatif-chip" data-chip=${c.id}
+            @click=${() => this._engine?.takeChoice(c.id)}><span class="whatif-ic" aria-hidden="true">?</span><span>${c.label}</span></button>`)}
+        </div>
       </div>
     `;
   }
@@ -2767,6 +3267,17 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (el.tagName && el.tagName.toLowerCase().includes('semantic-desc')) return false;
     if (typeof el.evaluate !== 'function') return false;
     return !el._revealed && !el._isRevealed;
+  }
+
+  /** `signal` + `answerText` for the question:graded payload; never throws. */
+  _gradedExtras(result) {
+    try {
+      const el = this._engine?._mountedEl;
+      const response = typeof el?.getResponse === 'function' ? el.getResponse() : null;
+      return { signal: signalsOf({ response, result }), answerText: answerTextOf(el?._data, response) };
+    } catch {
+      return { signal: {}, answerText: null };
+    }
   }
 
   async _handleCheck() {
@@ -2798,6 +3309,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         lessonId: this.lessonId,
         correct: !!(result && result.isCorrect),
         score: typeof result?.score === 'number' ? result.score : undefined,
+        // Additive (Q-135a): what the response carries, for forks and the
+        // lesson's answer book. Plugins never see it (core/branching/route.js).
+        ...this._gradedExtras(result),
       });
 
       // What happened, for the look to answer (src/core/cues.js): right, a
@@ -2830,6 +3344,38 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (!r && !w) return brandCopy('completeEmpty', 'You have reached the end of this lesson.');
     if (!w) return brandCopy('completeClean', '{right} correct, none incorrect.', { right: r });
     return brandCopy('completeMixed', '{right} correct, {wrong} incorrect.', { right: r, wrong: w, wrongTimes: `${w} time${w === 1 ? '' : 's'}` });
+  }
+
+  /**
+   * C2 (spec 3.1.1): a confident miss in this lesson dropped a surprise card.
+   * The found card slides in for a few seconds in this element's own shadow
+   * root (never inside the plugin's), needs no tap and hides itself. In
+   * narrated mode (the narration focus rule) nothing shows; the end screen
+   * says it once instead.
+   */
+  _onSurpriseFound(e = {}) {
+    if (!e.lessonId || !this._engine || e.lessonId !== this._engine.lessonId) return;
+    if (this._narrOn) { this._surpriseHeld = (this._surpriseHeld || 0) + 1; return; }
+    import('../../core/components/thinking/SurpriseJar.js').then(() => {
+      if (!this.isConnected) return;
+      let el = this._surpriseDrop;
+      if (!el || !el.isConnected) {
+        el = document.createElement('surprise-drop');
+        el.className = 'surprise-float';
+        this.renderRoot.appendChild(el);
+        this._surpriseDrop = el;
+      }
+      el.drop({ cardId: e.cardId, stake: e.stake });
+    }).catch(() => {});
+  }
+
+  /** The end screen's one line for cards found while narrated. */
+  _surpriseEndLine() {
+    const n = this._surpriseHeld || 0;
+    if (!n) return '';
+    return html`<p class="sub surprise-end">${n === 1
+      ? tr('surprise.lesson.end.one', 'You found 1 surprise card in this lesson. It comes back in 2 days.')
+      : tr('surprise.lesson.end.other', 'You found {n} surprise cards in this lesson. They come back in 2 days.', { n })}</p>`;
   }
 
   _tallyRows() {
@@ -2873,7 +3419,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   /** Is the engine on the last beat of the last slide (Next finishes)? */
   _isLastStop() {
     return this._stepState?.done && this._currentBlockIndex >= this._totalBlocks
-      && Number.isFinite(this._totalBlocks);
+      && Number.isFinite(this._totalBlocks) && !this._engine?.detourPending?.();
   }
 
   /**
@@ -2907,7 +3453,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           ${this._renderFocusBtn('bar-focus')}
           <p class="kbd-hint"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> arrow keys step through the beats</p>
           ${canCheck && !panelCheck ? html`
-            <button class="btn-3d btn-success btn-lg nav-check" @click="${this._handleCheck}">Check answer</button>
+            <button class="btn-3d btn-success btn-lg nav-check" aria-label="Check answer" @click="${this._handleCheck}"><span>Check<span class="nav-check-more"> answer</span></span></button>
           ` : ''}
           <button
             class="btn-3d ${canCheck ? 'btn-secondary' : (last ? 'btn-success' : 'btn-primary')} btn-lg nav-next"
@@ -2945,6 +3491,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           .step="${this._stepState?.step ?? 0}"
           .steps="${this._stepState?.steps ?? 1}"
           .valueText="${this._progressText()}"
+          .detourIndex="${this._stepState?.detour?.index ?? 0}"
+          .detourTotal="${this._stepState?.detour?.total ?? 0}"
           label="Lesson Progress"
         ></progress-bar>
       </div>
@@ -2965,7 +3513,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const { step = 0, steps = 1 } = this._stepState || {};
     return html`
       <p class="turn-hint" aria-hidden="true"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> turn the page</p>
-      <div class="action-bar turn-nav ${this._focusOffer && !this._narrOn ? 'has-offer' : ''}" role="toolbar" aria-label="Lesson navigation">
+      <div class="action-bar turn-nav ${this._offerShows() ? 'has-offer' : ''}" role="toolbar" aria-label="Lesson navigation">
         ${this._renderFocusOffer()}
         ${steps > 1 ? html`<span class="beat-count">beat ${step + 1} / ${steps}</span>` : ''}
         ${this._renderFlagBtn('flag-round')}
@@ -2991,6 +3539,64 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   /**
+   * A showcase mini-lesson (try-<card>, opened from the first screen): its
+   * card's live lesson, for the complete screen's "Continue this lesson".
+   * null when this is not a try lesson or the card has no live course.
+   */
+  async _loadTryCard() {
+    const id = tryCardId(this.lessonId);
+    this._tryCont = null;
+    this._tryError = '';
+    if (!id) return;
+    try {
+      const cfg = await landingConfig();
+      if (tryCardId(this.lessonId) !== id) return;
+      const card = (cfg.cards || []).find((c) => c?.id === id);
+      this._tryCont = card?.continue?.manifestUrl && card.continue.lesson ? card.continue : null;
+    } catch { /* Continue stays hidden; Back to all examples still shows */ }
+  }
+
+  async _handleTryContinue() {
+    if (this._tryBusy || !this._tryCont) return;
+    this._tryBusy = true;
+    this._tryError = '';
+    try { await continueToLesson(this._tryCont, { tryId: tryCardId(this.lessonId) }); } catch {
+      this._tryError = tr('try.continue.error', 'Could not open the lesson. Check the connection and try again.');
+    } finally { this._tryBusy = false; }
+  }
+
+  /**
+   * The one end line of a try lesson: what the learner did, nothing more.
+   * No right/wrong tally (a multi-mark item counts as one wrong answer) and
+   * no look-pack joke line, so nothing on it can be untrue or teasing.
+   */
+  _tryEndLine() {
+    const t = this._tryCont?.title?.en;
+    const n = Number.isFinite(this._totalBlocks) && this._totalBlocks > 0 ? this._totalBlocks : 0;
+    const slides = `${n} slide${n === 1 ? '' : 's'}`;
+    // A title that ends in ? or ! keeps its own mark: no second stop after it.
+    const once = (line) => line.replace(/([?!.])\.$/, '$1');
+    if (t && n) return once(tr('try.end.titled', 'You did {slides} from the lesson {title}.', { slides, title: t }));
+    if (t) return once(tr('try.end.titledNoCount', 'You did a part of the lesson {title}.', { title: t }));
+    if (n) return tr('try.end.count', 'You did all {slides} of this example.', { slides });
+    return tr('try.end.plain', 'You reached the end of this example.');
+  }
+
+  /** Complete-screen actions of a try lesson (replace next/back/XP). */
+  _renderTryActions() {
+    return html`
+      <p class="sub">${this._tryEndLine()}</p>
+      ${this._tryError ? html`<p class="sub" role="alert">${this._tryError}</p>` : ''}
+      <div class="complete-actions">
+        ${this._tryCont ? html`
+          <button class="btn-3d btn-primary" ?disabled=${this._tryBusy} @click="${this._handleTryContinue}">${tr('try.continue', 'Continue this lesson')}</button>
+        ` : ''}
+        <button class="btn-3d btn-secondary" @click="${this._handleFinish}">${tr('try.back', 'Back to all examples')}</button>
+      </div>
+    `;
+  }
+
+  /**
    * Lesson complete for a look with no companion: what was done and what
    * comes next, instead of a heading alone at the top of an empty page. The
    * empty slot stays, as _cueComplete() finds the screen by it.
@@ -2999,9 +3605,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const r = this._sessionRight || 0;
     const w = this._sessionWrong || 0;
     const slides = Number.isFinite(this._totalBlocks) ? this._totalBlocks : 0;
+    const isTry = !!tryCardId(this.lessonId);
     const facts = [];
-    if (slides) facts.push(['Slides', slides]);
-    if (r + w) facts.push(['Answers checked', r + w], ['Correct', r], ['Incorrect', w]);
+    if (slides && !isTry) facts.push(['Slides', slides]);
+    if (r + w && !isTry) facts.push(['Answers checked', r + w], ['Correct', r], ['Incorrect', w]);
     return html`
       <div class="content-area complete calm">
         <companion-slot size="hero"></companion-slot>
@@ -3009,7 +3616,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           ${this._moduleTitle ? html`
             <p class="calm-kicker">${this._moduleTitle}${this._lessonNumber ? html` &middot; Lesson ${this._lessonNumber}` : ''}</p>
           ` : ''}
-          <h2>${this.look === 'plain' ? html`<span class="calm-tick" aria-hidden="true">${iconCheck}</span>` : ''}Lesson complete</h2>
+          <h2>${this.look === 'plain' ? html`<span class="calm-tick" aria-hidden="true">${iconCheck}</span>` : ''}${isTry ? tr('try.end.head', 'Example complete') : 'Lesson complete'}</h2>
           ${this._lessonTitle ? html`<p class="calm-title">${this._lessonTitle}</p>` : ''}
         </div>
         ${facts.length ? html`
@@ -3017,8 +3624,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
             ${facts.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}
           </dl>
         ` : ''}
-        ${r + w ? '' : html`<p class="sub">${this._completeBlurb()}</p>`}
-        ${this.gamified ? html`
+        ${r + w || isTry ? '' : html`<p class="sub">${this._completeBlurb()}</p>`}
+        ${this._surpriseEndLine()}
+        ${this.gamified && !isTry ? html`
           <div class="tally">
             ${this._tallyRows().map((row, i) => html`
               <div class="tally-row" style="animation-delay: ${180 + i * 220}ms">
@@ -3027,6 +3635,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
             `)}
           </div>
         ` : ''}
+        ${isTry ? this._renderTryActions() : html`
         ${this._nextLessonRef ? html`
           <div class="calm-next">
             <h3>Next lesson</h3>
@@ -3037,14 +3646,27 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           ${this._nextLessonRef ? html`
             <button class="btn-3d btn-primary" @click="${this._handleStartNext}">Start next lesson</button>
           ` : ''}
+          ${!this._nextLessonRef && this.moduleId && this.profileId ? html`<chapter-check-button compact .moduleRef=${this.moduleId} .profileId=${this.profileId}></chapter-check-button>` : ''}
           ${this.moduleId ? html`
             <button class="btn-3d btn-secondary" @click="${this._handleBackToModule}">${brandCopy('backToCourse', 'Back to the course')}</button>
           ` : html`
             <button class="btn-3d btn-secondary" @click="${this._handleFinish}">Back to home</button>
           `}
         </div>
+        `}
       </div>
     `;
+  }
+
+  /** Block ids the module's entry check compresses in this lesson ([] without one). */
+  async _compressFromModuleCheck() {
+    try {
+      if (!this.moduleId || !this.profileId) return [];
+      const { loadChecks, latestCheck, compressIdsFor } = await import('../../core/metacog/modulePlan.js');
+      const ev = await loadChecks(this.profileId, this.moduleId);
+      const entry = latestCheck(ev, this.moduleId, 'entry');
+      return entry ? compressIdsFor(entry.data, this.lessonId) : [];
+    } catch { return []; }
   }
 
   render() {
@@ -3058,9 +3680,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       return html`
         <div class="content-area complete">
           <companion-slot size="hero"></companion-slot>
-          <h2>Lesson complete</h2>
-          <p class="sub">${this._completeBlurb()}</p>
+          <h2>${tryCardId(this.lessonId) ? tr('try.end.head', 'Example complete') : 'Lesson complete'}</h2>
+          ${tryCardId(this.lessonId) ? '' : html`<p class="sub">${this._completeBlurb()}</p>`}
+          ${this._surpriseEndLine()}
 
+          ${tryCardId(this.lessonId) ? this._renderTryActions() : html`
           ${this.gamified ? html`
             <div class="tally">
               ${this._tallyRows().map((r, i) => html`
@@ -3077,12 +3701,14 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
                 Next: ${this._nextLessonTitle}
               </button>
             ` : ''}
+            ${!this._nextLessonRef && this.moduleId && this.profileId ? html`<chapter-check-button compact .moduleRef=${this.moduleId} .profileId=${this.profileId}></chapter-check-button>` : ''}
             ${this.moduleId ? html`
               <button class="btn-3d btn-secondary" @click="${this._handleBackToModule}">${brandCopy('backToCourse', 'Back to the course')}</button>
             ` : html`
               <button class="btn-3d btn-secondary" @click="${this._handleFinish}">Back to home</button>
             `}
           </div>
+          `}
         </div>
             `;
     }
@@ -3093,7 +3719,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       ${this._lessonTitle && !plainHead ? html`
         <div class="lesson-head">
           <div class="lesson-head-text">
-            ${this.isStoryMode ? html`
+            ${this._stepState?.detour ? this._renderTripCue('crumb trip-cue') : this.isStoryMode ? html`
               <div class="crumb">${this._moduleTitle || this._lessonTitle}${linear ? html` &middot; Scene ${this._currentBlockIndex} of ${this._totalBlocks}` : ''}</div>
             ` : this._moduleTitle ? html`
               <div class="crumb">${this._moduleTitle}${this._lessonNumber ? html` &middot; Lesson ${this._lessonNumber}` : ''}</div>
@@ -3117,6 +3743,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           .step="${this._stepState?.step ?? 0}"
           .steps="${this._stepState?.steps ?? 1}"
           .valueText="${this._progressText()}"
+          .detourIndex="${this._stepState?.detour?.index ?? 0}"
+          .detourTotal="${this._stepState?.detour?.total ?? 0}"
           label="Lesson Progress"
         ></progress-bar>`}
       </header>
@@ -3133,11 +3761,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           .total="${this._totalBlocks}"
           .offline="${this._offSlides()}"
           .valueText="${this._progressText()}"
+          .detourIndex="${this._stepState?.detour?.index ?? 0}"
+          .detourTotal="${this._stepState?.detour?.total ?? 0}"
           label="Lesson Progress"
         ></progress-bar>
       </div>
       <div class="compact-controls" role="toolbar" aria-label="Lesson controls">
-        ${this.moduleId ? html`
+        ${this.moduleId && !this._narrOn ? html`
           <button class="icon-btn" @click="${this._handleBackToModule}" aria-label="Back to module" title="Back to module">${ICON_BACK}</button>
         ` : ''}
         <!-- AppShell's own header (with its separate Home link) is hidden
@@ -3146,7 +3776,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
              dashboard while it's gone, so it renders unconditionally rather
              than only when there's no moduleId to fall back to. -->
         <button class="icon-btn" @click="${this._handleFinish}" aria-label="Home" title="Home">${ICON_HOME}</button>
-        ${this._narrOn ? '' : html`<button
+        ${this._narrOn || this._showRailCheck() ? '' : html`<button
           class="icon-btn"
           @click="${this._handleAutoplayToggle}"
           aria-pressed="${this._autoplay ? 'true' : 'false'}"
@@ -3160,18 +3790,20 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           aria-label="Previous"
           title="Previous"
         >${ICON_PREV}</button>
+        ${this._showRailCheck() ? html`<button class="icon-btn rail-check" @click="${this._handleCheck}" aria-label="Check answer" title="Check answer">${iconCheck}</button>` : ''}
         <button
           class="icon-btn"
-          @click="${this._handleNext}"
+          @click="${this._handleCompactNext}"
           ?disabled="${this._stepState?.canGoForward === false}"
           aria-label="Next"
           title="Next"
         >${ICON_NEXT}</button>`}
-        <button class="icon-btn" @click="${this._handleFlag}" aria-label="${tr('feedback.flag_label', 'Flag this slide')}" title="${tr('feedback.flag_label', 'Flag this slide')}">${iconFlag}</button>
-        ${this._narrAvail && !this._narrOn ? html`<button class="icon-btn" @click="${this._toggleNarration}" aria-pressed="${this._narrOn ? 'true' : 'false'}"
-          aria-label="${this._narrOn ? 'Read instead' : 'Narrate this lesson'}" title="${this._narrOn ? 'Read instead' : 'Narrate this lesson'}">${ICON_NARRATE}</button>` : ''}
-        ${(!this._narrOn || this._focusOn) && !this._focusLocked() ? html`<button class="icon-btn" @click=${() => this._toggleFocus()} aria-pressed=${this._focusOn ? 'true' : 'false'}
-          aria-label=${this._focusOn ? 'Focus is on: turn it off' : 'Focus: read one phrase at a time'} title="Focus">${ICON_FOCUS}</button>` : ''}
+        <!-- Narrated or Focus: the strip in the bottom bar has Back and Flag; the rail keeps only Home (owner 2026-11-26). -->
+        ${this._narrOn ? '' : html`<button class="icon-btn" @click="${this._handleFlag}" aria-label="${tr('feedback.flag_label', 'Flag this slide')}" title="${tr('feedback.flag_label', 'Flag this slide')}">${iconFlag}</button>`}
+        ${this._narrAvail && !this._narrOn ? html`<button class="icon-btn" @click="${this._toggleNarration}" aria-pressed="false"
+          aria-label="${tr('narration.narrate_label', 'Narrate: hear the lesson, one phrase at a time')}" title="${tr('narration.narrate_label', 'Narrate: hear the lesson, one phrase at a time')}">${ICON_NARRATE}</button>` : ''}
+        ${this._showFocusToggle() ? html`<button class="icon-btn" @click=${() => this._toggleFocus()} aria-pressed=${this._focusOn ? 'true' : 'false'}
+          aria-label=${this._focusOn ? tr('focus.toggle_on_short', 'Focus is on: turn it off') : tr('focus.toggle_label', 'Focus: read one phrase at a time')} title="${tr('focus.toggle', 'Focus')}">${ICON_FOCUS}</button>` : ''}
       </div>
 
       <!-- No aria-live here. The engine announces block changes and revealed
@@ -3183,11 +3815,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         <!-- Engine mounts plugins here -->
       </main>
       <div class="page-wait" aria-hidden="true"><app-loader size="56"></app-loader></div>
+      ${this._stepState?.pattern ? html`<p class="idea-pattern" role="status">${this._stepState.pattern}</p>` : ''}
+      ${this._renderWhatIf()}
 
       <companion-slot kind="coach"></companion-slot>
       <companion-slot kind="math-coach"></companion-slot>
       ${this._narrOn && this._narr ? html`<narration-captions .pacer=${this._narr} data-look=${this.look || 'quill'}
-        .stageInfo=${(seg) => this._narrStageInfo(seg)} .story=${!!this.isStoryMode} .slideTitle=${this._narrTitle || ''} .titleKey=${this._narrTitleKey || 0} .fullText=${!!this._narrFull}
+        .stageInfo=${(seg) => this._narrStageInfo(seg)} .story=${!!this.isStoryMode} .slideTitle=${this._narrTitle || ''} .titleKey=${this._narrTitleKey || 0} .fullText=${!!this._narrFull} .menuFull=${this._compactNav()}
         .capOff=${!!(this._narrCapOff && this._narr.presenter)}
         @narration-action=${(e) => this._onNarrationAction(e)}></narration-captions>` : ''}
       ${this._narrBlank && this._narrOn ? html`<div class="narr-blank" role="button" tabindex="0" aria-label="Screen blanked, narration paused. Press any key or tap to return."

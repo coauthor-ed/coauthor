@@ -27,6 +27,9 @@ html[data-look="comic"]:not(#_) {
   --narr-cap-bg-over: var(--comic-caption-fill);
   --narr-cap-ink: var(--comic-caption-ink);
   --narr-cap-rim: var(--comic-ink);
+  /* The overlay's lettering is the in-panel caption's (comicLook .cx-cap), at every size. */
+  --narr-cap-font: var(--comic-font-body);
+  --narr-cap-weight: 600;
   --narr-word-next: var(--comic-caption-next);
   --narr-word-now-ink: var(--comic-caption-ink);
   --narr-word-sweep: var(--comic-word-sweep);

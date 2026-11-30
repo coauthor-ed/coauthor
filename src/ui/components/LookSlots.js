@@ -55,7 +55,7 @@ export function brandCopy(key, fallback = '', vars = null) {
 }
 
 /**
- * The active brand's mark for a key (a string, in Quill an emoji), or the
+ * The active brand's mark for a key (a string, or in Quill also an SVG template), or the
  * fallback (a uiIcons template, or nothing): a look without marks stays plain.
  */
 export function brandIcon(key, fallback = '') {

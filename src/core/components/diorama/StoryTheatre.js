@@ -43,6 +43,13 @@ await loadBrandPieces('stagehand');
 
 const FLOAT_POS = { scene: {}, story: {} }; // per orientation: { corner } | { x, y }
 let rotateDismissed = false;
+// Controls outside the frame (r11): the gap between the panel and its card (desk), between the window and the column's card (sideways).
+const OUT_GAP = 18;
+const OUT_GAP_COL = 10;
+// The least height the side column keeps for the line under the controls card.
+const COL_LINE_MIN = 96;
+// The controls bar's height before one has shown (px): room kept under an upright phone's panel.
+const CTRL_H_GUESS = 64;
 
 // Options with no meaning in Classic's plain theatre (no floating windows, no Quill).
 const PLAIN_SKIP = new Set(['snap', 'moves']);
@@ -63,6 +70,7 @@ const I = {
   rotate: html`<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5"/></svg>`,
   prev: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`,
   next: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>`,
+  more: html`<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>`,
   grip: html`<svg class="th-grip" width="12" height="16" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1.8"/><circle cx="10" cy="4" r="1.8"/><circle cx="4" cy="9" r="1.8"/><circle cx="10" cy="9" r="1.8"/><circle cx="4" cy="14" r="1.8"/><circle cx="10" cy="14" r="1.8"/></svg>`,
   resize: html`<svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 24l12-12M18 25l7-7M24 26l2-2"/></svg>`,
 };
@@ -99,7 +107,8 @@ export class StoryTheatre {
     // a tray opened from the green strip (pref "Scene controls"; auto = the
     // tray only when keeping the bar in sight would shrink the scene).
     this.hasControls = false;
-    this.ctrlPlace = 'below'; // 'below' | 'side' | 'tray'
+    this._hasLever = false;   // the world lever stands in its own row (a phone; content-block decides)
+    this.ctrlPlace = 'below'; // 'below' | 'side' | 'tray' | 'out' (outside the frame, host's choice)
     this._cw = 0;             // side column width
     this._placeKey = '';
     this._placeFlips = 0;
@@ -207,12 +216,33 @@ export class StoryTheatre {
     const h = this.host;
     if (!h?.focusMode || !this.narrated || this.isMax || this.float !== 'none' || this.orient !== 'wide') return false;
     if (h.focusCard?.() || typeof window === 'undefined') return false;
-    return window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
+    if (window.innerWidth <= window.innerHeight) return false;
+    if (window.innerHeight <= 500) return true;
+    // A desk or tablet held wide (2026-11-27): Focus hides the prose, so a split's side panel held
+    // only the controls and a caption band sat empty under the scene. The looks without a Focus
+    // layout of their own (not comic, not plain) use the same scene + column as a phone on its side.
+    return h.look !== 'comic' && h.look !== 'plain' && !this.editorial;
+  }
+
+  /** The strip is folded into one "Scene tools" button (or the lesson's menu item, host.toolsInNav). */
+  get toolsFolded() {
+    return !!this._fold;
+  }
+
+  get toolsOpen() {
+    return !!this._fold && !!this._moreOpen;
+  }
+
+  toggleTools(open = !this._moreOpen) {
+    if (!this._fold) return;
+    this._moreOpen = !!open;
+    if (!this._moreOpen) this.optsOpen = false;
+    this.host.requestUpdate();
   }
 
   /** The rail's width (theatreStyles --th-rail), 0 when not railed. */
   _railW(root) {
-    if (!this._railed() || !root) return 0;
+    if (!this._railed() || !root || this._fold) return 0;
     return parseFloat(getComputedStyle(root).getPropertyValue('--th-rail')) || 0;
   }
 
@@ -246,14 +276,38 @@ export class StoryTheatre {
    * @param {number} o.step, o.steps
    * @param {*} [o.caption]        a line under the scene (the plain look's
    *   numbered figure caption), or '' for none
+   * @param {*} [o.lever]          the world lever as its own row between the strip
+   *   and the scene (a phone), or '': never in the tray, always counted by the fit
    * @param {number} [o.maxSceneW]  widest the docked scene may render (px), 0 = no cap
    */
-  render({ narration, title, controls, aspect, step, steps, frameStyle, caption = '', maxSceneW = 0, wait = '' }) {
+  render({ narration, title, controls, aspect, step, steps, frameStyle, caption = '', lever = '', maxSceneW = 0, wait = '' }) {
     if (aspect > 0) this._aspect = aspect;
     this._maxSceneW = maxSceneW > 0 ? maxSceneW : Infinity;
     this._hasTitle = !!title;
     this.frameStyle = frameStyle || '';   // 'cabinet': an arcade game's frame (theatreStyles .th.cabinet)
+    // A letterboxed panel (comic Focus, upright phone; pilot 2026-11-26): the
+    // window takes the slot's height, the strip folds into one button.
+    const docked = !this.isMax && this.float === 'none' && this.frameStyle !== 'cabinet';
+    this._lbx = docked && !!this.host.lensPhone?.();
+    // The strip folded into one button (comic Focus on a phone, either way up).
+    this._fold = this._lbx || (docked && !!this.host.foldHead?.());
+    if (!this._fold) this._moreOpen = false;
     this.hasControls = !!controls;
+    // Controls outside the scene's frame (comic Focus, owner 2026-11-26 r11): 'col' the
+    // top of the side column (a phone held sideways), 'beside' a card right of the panel
+    // (a desk). The scene keeps the whole window.
+    this._ctrlOut = docked && this.hasControls ? (this.host.controlsOutside?.() || '') : '';
+    // The scene has controls, though none shows at this beat: their room is kept (r11), so the panel never jumps when one appears.
+    this._ctrlMay = docked && (this.hasControls || !!this.host.controlsMayShow?.());
+    this._ctrlRoom = this._ctrlOut || (this._ctrlMay ? (this.host.controlsOutside?.() || '') : '');
+    if (this._ctrlOut) { if (this.ctrlPlace !== 'out') { this.ctrlPlace = 'out'; this.ctrlOpen = false; } }
+    else if (this.ctrlPlace === 'out') { this.ctrlPlace = 'below'; this._placeKey = ''; }
+    if (!!lever !== this._hasLever) {
+      // The lever left or rejoined the controls bar: the bar's measured heights and its place are stale.
+      this._hasLever = !!lever;
+      this._probeCache.clear();
+      this._placeKey = '';
+    }
     const tray = this.ctrlTray && this.hasControls;
     const side = this.ctrlPlace === 'side' && this.hasControls;
     const f = this.float;
@@ -261,7 +315,7 @@ export class StoryTheatre {
     const cls = [
       'th', `orient-${this.orient}`, `float-${f}`, this.plain ? 'plain' : '',
       this.isMax ? 'max' : '', this.narrow ? 'narrow' : '', auto ? 'auto' : '', this.frameStyle === 'cabinet' ? 'cabinet' : '',
-      this._railed() ? 'rail' : '',
+      this._railed() ? 'rail' : '', this._lbx ? 'lbx' : '', this._fold ? 'fold' : '',
     ].filter(Boolean).join(' ');
     const popover = this.isMax && this.maxPath === 'popover' ? 'manual' : nothing;
     const last = step >= steps - 1;
@@ -300,13 +354,14 @@ export class StoryTheatre {
              @dblclick=${() => this._resetSplit()}
              @keydown=${(e) => this._onSplitKey(e)}><i></i></div>
         <div class="th-slot">
-          <div class="th-win ${f === 'scene' ? 'floating' : ''} ${f === 'scene' && this.sceneMini ? 'mini' : ''} ${side ? 'ctrl-side' : ''}">
+          <div class="th-win ${f === 'scene' ? 'floating' : ''} ${f === 'scene' && this.sceneMini ? 'mini' : ''} ${side ? 'ctrl-side' : ''} ${lever ? 'has-lever' : ''}">
             <div class="cb-stage-head" @pointerdown=${(e) => this._startMove(e, 'scene')}>
               ${I.grip}
               ${this.plain ? '' : html`<span class="cb-stage-kicker">Diorama &middot; live</span>`}
               <span class="th-ttl">${title || ''}</span>
               ${this.renderHeadButtons({ step })}
             </div>
+            ${lever ? html`<div class="th-lever cb-lever-row">${lever}</div>` : ''}
             <div class="th-stage">
               <div class="th-cam"><div class="th-cam-in">
                 <div class="sim-host-container"><div id="sim-canvas-host"></div></div>
@@ -315,7 +370,7 @@ export class StoryTheatre {
               ${this._renderChip()}
             </div>
             ${controls ? html`
-              <div class="th-ctrls ${tray ? 'tray' : ''} ${side ? 'side' : ''} ${tray && this.ctrlOpen ? 'open' : ''}"
+              <div class="th-ctrls ${tray ? 'tray' : ''} ${side ? 'side' : ''} ${this._ctrlOut ? `side out out-${this._ctrlOut}` : ''} ${tray && this.ctrlOpen ? 'open' : ''}"
                    role=${tray ? 'dialog' : nothing} aria-label=${tray ? 'Scene controls' : nothing}
                    aria-hidden=${tray && !this.ctrlOpen ? 'true' : nothing}
                    @touchend=${(e) => { if (tray) e.stopPropagation(); }}>
@@ -381,6 +436,15 @@ export class StoryTheatre {
     out.push(this.isMax
       ? this._hb('Close full view (F or Esc)', I.close, () => this.closeMax())
       : this._hb('Full view (F)', I.expand, () => this.openMax()));
+    if (inTheatre && this._fold) {
+      const open = !!this._moreOpen;
+      // The lesson's own More menu opens the tools (comic Focus sideways, owner r10): no second
+      // button here, and the open row carries its own Close.
+      if (this.host.toolsInNav?.()) {
+        return open ? html`<div class="th-more-row nav" role="group" aria-label="Scene tools">${out}${this._hb('Hide the scene tools', I.close, () => this.toggleTools(false), { cls: 'more-close' })}</div>` : '';
+      }
+      return html`${this._hb(open ? 'Hide the scene tools' : 'Scene tools', I.more, () => { this._moreOpen = !open; if (!this._moreOpen) this.optsOpen = false; this.host.requestUpdate(); }, { pressed: open, cls: 'more' })}${open ? html`<div class="th-more-row" role="group" aria-label="Scene tools">${out}</div>` : ''}`;
+    }
     return out;
   }
 
@@ -605,7 +669,7 @@ export class StoryTheatre {
     }
     this._noticeControls(root);
     // The line inside the window (th-cap) changes height beat by beat: the scene refits to it (Q-106 r4).
-    this._observe([root, root.querySelector('.th-narr-in'), root.querySelector('.th-ctrls .cb-sim-controls'), root.querySelector('.th-cap')]);
+    this._observe([root, root.querySelector('.th-narr-in'), root.querySelector('.th-ctrls .cb-sim-controls'), root.querySelector('.th-cap'), root.querySelector('.th-lever')]);
     this.layout();
   }
 
@@ -773,6 +837,7 @@ export class StoryTheatre {
     const bar = root.querySelector('.th-ctrls .cb-sim-controls');
     if (!bar) return false; // keep the choice across a beat that hides every control
     if (this.ctrlTray && this.ctrlOpen) return false;
+    if (this._ctrlOut) return false; // outside the frame: nothing to decide
     const slot = root.querySelector('.th-slot');
     const win = root.querySelector('.th-win');
     if (!slot || !win) return false;
@@ -783,19 +848,21 @@ export class StoryTheatre {
     const step = this.host._step;
     const manual = this.prefs.autofit !== 'on' || this._manualBeat === step ? this._size(this._splitKey()) : 'auto';
     const base = [root.clientWidth, root.clientHeight, this._ctrlSig, this.float, this.isMax, this.orient, step, manual, this.prefs.controls].join('|');
-    const key = `${base}|${Math.round(sw / 24)}x${Math.round(sh / 24)}`;
+    const leverH = this._leverH(win);
+    const key = `${base}|${Math.round(sw / 24)}x${Math.round(sh / 24)}|${Math.round(leverH / 24)}`;
     if (key === this._placeKey) return false;
     if (base !== this._placeKey.slice(0, base.length)) this._placeFlips = 0;
     this._placeKey = key;
     if (this._placeFlips >= 2) return false;
-    const head = this._railed() ? this._rule : (win.querySelector('.cb-stage-head')?.offsetHeight || 44);
+    const head = (this._fold ? 0 : this._railed() ? this._rule : (win.querySelector('.cb-stage-head')?.offsetHeight || 44)) + leverH;
     const { place } = placeControls({
       sw, sh, head, rule: this._rule, aspect: this._aspect,
       belowH: (w) => this._probe(root, bar, w, false),
       sideH: (cw) => this._probe(root, bar, cw, true),
       // A scene whose controls are the lesson keeps them in sight; the learner's own 'menu' or 'below' still wins.
       mode: this.prefs.controls === 'auto' && this.host._simSceneClass?.CONTROLS_IN_SIGHT ? 'below' : this.prefs.controls,
-      allowSide: !floating, current: this.ctrlPlace,
+      // A letterboxed panel (comic Focus, upright phone) is a column: its controls go below, never beside.
+      allowSide: !floating && !this._lbx, current: this.ctrlPlace,
       minWin: floating ? 0 : 340,
     });
     const cw = place === 'side' ? sideWidth(sw) : 0;
@@ -813,14 +880,20 @@ export class StoryTheatre {
     return this.ctrlPlace === 'side' && this.hasControls ? this._cw : 0;
   }
 
+  /** The world lever's own row over the scene (0 without one). */
+  _leverH(win) {
+    return win.querySelector('.th-lever')?.offsetHeight || 0;
+  }
+
   _chrome(win) {
     const head = win.querySelector('.cb-stage-head');
-    const ctrls = this.ctrlPlace === 'below' ? win.querySelector('.th-ctrls .cb-sim-controls') : null;
+    // Controls outside the frame take no height, unless they fell back under the scene (_placeOut).
+    const ctrls = this.ctrlPlace === 'below' || (this.ctrlPlace === 'out' && !this._outPlaced) ? win.querySelector('.th-ctrls .cb-sim-controls') : null;
     const cap = 'capSide' in win.dataset ? null : win.querySelector('.th-cap'); // beside the scene: no height
     const capH = cap ? cap.offsetHeight + (parseFloat(getComputedStyle(cap).marginTop) || 0) : 0;
     // Railed, the strip stands beside the scene; only its top rule is left above it.
-    const headH = this._railed() ? this._rule : (head?.offsetHeight || 0);
-    return headH + (ctrls?.offsetHeight || 0) + capH + this._rule;
+    const headH = this._fold ? 0 : this._railed() ? this._rule : (head?.offsetHeight || 0);
+    return headH + this._leverH(win) + (ctrls?.offsetHeight || 0) + capH + this._rule;
   }
 
   _splitKey() {
@@ -846,8 +919,11 @@ export class StoryTheatre {
     // of the span; a longer beat scrolls inside its own pane (Q-84: at 390 px
     // long text squeezed scenes to 250-300 px wide and pushed them under the fold).
     const fullLen = tall && !this.isMax ? (root.clientWidth - 2 * this._rule - this._side()) / this._aspect + this._chrome(win) : 0;
-    const sceneFloor = fullLen > 0 && Number.isFinite(fullLen) ? Math.min(fullLen, span * 0.6) : 0;
-    const limits = splitLimits({ tall, span, rem, reserve: tall ? this._chrome(win) : 2 * this._rule, sceneFloor });
+    // The lever's row: Classic lends the scene its height back (the text pane follows the
+    // beat, _showBeat); Story's bubble does not scroll to itself, so its pane gives up none.
+    const leverH = this._leverH(win);
+    const sceneFloor = fullLen > 0 && Number.isFinite(fullLen) ? Math.min(fullLen, span * 0.6 + (this.plain ? leverH : 0)) : 0;
+    const limits = splitLimits({ tall, span, rem, reserve: tall ? this._chrome(win) - (this.plain ? 0 : leverH) : 2 * this._rule, sceneFloor });
     // The plain look's page: a book measure (about 66 characters) for the text.
     if (this.editorial && !tall) limits.read = Math.min(limits.read, Math.round(36 * rem));
     const step = this.host._step;
@@ -899,11 +975,102 @@ export class StoryTheatre {
     const cam = root.querySelector('.th-cam');
     const slot = root.querySelector('.th-slot');
     if (!win || !stage || !cam || !slot) return;
+    if (!this._lbx && win.style.height) win.style.height = '';
+    if (!this._lbx && win.style.paddingBottom) win.style.paddingBottom = '';
+    if (!this._lbx) {
+      const c = win.querySelector('.th-cap');
+      if (c?.style.minHeight) c.style.minHeight = '';
+      for (const v of ['--lbx-cap-max', '--lbx-panel-w', '--lbx-inset']) win.style.removeProperty(v);
+    }
     let box;
+    let st = { sx: 1, sy: 1 };
+    // Each branch below decides afresh whether the controls stand outside, and where the panel sits.
+    this._placeOut(win, false);
+    if (!this._lbx && stage.style.marginLeft) { stage.style.alignSelf = ''; stage.style.marginLeft = ''; }
+    // Set only by the docked branch (a host's side column with room to spare).
+    const centred = win.style.marginLeft;
+    if (centred && (this.isMax || this._lbx || this.float === 'scene')) win.style.marginLeft = '';
     if (this.isMax) {
       win.style.width = '';
       stage.style.height = '';
       box = fitAspect(stage.clientWidth, stage.clientHeight, this._aspect);
+    } else if (this._lbx) {
+      // Comic Focus, upright phone (.th.lbx): the panel hugs the scene's
+      // aspect at the slot's full width (or its full height, a tall scene),
+      // and the caption box + panel sit centred in the slot as one group.
+      // The ink frame is the stage's own border here (comicLook.js), so the
+      // window's padding (its print shadow) is kept free too.
+      if ('capSide' in win.dataset) { delete win.dataset.capSide; win.style.removeProperty('--th-capw'); }
+      slot.style.paddingTop = '';
+      win.style.height = '';
+      const pad = 6;
+      // A wide view (owner r4): the panel at a comfortable size, centred,
+      // never a screen-wide strip; a phone keeps the slot's full width.
+      const wide = slot.clientWidth > 600 && slot.clientHeight > 420;
+      const capW = wide ? Math.min(slot.clientWidth * 0.86, 1100) : slot.clientWidth;
+      // ...and a fixed band for the caption box, so the panel keeps one size
+      // and place while the steps' boxes differ in height.
+      const capEl = win.querySelector('.th-cap');
+      if (capEl) {
+        const band = wide ? Math.round(Math.min(150, slot.clientHeight * 0.2)) : 0;
+        capEl.style.minHeight = band ? `${band}px` : '';
+        if (band) win.style.setProperty('--lbx-cap-max', `${band}px`); else win.style.removeProperty('--lbx-cap-max');
+      }
+      win.style.width = `${slot.clientWidth}px`;
+      // A desk (owner r11): the scene's controls are a card beside the panel, outside its frame.
+      const beside = this._placeOut(win, this._ctrlOut === 'beside' && wide);
+      const room = beside || (this._ctrlRoom === 'beside' && wide);
+      const cw = room ? Math.round(Math.min(300, Math.max(230, slot.clientWidth * 0.2))) : 0;
+      const reserve = room ? cw + OUT_GAP + 8 : 0;
+      const availW = Math.min(Math.min(capW, slot.clientWidth - reserve) - 2 * this._rule - pad, this._maxSceneW);
+      const availH = slot.clientHeight - this._chrome(win) - this._rule - pad - (wide ? 12 : 0);
+      box = fitAspect(availW, availH, this._aspect);
+      // An upright phone (owner r11): a scene the width limits may stretch a little taller;
+      // a desk, one the height limits a little wider.
+      st = this._stretch(root, box, availW, wide ? 0 : availH);
+      if (wide) {
+        // The window is at least a caption's reading width; the panel (stage
+        // + controls) hugs the scene, and the caption box and the folded
+        // strip sit on the panel's own top corners (--lbx-inset, --lbx-inset-r).
+        // Panel and controls card are centred as one group.
+        const panelW = Math.round(box.w * st.sx) + 2 * this._rule;
+        const groupW = panelW + reserve;
+        const winW = Math.round(Math.max(groupW + pad, Math.min(capW, 600)));
+        const inset = Math.round((winW - pad - groupW) / 2);
+        win.style.width = `${winW}px`;
+        win.style.setProperty('--lbx-panel-w', `${panelW}px`);
+        win.style.setProperty('--lbx-inset', `${inset}px`);
+        win.style.setProperty('--lbx-inset-r', `${winW - pad - inset - panelW}px`);
+        if (beside) {
+          win.style.setProperty('--ctrl-out-w', `${cw}px`);
+          win.style.setProperty('--ctrl-out-l', `${inset + panelW + OUT_GAP}px`);
+        }
+      } else {
+        for (const v of ['--lbx-panel-w', '--lbx-inset', '--lbx-inset-r']) win.style.removeProperty(v);
+      }
+      slot.style.alignItems = wide ? 'center' : '';
+      // The panel at its inset (the group panel + card is centred, not the panel alone).
+      stage.style.alignSelf = wide ? 'flex-start' : '';
+      stage.style.marginLeft = wide ? 'var(--lbx-inset, 0px)' : '';
+      stage.style.height = `${Math.round(box.h * st.sy)}px`;
+      if (beside) win.style.setProperty('--ctrl-out-t', `${stage.offsetTop}px`);
+      // An upright phone (r11): the caption + panel are centred without the controls under
+      // them, which hang below when there is room, so the panel stays put as they come and go.
+      // (The wrapper may be display: contents, its bar then the box that counts.)
+      // Too little room to hang them: their height is kept below the panel on the beats without them.
+      let ctl = this.hasControls ? win.querySelector(':scope > .th-ctrls') : null;
+      if (ctl && getComputedStyle(ctl).display === 'contents') ctl = ctl.firstElementChild;
+      // One height (the tallest bar seen, at least CTRL_H_GUESS) decides it on every beat alike.
+      if (ctl) ctl.style.marginBottom = '';
+      win.style.paddingBottom = '';
+      if (!wide && (ctl || this._ctrlMay)) {
+        const m = ctl ? ctl.offsetHeight : 0;
+        const h = (this._ctrlH = Math.max(this._ctrlH || CTRL_H_GUESS, m));
+        const bare = win.offsetHeight - m;
+        const base = parseFloat(getComputedStyle(win).paddingBottom) || 0;
+        if ((slot.clientHeight - bare) / 2 >= h + 8) { if (ctl) ctl.style.marginBottom = `${-m}px`; }
+        else if (h > m) win.style.paddingBottom = `${base + h - m}px`;
+      }
     } else if (this.float === 'scene') {
       // A floated scene has no beside-caption column (set only when docked, r5).
       if ('capSide' in win.dataset) { delete win.dataset.capSide; win.style.removeProperty('--th-capw'); }
@@ -920,7 +1087,9 @@ export class StoryTheatre {
       // in a column on the right (NarrationCaptions), so no band under it.
       const focusSide = this._focusSideW(slot);
       const focusCard = !!(this.host.focusMode && this.host.focusCard?.());
+      // A host's own side column (comic, owner r9b): the scene sits centred in the height.
       slot.style.alignItems = focusSide ? 'flex-start' : '';
+      slot.style.justifyContent = focusSide && this.host.focusSideW?.(slot.clientWidth) ? 'center' : '';
       const side = this._side() + this._railW(root);
       // Narrated: keep a caption band free under a height-limited scene.
       // A host whose line reads inside the window (comic Focus, the th-cap row, counted in _chrome) needs no band.
@@ -943,15 +1112,42 @@ export class StoryTheatre {
       }
       // Tall (portrait): the band sits above the scene, where captions read first.
       slot.style.paddingTop = capBand && this.orient === 'tall' ? `${capBand}px` : '';
-      box = fitAspect(Math.min(Math.min(slot.clientWidth, winMax) - 2 * this._rule - side - focusSide - capSide, this._maxSceneW), slot.clientHeight - this._chrome(win) - capBand, this._aspect);
+      // The side column holds the scene's controls too (comic Focus sideways, owner r11), if they fit there.
+      const inCol = this._placeOut(win, this._ctrlOut === 'col' && !!focusSide && this._colFits(root, win, slot, focusSide));
+      const availW = Math.min(Math.min(slot.clientWidth, winMax) - 2 * this._rule - side - focusSide - capSide, this._maxSceneW);
+      box = fitAspect(availW, slot.clientHeight - this._chrome(win) - capBand, this._aspect);
+      // A scene the height limits may stretch a little wider into the room its aspect leaves (owner r11).
+      st = this._stretch(root, box, focusSide ? availW : 0, 0);
+      const sceneW = Math.round(box.w * st.sx);
       // Never narrower than its head strip needs for its buttons (the stage
       // then shows thin bands beside a very tall-limited scene). A rail needs no width.
-      const minWin = this._railed() ? 0 : Math.min(slot.clientWidth - focusSide, 340);
-      win.style.width = `${Math.max(box.w + 2 * this._rule + side + capSide, minWin)}px`;
+      // (The lever's row needs it, rail or not: its labels stay on their lines.)
+      const minWin = this._railed() && !this._hasLever ? 0 : Math.min(slot.clientWidth - focusSide, 340);
+      const winW = Math.max(sceneW + 2 * this._rule + side + capSide, minWin);
+      win.style.width = `${winW}px`;
       stage.style.height = `${box.h}px`;
+      // A host's side column wider than its line needs (a scene the height limits): the scene and
+      // its line are centred as one group (comic Focus sideways, owner r10).
+      // Any other look: the column itself is the most its line takes (2026-11-27).
+      const sideMax = focusSide ? Math.round(this.host.focusSideMax?.() || focusSide) : 0;
+      const spare = sideMax ? slot.clientWidth - winW - sideMax : 0;
+      win.style.marginLeft = spare > 1 ? `${Math.floor(spare / 2)}px` : '';
+      if (inCol) {
+        // The card: the column's width (the room right of the window, up to the view's edge).
+        const right = win.getBoundingClientRect().right;
+        const cw = Math.round(Math.min(300, window.innerWidth - 8 - right - OUT_GAP_COL));
+        const tools = win.querySelector('.th-more-row.nav');
+        win.style.setProperty('--ctrl-out-w', `${Math.max(140, cw)}px`);
+        win.style.setProperty('--ctrl-out-t', `${tools ? tools.offsetTop + tools.offsetHeight + 8 : 0}px`);
+      }
     }
     cam.style.width = `${box.w}px`;
     cam.style.height = `${box.h}px`;
+    // The stretch: the camera's viewport scaled as a whole (pointers map through getBoundingClientRect).
+    const tf = st.sx !== 1 || st.sy !== 1 ? `scale(${st.sx.toFixed(4)}, ${st.sy.toFixed(4)})` : '';
+    // Scaled from its top-left corner, so it sits at the stage's top-left (the stage centres an unscaled one).
+    if (cam.style.transform !== tf) { cam.style.transform = tf; cam.style.transformOrigin = tf ? '0 0' : ''; cam.style.placeSelf = tf ? 'start' : ''; }
+    this.stretch = st;
     const prev = this.stageWidth;
     this.stageWidth = box.w;
     // content-block compacts the CONTROLS bar below 400px; re-render only when that flips.
@@ -973,7 +1169,58 @@ export class StoryTheatre {
   _focusSideW(slot) {
     if (!this._focusLandscape()) return 0;
     const w = slot.clientWidth;
+    // A host may set the column itself (the comic look, owner r9: words over the nav cluster).
+    const own = Math.round(this.host.focusSideW?.(w) || 0);
+    if (own > 0) return own;
     return Math.round(Math.min(380, Math.max(240, w * 0.38)));
+  }
+
+  /**
+   * Controls outside the scene's frame (r11): placed (true) or fallen back
+   * under the scene, inside the window (false). Marks the window for CSS
+   * (data-ctrl-out) and for _chrome, which then counts no controls height.
+   */
+  _placeOut(win, ok) {
+    ok = !!ok && !!this._ctrlOut;
+    this._outPlaced = ok;
+    if (ok) win.dataset.ctrlOut = this._ctrlOut;
+    else if ('ctrlOut' in win.dataset) delete win.dataset.ctrlOut;
+    if (!ok) for (const v of ['--ctrl-out-w', '--ctrl-out-l', '--ctrl-out-t']) win.style.removeProperty(v);
+    return ok;
+  }
+
+  /**
+   * Sideways, the column right of the scene holds, top to bottom, the
+   * controls card, the line and the lesson's nav row: do the card and a
+   * short line fit its height?
+   */
+  _colFits(root, win, slot, colW) {
+    const bar = win.querySelector('.th-ctrls .cb-sim-controls');
+    if (!bar) return false;
+    const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-side-nav-h')) || 0;
+    const room = slot.clientHeight - (nav ? nav + 14 : 0);
+    const h = this._probe(root, bar, Math.min(300, colW - OUT_GAP_COL), true) + 14;
+    return h + COL_LINE_MIN <= room;
+  }
+
+  /**
+   * The stretch (owner r11): a scene whose aspect leaves room beside it
+   * (availW) or under it (availH) may fill up to the host's stretch limit
+   * more of it, scaled on that axis only. Canvas scenes only: their
+   * pointers map each axis through getBoundingClientRect; a DOM scene's
+   * kit maps by one scale factor and stays undistorted.
+   */
+  _stretch(root, box, availW, availH) {
+    const max = Number(this.host.sceneStretch?.()) || 1;
+    const one = { sx: 1, sy: 1 };
+    if (!(max > 1) || !box.w || !box.h) return one;
+    const host = root.querySelector('#sim-canvas-host');
+    if (!host || host.querySelector('.sim-dom-root') || !host.querySelector('canvas')) return one;
+    const sx = availW > 0 ? Math.min(max, availW / box.w) : 1;
+    const sy = availH > 0 ? Math.min(max, availH / box.h) : 1;
+    if (sx >= 1.02) return { sx, sy: 1 };
+    if (sy >= 1.02) return { sx: 1, sy };
+    return one;
   }
 
   /**
@@ -987,7 +1234,13 @@ export class StoryTheatre {
     const narr = root.querySelector('.th-narr');
     const r = root.getBoundingClientRect();
     const w = win.getBoundingClientRect();
-    const head = win.querySelector('.cb-stage-head')?.offsetHeight || 44;
+    let head = win.querySelector('.cb-stage-head')?.offsetHeight || 44;
+    const lever = win.querySelector('.th-lever');
+    if (lever?.offsetHeight) {
+      // a tray over the scene opens under the lever (and under whatever line stands above it)
+      head = lever.offsetTop + lever.offsetHeight;
+      win.style.setProperty('--th-tray-top', `${head + 6}px`);
+    }
     // Docked, the story comes first (left / above); in full view it comes after (right / below).
     let where = 'over';
     if (this.float === 'none' && narr) {

@@ -11,6 +11,9 @@ import { brandCopy } from '../components/LookSlots.js';
 import { CUES, emitCue } from '../../core/cues.js';
 import { btn3dStyles } from '../sharedStyles.js';
 import { showConfirm } from '../components/dialogs.js';
+import { tr } from '../../core/i18nProvider.js';
+import { ProgressStore } from '../../core/ProgressStore.js';
+import '../components/thinking/CheckResult.js';
 
 /**
  * A question's static score() reports either a binary `isCorrect` or, for
@@ -34,7 +37,9 @@ function verdictBucket(result) {
  *  unrounded float on screen ("0.6666666666666666 / 1") is both ugly and
  *  actively misleading when eyeballing whether scoring looks right. */
 function formatScore(n) {
-  return (Math.round((n ?? 0) * 10) / 10).toFixed(1);
+  const v = Math.round((n ?? 0) * 10) / 10;
+  // Whole marks read as whole numbers ("2 of 12"), halves as ".5".
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
 /** Question count above which the review chips grid switches to its
@@ -120,6 +125,8 @@ export class TestSession extends LookMixin(LitElement) {
        did. The small text line above (.chips-summary) keeps "question N of
        total" legible even once the chips themselves are too small to read
        individual numbers off. */
+    /* Homework result slip (assignment link), right under the score panel. */
+    .asg-slip { margin: 0 0 var(--space-5); }
     .chips-summary {
       font-size: 0.78rem;
       font-weight: var(--fw-strong);
@@ -384,6 +391,7 @@ export class TestSession extends LookMixin(LitElement) {
       border: var(--rule-w-fixed) solid var(--info-text);
       border-radius: var(--radius-pill);
       padding: 6px 14px;
+      min-height: 44px;
       cursor: pointer;
       transition: transform var(--motion-fast);
     }
@@ -446,6 +454,7 @@ export class TestSession extends LookMixin(LitElement) {
 
     /* Error */
     .error-box { color: var(--error-text); padding: 2rem; }
+    .notice-box { color: var(--text-main); padding: 2rem; line-height: 1.5; overflow-wrap: anywhere; }
   `];
 
   static properties = {
@@ -464,6 +473,11 @@ export class TestSession extends LookMixin(LitElement) {
     // blockIndex/beatIndex.
     itemIndex:          { type: Number },
     reviewMode:         { type: Boolean },
+    // A 2-minute chapter check (C1): practice test with criteria.kind 'check'.
+    _isCheck:           { type: Boolean, state: true },
+    // Homework from an assignment link (P-141 WP2): criteria.kind 'assignment'.
+    _isAssignment:      { type: Boolean, state: true },
+    _asgTries:          { type: Array,  state: true },
   };
 
   constructor() {
@@ -474,6 +488,7 @@ export class TestSession extends LookMixin(LitElement) {
     this._totalBlocks = 1;
     this._results = null;
     this._error = null;
+    this._notice = false;
     this._reviewIndex = 0;
     this._incorrectIndices = [];
     this._currentMarks = null;
@@ -487,6 +502,8 @@ export class TestSession extends LookMixin(LitElement) {
     this._lastSyncedItemKey = undefined;
     this._touchStartX = 0;
     this._touchStartY = 0;
+    this._isAssignment = false;
+    this._asgTries = null;
   }
 
   connectedCallback() {
@@ -578,7 +595,7 @@ export class TestSession extends LookMixin(LitElement) {
   async _openCourse() {
     let course = null;
     let manifest = null;
-    const bundleId = CourseSourceManager.deriveBundleId(this.testId);
+    const bundleId = CourseSourceManager.deriveBundleId(this.testId) || await this._checkBundle();
     if (bundleId) {
       try {
         await CourseSourceManager.init();
@@ -618,6 +635,8 @@ export class TestSession extends LookMixin(LitElement) {
       };
 
       await this._engine.init({ itemIndex: this.itemIndex, reviewMode: this.reviewMode });
+      this._isCheck = this._engine.testData?.criteria?.kind === 'check';
+      this._isAssignment = this._engine.testData?.criteria?.kind === 'assignment';
 
       // A "Review results" link (HomeDashboard) passes reviewMode=true —
       // the engine already found and loaded the last completed attempt
@@ -629,6 +648,8 @@ export class TestSession extends LookMixin(LitElement) {
         this._restoreResults(this._engine.reviewResults);
       }
     } catch (err) {
+      // needs-course is a plain notice, not a fault: shown as the shelf says it.
+      this._notice = err.code === 'needs-course';
       this._error = err.message;
     }
   }
@@ -663,6 +684,7 @@ export class TestSession extends LookMixin(LitElement) {
          this._engine.container = newContainer;
          this._reviewGoto(this.reviewMode && Number.isInteger(this.itemIndex) ? this.itemIndex : this._reviewIndex);
        }
+       if (this._isAssignment) this._keepAssignmentTry(this._results);
     } else if (this._results && changedProperties.has('itemIndex') && Number.isInteger(this.itemIndex)) {
       // Already on the results screen — Back/Forward across a reviewed item.
       this._reviewGoto(this.itemIndex);
@@ -808,7 +830,13 @@ export class TestSession extends LookMixin(LitElement) {
     this._confirmingSubmit = true;
     let confirmed;
     try {
-      confirmed = await showConfirm('Are you sure you want to submit your test?',
+      confirmed = this._isAssignment
+        ? await showConfirm('Finish the homework and see your result slip? You can still go back and change an answer first.',
+          'Finish the homework', 'Finish', 'Not yet', { signal: this._dialogAbort?.signal })
+        : this._isCheck
+        ? await showConfirm(tr('check.submit_confirm', 'Finish the check and see how you did? You can still go back and change an answer first.'),
+          tr('check.submit_title', 'Finish the check'), tr('check.submit_ok', 'Finish'), tr('check.submit_cancel', 'Not yet'), { signal: this._dialogAbort?.signal })
+        : await showConfirm('Are you sure you want to submit your test?',
         'Confirm', 'OK', 'Cancel', { signal: this._dialogAbort?.signal });
     } finally {
       this._confirmingSubmit = false;
@@ -868,13 +896,13 @@ export class TestSession extends LookMixin(LitElement) {
       const hasMarks = typeof result.maxMarks === 'number';
       const marksText = hasMarks
         ? `${formatScore(result.earnedMarks)} / ${formatScore(result.maxMarks)}`
-        : `${formatScore(result.score)} / 1.0`;
+        : `${formatScore(result.score)} / 1`;
       return html`
         <div class="marks-badge score-badge ${bucket}">
           Scored ${marksText} marks${result.feedback ? html`<span class="score-badge-feedback">${result.feedback}</span>` : ''}
         </div>`;
     }
-    if (this._currentMarks == null) return '';
+    if (this._currentMarks == null || this._isCheck) return '';
     return html`<div class="marks-badge">Worth ${this._currentMarks} mark${this._currentMarks === 1 ? '' : 's'}</div>`;
   }
 
@@ -901,7 +929,59 @@ export class TestSession extends LookMixin(LitElement) {
     `;
   }
 
-  _renderResults() {
+  /** A check's own result screen (C1 spec 4.1.3); answers show only here, never during the run. */
+  _renderCheckResult() {
+    return html`<check-result .profileId=${this.profileId} .practiceTestId=${this.testId.slice('practice:'.length)} .live=${this._results}></check-result>`;
+  }
+
+  /** A check (practice test, criteria.kind 'check') wears its course's look. */
+  async _checkBundle() {
+    if (!this.testId.startsWith('practice:')) return null;
+    try {
+      const def = await ProgressStore.get('practiceTests', [this.profileId, this.testId.slice('practice:'.length)]);
+      return def?.criteria?.kind === 'check' ? def.criteria.bundleId || null : null;
+    } catch { return null; }
+  }
+
+  /** Homework (assignment link): keep this try's slip on the practiceTests row
+   *  (once per attemptId, run.js withTry), then show the slip card. */
+  async _keepAssignmentTry(results) {
+    try {
+      const run = await import('../../core/assignment/run.js');
+      await import('../components/AssignmentSlipCard.js');
+      const key = [this.profileId, this.testId.slice('practice:'.length)];
+      const row = await ProgressStore.get('practiceTests', key);
+      if (!row || results !== this._results) return;
+      const attemptId = this._engine?.attemptId || '';
+      let next = row;
+      if (attemptId && !run.triesOf(row).some((s) => s.attemptId === attemptId)) {
+        const now = new Date();
+        const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const answers = this._engine?.answers || {};
+        const longAnswerOf = (i) => { const a = answers[String(i)]; return typeof a === 'string' ? a : (a?.value ?? a?.text ?? ''); };
+        const slip = run.slipFromAttempt(row, results, run.tryNumberFor(row, attemptId), { date, longAnswerOf });
+        next = run.withTry(row, attemptId, slip, now.getTime());
+        if (next !== row) await ProgressStore.put('practiceTests', next);
+      }
+      this._asgTries = run.triesOf(next);
+      this._asgSeed = next.criteria?.seed;
+      this._asgId = next.criteria?.id || key[1].replace(/^asg-/, '');
+    } catch (err) {
+      console.warn('[TestSession] could not keep the homework slip', err);
+    }
+  }
+
+  _renderAssignmentSlip() {
+    if (!this._asgTries?.length) return '';
+    return html`<assignment-slip-card class="asg-slip" .tries=${this._asgTries} .seed=${this._asgSeed}
+      @try-again=${() => window.location.replace(`#/a?id=${encodeURIComponent(this._asgId)}&again=1`)}></assignment-slip-card>`;
+  }
+
+  /** extra: the homework slip card. Homework (kind 'assignment') puts it
+   *  FIRST, with Send as the page's one primary action; the score panel and
+   *  review follow it, their buttons secondary. */
+  _renderResults(extra = '') {
+    const homework = !!extra && this._isAssignment;
     const { totalScore, maxScore, results } = this._results;
     const pct = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
     // Position-keyed ("0", "1", ...) — see _restoreResults()'s doc comment.
@@ -909,9 +989,10 @@ export class TestSession extends LookMixin(LitElement) {
     // numeric order by spec, matching testData.questions position order.
     const questionIds = Object.keys(results || {});
     // The companion's face is the look's call (cue:test-result, _cueResults()).
-    const headline = brandCopy(pct >= 90 ? 'testHigh' : pct >= 60 ? 'testMid' : 'testLow', 'Test complete');
+    const headline = homework ? 'Homework done' : brandCopy(pct >= 90 ? 'testHigh' : pct >= 60 ? 'testMid' : 'testLow', 'Test complete');
 
     return html`
+      ${homework ? extra : ''}
       <div class="score-panel">
         <progress-ring .value=${pct / 100} show-text label="Score"></progress-ring>
         <div class="score-copy">
@@ -921,7 +1002,7 @@ export class TestSession extends LookMixin(LitElement) {
               : '. Nothing left to review.'}</p>
           <div class="score-actions">
             ${this._incorrectIndices.length > 0 ? html`
-              <button class="btn-3d btn-primary btn-sm" @click="${this._reviewNextIncorrect}">
+              <button class="btn-3d ${homework ? 'btn-secondary' : 'btn-primary'} btn-sm" @click="${this._reviewNextIncorrect}">
                 Review what went wrong
               </button>` : ''}
             <button class="btn-3d btn-secondary btn-sm" @click="${this._handleFinish}">Back to home</button>
@@ -929,6 +1010,7 @@ export class TestSession extends LookMixin(LitElement) {
         </div>
         <companion-slot size="sm"></companion-slot>
       </div>
+      ${homework ? '' : extra}
 
       <div class="chips-summary">Question ${this._reviewIndex + 1} of ${questionIds.length}</div>
       <div class="chips ${questionIds.length > CHIPS_COMPACT_THRESHOLD ? 'compact' : ''}" role="group" aria-label="Jump to a question">
@@ -953,12 +1035,16 @@ export class TestSession extends LookMixin(LitElement) {
   }
 
   render() {
+    if (this._error && this._notice) {
+      return html`<div class="notice-box" role="status">${this._error}</div>`;
+    }
     if (this._error) {
       return html`<div class="error-box">⚠️ Error loading test: ${this._error}</div>`;
     }
 
     if (this._results) {
-      return this._renderResults();
+      if (this._isAssignment) return this._renderResults(this._renderAssignmentSlip());
+      return this._isCheck ? this._renderCheckResult() : this._renderResults();
     }
 
     // Previous/Next/Submit now live in AppShell's merged header bar (see

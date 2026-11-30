@@ -1,8 +1,10 @@
 import '../../../../ui/components/MediaWait.js';
 import { LitElement, html, css } from 'lit';
 import { EventBus } from '../../../../core/EventBus.js';
+import { renderChoiceText } from '../../../../core/components/choiceText.js';
 import { SimulationLoader } from '../../../../core/SimulationLoader.js';
 import { answerStageQueries } from '../../../../core/components/stageAnswer.js';
+import { watchSimActivity, eventWithin } from '../../../../core/components/simulationHost.js';
 
 /**
  * <poe-observe-sim-v1> — Lit shell for the POE "Observe" phase simulation.
@@ -203,6 +205,13 @@ export class PoeObserveSimPlugin extends LitElement {
     super.connectedCallback();
     EventBus.on('poe:prediction-submitted', this._handlePrediction);
     this._stopStageAnswers = answerStageQueries({ stage: () => this.shadowRoot?.getElementById('sim-canvas-host') });
+    // Focus autoplay pauses while the learner works the scene (sim:activity; NarrationPacer).
+    this._stopSimActivity?.();
+    this._stopSimActivity = watchSimActivity(this.renderRoot, {
+      bus: EventBus,
+      blockId: () => this._data?.id ?? null,
+      within: (e) => !!this._scene && eventWithin(e, '.sim-wrap, input, select, button'),
+    });
   }
 
   disconnectedCallback() {
@@ -211,6 +220,7 @@ export class PoeObserveSimPlugin extends LitElement {
     this._chromeRO = null;
     EventBus.off('poe:prediction-submitted', this._handlePrediction);
     this._stopStageAnswers?.();
+    this._stopSimActivity?.(); this._stopSimActivity = null;
     if (this._scene) this._scene.destroy();
   }
 
@@ -349,7 +359,7 @@ export class PoeObserveSimPlugin extends LitElement {
 
         ${this._unlocked ? html`
           <div class="recap">
-            <strong>Your prediction:</strong> ${this._studentPrediction}
+            <strong>Your prediction:</strong> ${renderChoiceText(this._studentPrediction)}
           </div>
         ` : ''}
       </div>

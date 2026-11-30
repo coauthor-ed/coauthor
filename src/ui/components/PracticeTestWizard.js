@@ -448,8 +448,19 @@ export class PracticeTestWizard extends LookMixin(LitElement) {
     this._dialog.showModal();
     this._loading = true;
     try {
+      // Fresh copies: course manifests are stored at add time and refreshed
+      // about once a day, and bank indexes are cached (SW + per tab), so a
+      // bank added or approved since then would stay missing or show as a
+      // draft. The manifest refresh is bounded so an offline or slow course
+      // server never holds the wizard (its failures are silent already).
+      await Promise.race([
+        import('../../core/manifestRefresh.js')
+          .then((m) => m.refreshInstalledManifests({ force: true }))
+          .catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ]);
       const [banks, existingTests] = await Promise.all([
-        PracticeTestBuilder.listAvailableBanks(),
+        PracticeTestBuilder.listAvailableBanks({ fresh: true }),
         PracticeTestBuilder.listPracticeTests(this.profileId),
       ]);
       this._banks = banks;
@@ -832,9 +843,7 @@ export class PracticeTestWizard extends LookMixin(LitElement) {
           </button>
         </div>
       </div>
-      ${!this._loading && !this._banks.filter((b) => !b._unreachable).length ? html`
-        <div class="empty-tree">No question banks are available yet. Check back once a course adds one.</div>
-      ` : ''}
+      ${!this._loading && !this._banks.filter((b) => !b._unreachable).length ? this._renderNoBanks() : ''}
     `;
   }
 
@@ -845,10 +854,8 @@ export class PracticeTestWizard extends LookMixin(LitElement) {
    *  click through. */
   _renderBanksStep() {
     const reachable = this._banks.filter((b) => !b._unreachable);
-    const unreachableCount = this._banks.length - reachable.length;
-    if (!reachable.length) {
-      return html`<div class="empty-tree">No question banks are available yet. Check back once a course adds one.</div>`;
-    }
+    if (!reachable.length) return this._renderNoBanks();
+    const { draftCount, unreachableCount } = this._hiddenBankCounts();
     return html`
       <p class="hint">Choose which question banks are in scope for this test — e.g. check every chapter covered by an upcoming half-yearly exam. Leave everything checked to draw from all available banks.</p>
       <div class="tree-toolbar">
@@ -858,10 +865,36 @@ export class PracticeTestWizard extends LookMixin(LitElement) {
       <div class="tree">
         ${reachable.map((b) => this._renderBankRow(b))}
       </div>
+      ${draftCount ? html`
+        <p class="hint">${draftCount} bank${draftCount === 1 ? ' is' : 's are'} still ${draftCount === 1 ? 'a draft' : 'drafts'} and excluded from selection. Approve ${draftCount === 1 ? 'it' : 'them'} (authoring.status) to use ${draftCount === 1 ? 'it' : 'them'} in practice tests.</p>
+      ` : ''}
       ${unreachableCount ? html`
         <p class="hint">${unreachableCount} bank${unreachableCount === 1 ? '' : 's'} could not be reached and ${unreachableCount === 1 ? 'is' : 'are'} excluded from selection.</p>
       ` : ''}
     `;
+  }
+
+  /** Banks that were found but can't be used: still 'ai-draft', or failed
+   *  to load (both carry `_unreachable`; drafts also carry `_draft`). */
+  _hiddenBankCounts() {
+    const hidden = this._banks.filter((b) => b._unreachable);
+    const draftCount = hidden.filter((b) => b._draft).length;
+    return { draftCount, unreachableCount: hidden.length - draftCount };
+  }
+
+  /** Empty state for "no usable banks" — says why when banks exist but are
+   *  hidden, so a parent doesn't think the course has none. */
+  _renderNoBanks() {
+    const { draftCount, unreachableCount } = this._hiddenBankCounts();
+    if (!draftCount && !unreachableCount) {
+      return html`<div class="empty-tree">No question banks are available yet. Check back once a course adds one.</div>`;
+    }
+    const total = draftCount + unreachableCount;
+    return html`<div class="empty-tree">
+      ${total} question bank${total === 1 ? '' : 's'} found, but none can be used yet.
+      ${draftCount ? html` ${draftCount} ${draftCount === 1 ? 'is' : 'are'} still ${draftCount === 1 ? 'a draft' : 'drafts'}. Approve ${draftCount === 1 ? 'it' : 'them'} (authoring.status) to use ${draftCount === 1 ? 'it' : 'them'} in practice tests.` : ''}
+      ${unreachableCount ? html` ${unreachableCount} could not be loaded - check the connection to the course server.` : ''}
+    </div>`;
   }
 
   _renderBankRow(b) {

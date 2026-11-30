@@ -7,6 +7,10 @@ export function scoreFuzzyDescriptive(itemData, response) {
     return { isCorrect: false, score: 0, feedback: 'No answer provided.', matched: [] };
   }
 
+  // Assignment spec 4.6: when points[] is present, a point is met when any of its keywords
+  // appears in the answer; score = met / points.length. requiredKeywords is not read then.
+  if (Array.isArray(itemData.points) && itemData.points.length > 0) return scorePoints(itemData, response);
+
   const answerText       = response.toLowerCase();
   const requiredKeywords = itemData.requiredKeywords || [];
   const minMatchCount    = itemData.minMatchCount || requiredKeywords.length;
@@ -27,4 +31,21 @@ export function scoreFuzzyDescriptive(itemData, response) {
   if (score > 0 && score < 1 && itemData.partialFeedback) feedback = itemData.partialFeedback;
 
   return { isCorrect, score, feedback, matched };
+}
+
+const norm = (t) => String(t).toLowerCase().replace(/\s+/g, ' ').trim();
+
+function scorePoints(itemData, response) {
+  const answer = norm(response);
+  const matchedPoints = [];
+  const matched = [];
+  for (const pt of itemData.points) {
+    const hit = (pt.keywords || []).map(norm).filter(Boolean).find((kw) => answer.includes(kw));
+    if (hit !== undefined) { matchedPoints.push(pt.id); matched.push(hit); }
+  }
+  const score = matchedPoints.length / itemData.points.length;
+  const isCorrect = score === 1;
+  let feedback = isCorrect ? itemData.correctFeedback : itemData.incorrectFeedback;
+  if (score > 0 && score < 1 && itemData.partialFeedback) feedback = itemData.partialFeedback;
+  return { isCorrect, score, feedback, matched, matchedPoints };
 }

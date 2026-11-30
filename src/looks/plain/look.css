@@ -199,6 +199,11 @@ html[data-look="plain"] {
   --seg-gap: 6px;
   --seg-border: 0;
   --seg-tick-opacity: 0;
+  /* Side-trip loop (ProgressBar): thin upright ticks on a square-cornered branch, not dots. */
+  --seg-pip-w: 3px;
+  --seg-pip-h: 11px;
+  --seg-pip-r: 0;
+  --seg-stem-r: 0;
   --raise-rest: none;
   --raise-hover: none;
   --raise-hover-rule: #c6c1b4;

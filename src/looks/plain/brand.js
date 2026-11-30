@@ -125,8 +125,8 @@ class PlainCover extends HTMLElement {
       letter-spacing: -0.01em; color: var(--c-ink); font-feature-settings: 'lnum';
     }
     .sub {
-      position: absolute; font-family: var(--font-family); font-weight: 600; font-size: 10px;
-      letter-spacing: 0.16em; text-transform: uppercase; color: var(--c-sub);
+      position: absolute; font-family: var(--font-family); font-weight: 600; font-size: 12px;
+      letter-spacing: 0.12em; text-transform: uppercase; color: var(--c-sub);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .accent { position: absolute; background: var(--cover-accent); }

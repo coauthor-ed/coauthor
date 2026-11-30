@@ -6,9 +6,10 @@ import { GamificationMixin } from '../core/mixins/GamificationMixin.js';
 import { LookManager } from '../core/LookManager.js';
 import { gradeLabel } from '../core/gradeLabel.js';
 import { ThemeManager } from '../core/ThemeManager.js';
-import { iconParent, iconChevronDown, iconFlame, iconBolt, iconSliders, iconSearch, iconGuide, iconSun, iconMoon, iconShare, iconThemeDevice } from './icons/uiIcons.js';
+import { iconParent, iconChevronDown, iconFlame, iconBolt, iconSliders, iconSearch, iconGuide, iconSun, iconMoon, iconShare, iconThemeDevice, iconTeach } from './icons/uiIcons.js';
 import { engineUrl } from '../core/shareLinks.js';
 import { nextPref } from '../core/themePref.js';
+import { getAppVersionInfo } from '../core/appVersion.js';
 
 // Q-66: the theme preference, as the menu names it.
 const THEME_NAMES = { device: 'Match device', light: 'Light', dark: 'Dark' };
@@ -227,6 +228,23 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     @media (max-width: 350px) { [role="menuitem"].narrow-350 { display: flex; } }
     .item-sub { font-weight: var(--fw-medium); font-size: 0.78rem; color: var(--text-muted); }
 
+    /* App version footer: plain text, not a menu item, so arrow keys skip it.
+       Selectable so a parent can read it out or copy it. */
+    .menu-foot {
+      margin-top: var(--space-2);
+      padding: var(--space-2) var(--space-3) var(--space-1);
+      border-top: var(--rule-w) solid var(--border-color);
+      font-size: 0.78rem;
+      font-weight: var(--fw-medium);
+      line-height: 1.4;
+      color: var(--text-muted);
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+    }
+    .menu-foot p { margin: 0; }
+    .menu-foot p + p { margin-top: 2px; }
+
     /* The same spin-in as AppShell's theme and lesson-mode icons (.icon-btn.spin). */
     .item-icon.spin svg { animation: icon-spin 450ms cubic-bezier(0.2, 1.3, 0.4, 1); }
     @keyframes icon-spin { from { transform: rotate(-100deg) scale(0.6); } to { transform: none; } }
@@ -276,6 +294,9 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
       }
       .menu-head { padding-top: var(--space-5); }
       [role="menuitem"] { min-height: 56px; }
+      /* UpdateToast sits fixed over the sheet's bottom edge; keep the
+         version footer clear of it. */
+      .menu.toast-up { padding-bottom: calc(var(--space-5) + 88px + env(safe-area-inset-bottom, 0px)); }
     }
     @keyframes sheet-in { from { transform: translateY(100%); } }
     @keyframes fade-in { from { opacity: 0; } }
@@ -294,6 +315,10 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     /** Empty shelf, Discover not yet opened (AppShell, core/discoverNudge.js). */
     nudge: { type: Boolean },
     _stats: { type: Object, state: true },
+    /** { running, waiting, offline } from core/appVersion.js, fetched on each open. */
+    _version: { type: Object, state: true },
+    /** The parent's device name when the parent area is kept there (parentLock.js, sec 6.4). */
+    _lockName: { type: String, state: true },
   };
 
   constructor() {
@@ -302,6 +327,10 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     this._nameTooLong = false;
     this._open = false;
     this._stats = null;
+    this._version = null;
+    // True once UpdateToast's "new version" message is up (same window event
+    // it listens for), so the version footer can point at its Refresh button.
+    this._updateOffered = false;
   }
 
   async connectedCallback() {
@@ -310,6 +339,7 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     window.addEventListener('profile-updated', this._onProfileUpdated);
     window.addEventListener('route-changed', this._onRoute);
     window.addEventListener('hashchange', this._onRoute);
+    window.addEventListener('app-update-available', this._onUpdateOffered);
   }
 
   disconnectedCallback() {
@@ -317,6 +347,7 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     window.removeEventListener('profile-updated', this._onProfileUpdated);
     window.removeEventListener('route-changed', this._onRoute);
     window.removeEventListener('hashchange', this._onRoute);
+    window.removeEventListener('app-update-available', this._onUpdateOffered);
     this._unlisten();
   }
 
@@ -324,6 +355,8 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     this._nameTooLong = false;
     this._user = await AuthService.getCurrentUser();
   };
+
+  _onUpdateOffered = () => { this._updateOffered = true; if (this._open) this.requestUpdate(); };
 
   _onRoute = () => { if (this._open) this._close(false); };
 
@@ -346,11 +379,14 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     document.addEventListener('pointerdown', this._onOutside, true);
     document.addEventListener('keydown', this._onDocKey, true);
     this._loadStats();
+    this._loadLock();
+    this._loadVersion();
   }
 
   _close(returnFocus) {
     if (!this._open) return;
     this._open = false;
+    this._version = null;
     this._unlisten();
     if (returnFocus) this.updateComplete.then(() => this.shadowRoot.querySelector('.profile-btn')?.focus());
   }
@@ -393,6 +429,13 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !this._open) { e.preventDefault(); this._toggle(); }
   }
 
+  async _loadLock() {
+    try {
+      const mode = await AuthService.parentAreaMode(this._user);
+      this._lockName = mode.lock?.mode === 'elsewhere' ? mode.lock.consoleName : '';
+    } catch { this._lockName = ''; }
+  }
+
   async _loadStats() {
     const pid = this._user?.profileId || this._user?.id;
     if (!pid) return;
@@ -401,6 +444,24 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
       const [xp, streak] = await Promise.all([ProgressStore.getTotalXP(pid), ProgressStore.readStreak(pid)]);
       this._stats = { xp: xp || 0, streak: streak?.streak || 0 };
     } catch { this._stats = null; }
+  }
+
+  async _loadVersion() {
+    const info = await getAppVersionInfo();
+    if (this._open) this._version = info;
+  }
+
+  _renderVersion() {
+    const v = this._version;
+    if (!v) return '';
+    return html`
+      <div class="menu-foot" role="none">
+        <p>${v.running ? `App version ${v.running}` : 'App version: unknown'}${v.running && !v.offline ? html`<br>Not saved for offline use on this device` : ''}</p>
+        ${v.waiting ? html`<p>Version ${v.waiting} is ready. ${this._updateOffered
+          ? 'Tap Refresh on the update message to use it.'
+          : 'Close the app (every tab of it) and open it again to use it.'}</p>` : ''}
+      </div>
+    `;
   }
 
   /** Spins the icon (same motion as the header toggles), then routes. */
@@ -475,7 +536,7 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
       ><span class="avatar" aria-hidden="true">${initial}</span>${this._nameTooLong ? '' : html`<span class="ps-name">${name}</span>`}<span class="chev">${iconChevronDown}</span>${this.nudge ? html`<span class="nudge-dot" aria-hidden="true"></span>` : ''}</button>
       ${this._open ? html`
         <div class="scrim" aria-hidden="true"></div>
-        <div class="menu" id="student-menu" role="menu" aria-label="${name}" @keydown="${this._onMenuKey}">
+        <div class="menu ${this._updateOffered ? 'toast-up' : ''}" id="student-menu" role="menu" aria-label="${name}" @keydown="${this._onMenuKey}">
           <div class="menu-head" role="none">
             <span class="avatar lg" aria-hidden="true">${initial}</span>
             <div class="who">
@@ -493,11 +554,17 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
             <span class="item-icon">${iconParent}</span>
             <span class="item-text">${AuthService.isAdult(this._user)
               ? html`Progress and settings<span class="item-sub">Progress, practice tests and backup</span>`
-              : html`Parent area<span class="item-sub">Progress, tests and settings</span>`}</span>
+              : this._lockName
+                ? html`Parent area<span class="item-sub">Your parent follows your progress on ${this._lockName}</span>`
+                : html`Parent area<span class="item-sub">Progress, tests and settings</span>`}</span>
           </button>
           <button role="menuitem" tabindex="-1" @click="${this._toggleLook}">
             <span class="item-icon">${iconSliders}</span>
             <span class="item-text">Look: ${LOOK_NAMES[LookManager.profileLook()] || 'Playful, with Quill'}<span class="item-sub">Switch to ${LookManager.profileLook() === 'plain' ? LOOK_NAMES.quill : LOOK_NAMES.plain}</span></span>
+          </button>
+          <button role="menuitem" tabindex="-1" @click="${() => this._goTo('#/teach')}">
+            <span class="item-icon">${iconTeach}</span>
+            <span class="item-text">Teach<span class="item-sub">Make homework for a class or tuition group</span></span>
           </button>
           <button role="menuitem" tabindex="-1" @click="${this._share}">
             <span class="item-icon">${iconShare}</span>
@@ -516,6 +583,7 @@ export class ProfileSwitcher extends GamificationMixin(LessonModeMixin(LitElemen
             <span class="item-icon">${THEME_ICONS[ThemeManager.getPreference()] || iconThemeDevice}</span>
             <span class="item-text">Colours: ${THEME_NAMES[ThemeManager.getPreference()] || THEME_NAMES.device}<span class="item-sub">Switch to ${THEME_NAMES[nextPref(ThemeManager.getPreference())]}</span></span>
           </button>
+          ${this._renderVersion()}
         </div>
       ` : ''}
     `;

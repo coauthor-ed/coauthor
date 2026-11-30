@@ -10,13 +10,13 @@ import { ShowcaseService, SHOWCASE_BUNDLE } from '../../core/ShowcaseService.js'
 import { mountOrphanPreview } from '../../core/preview/mountOrphanPreview.js';
 import '../components/QuillMascot.js';
 import '../components/CoAuthorLogo.js';
-import '../components/TryBlock.js';
 import { landingStyles } from './landing/landingStyles.js';
 import { landingStylesMore } from './landing/landingStylesMore.js';
 import { landingStylesDescriptive } from './landing/landingStylesDescriptive.js';
 import { stopDescriptive, replaySheet } from './landing/landingDescriptive.js';
 import { HeroQuill, SKY_REST_MS } from './landing/heroQuill.js';
-import { doorways, commonsAndPrivate, guidesLibrary, shelf, footer } from './landing/landingMore.js';
+import { footer } from './landing/landingMore.js';
+import { beatStyles, stopSure, stopLive, liveStage, focusDemo, trustClose, ORG_URL } from './landing/landingBeats.js';
 import {
   ROUTE_STARS, DAWN_STARS, sparkle, heroSkyFar, heroPlanets, heroBergs, iceLedge,
   telescope, nibArt, blob, mitoBuddy, wand, stone, scrawlArrow, routePath,
@@ -94,7 +94,7 @@ const METEORS = [
 // The two live games on the arcade stop (docs/sprints/completed/arcade-quill-catch.md).
 const GAMES = {
   catch: { block: 'blocks/arcade-catch', title: "Quill's Catch", sub: 'Spot the members', keys: [['←', '→'], 'or drag to steer'] },
-  judge: { block: 'blocks/arcade-myths', title: 'Myth or fact?', sub: 'Judge the claim', keys: [['←'], 'myth', ['→'], 'fact'] },
+  judge: { block: 'blocks/arcade-myths', title: 'Myth or fact?', sub: 'Judge the claim', keys: [['←'], 'false', ['→'], 'true'] },
 };
 const PREVIEW_W = 820; // the real slide renders at this width, then scales into the tablet
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -136,9 +136,17 @@ export class LandingView extends LitElement {
     _balls: { state: true },
     _notes: { state: true },
     _say: { state: true },
+    _cards: { state: true },
+    _items: { state: true },
+    _near: { state: true },
+    _fragDone: { state: true },
+    _stake: { state: true },
+    _surePick: { state: true },
+    _busy: { state: true },
+    _goFail: { state: true },
   };
 
-  static styles = [landingStyles, landingStylesMore, landingStylesDescriptive];
+  static styles = [landingStyles, landingStylesMore, landingStylesDescriptive, beatStyles];
 
   constructor() {
     super();
@@ -161,6 +169,16 @@ export class LandingView extends LitElement {
     this._balls = 0;
     this._notes = [];
     this._say = '';
+    this._cards = null;
+    this._items = {};
+    this._near = new Set();
+    this._fragDone = {};
+    this._stake = null;
+    this._surePick = null;
+    this._busy = '';
+    this._goFail = '';
+    this._lastCont = null;
+    this._startLearning = this._startLearning.bind(this);
     // His eyes follow a mouse; on touch there is nothing to follow.
     this._finePointer = matchMedia('(pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this._actIdx = 0;
@@ -180,8 +198,13 @@ export class LandingView extends LitElement {
     window.addEventListener('resize', this._onScroll, { passive: true });
     GuideService.loadIndex().then(({ guides }) => { this._guides = guides; });
     ShowcaseService.listShelf().then((list) => { this._shelf = list; });
-    ShowcaseService.load('questions/maths-try').then((q) => { this._maths = q; }).catch(() => {});
-    ShowcaseService.load('questions/landing-descriptive').then((q) => { this._descQ = q; }).catch(() => {});
+    // The live beats: the same cards as the first screen (a card with an
+    // empty continue.manifestUrl is hidden).
+    fetch(appUrl('showcase/landing.json')).then((r) => (r.ok ? r.json() : null)).then((cfg) => {
+      const cards = {};
+      for (const c of cfg?.cards || []) if (c?.id && c.item && c.continue?.manifestUrl) cards[c.id] = c;
+      this._cards = cards;
+    }).catch(() => { this._cards = {}; });
   }
 
   disconnectedCallback() {
@@ -190,6 +213,7 @@ export class LandingView extends LitElement {
     window.removeEventListener('resize', this._onScroll);
     window.removeEventListener('pointermove', this._onPointer);
     this._io?.disconnect();
+    this._fragIo?.disconnect();
     this._rvIo?.disconnect();
     this._ro?.disconnect();
     this._hq?.detach();
@@ -235,7 +259,7 @@ export class LandingView extends LitElement {
 
     this._ro = new ResizeObserver(() => this._layout());
     this._ro.observe(this._el.route);
-    this._ro.observe(this._el.steps);
+    if (this._el.steps) this._ro.observe(this._el.steps);
 
     // The live game mounts when its cabinet comes near and unmounts when far
     // (a running canvas game is the heaviest thing on the page).
@@ -268,6 +292,22 @@ export class LandingView extends LitElement {
    *  their data) still get their one-time reveal. */
   updated() {
     if (!this._rvIo) return;
+    // A live fragment loads and mounts only when its stage comes near.
+    if (!this._fragIo) {
+      this._fragIo = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          this._fragIo.unobserve(e.target);
+          this._nearFrag(e.target.getAttribute('data-frag'));
+        }
+      }, { rootMargin: '700px 0px' });
+    }
+    this._fragSeen = this._fragSeen || new WeakSet();
+    this.renderRoot.querySelectorAll('[data-frag]').forEach((el) => {
+      if (this._fragSeen.has(el)) return;
+      this._fragSeen.add(el);
+      this._fragIo.observe(el);
+    });
     this._rvSeen = this._rvSeen || new WeakSet();
     this.renderRoot.querySelectorAll('[data-rv]:not(.in)').forEach((el) => {
       if (this._rvSeen.has(el)) return;
@@ -290,6 +330,9 @@ export class LandingView extends LitElement {
       const b = n.getBoundingClientRect();
       pts.push({ x: narrow ? 11 : b.left + b.width / 2 - r.left, y: b.top + b.height / 2 - r.top });
     }
+    // Phones: stay in the left gutter to the foot of the last stop, then turn
+    // to the end star. A straight run from the last node would cross its text.
+    if (narrow) pts.push({ x: 11, y: route.querySelector('.route-end').getBoundingClientRect().top - r.top });
     const end = route.querySelector('.end-star').getBoundingClientRect();
     pts.push({ x: end.left + end.width / 2 - r.left, y: end.top + end.height / 2 - r.top });
     trail.setAttribute('viewBox', `0 0 ${r.width.toFixed(0)} ${r.height.toFixed(0)}`);
@@ -384,7 +427,7 @@ export class LandingView extends LitElement {
     }
 
     // Method map: stones light up as the reading line passes them.
-    const sr = steps.getBoundingClientRect();
+    const sr = steps ? steps.getBoundingClientRect() : { top: vh, bottom: 0 };
     if (sr.top < vh && sr.bottom > 0 && this._stepPts) {
       const y = vh * 0.7 - sr.top;
       let lit = -1;
@@ -479,14 +522,19 @@ export class LandingView extends LitElement {
     const which = this._game;
     try {
       const data = await ShowcaseService.load(GAMES[which].block);
-      if (which !== this._game) return;
-      await mountOrphanPreview(data, host, { bundleId: SHOWCASE_BUNDLE });
-      this._gameOn = which;
+      if (which === this._game) {
+        await mountOrphanPreview(data, host, { bundleId: SHOWCASE_BUNDLE });
+        // A tab tap during the mount: drop the stale game, the retry below mounts the wanted one.
+        if (which === this._game) this._gameOn = which;
+        else host.innerHTML = '';
+      }
     } catch (e) {
       console.warn('[landing] game did not mount:', e.message);
     } finally {
       this._gameMounting = false;
     }
+    // The learner picked another game while this one loaded: mount the latest pick now.
+    if (which !== this._game && this.isConnected) this._mountGame();
   }
 
   _unmountGame() {
@@ -521,6 +569,8 @@ export class LandingView extends LitElement {
       setGuideAud: (a) => { this._guideAud = a; },
       shelf: this._shelf,
       startLearning: () => this._startLearning(),
+      busy: this._busy === 'go',
+      orgUrl: ORG_URL,
     };
   }
 
@@ -536,9 +586,49 @@ export class LandingView extends LitElement {
 
   /** #/start is profile setup on a first visit; AppShell sends anyone who
    *  already has a profile straight home. */
-  _startLearning() {
-    window.location.hash = '#/start';
+  /** One action. A device that already learns goes to its shelf. A new
+   *  visitor goes straight into the lesson behind the last fragment tried
+   *  (no onboarding), else to the first screen. #/start stays reachable. */
+  async _startLearning() {
+    if (this._busy) return;
+    this._busy = 'go';
+    try {
+      const { isReturning, continueToLesson } = await import('../first/firstVisit.js');
+      if (this._lastCont && !(await isReturning())) { await continueToLesson(this._lastCont); return; }
+    } catch { /* offline or blocked: the home route still works */ } finally { this._busy = ''; }
+    window.location.hash = '#/';
   }
+
+  _nearFrag(id) {
+    const card = this._cards?.[id];
+    if (!card || this._near.has(id)) return;
+    this._near = new Set([...this._near, id]);
+    ShowcaseService.load(card.item).then((q) => { this._items = { ...this._items, [id]: q }; }).catch(() => {
+      const cards = { ...this._cards };
+      delete cards[id];
+      this._cards = cards;
+    });
+  }
+
+  _onFragDone(id, detail) {
+    this._fragDone = { ...this._fragDone, [id]: detail || {} };
+    this._lastCont = this._cards?.[id]?.continue || this._lastCont;
+  }
+
+  async _continue(id) {
+    const cont = this._cards?.[id]?.continue;
+    if (!cont || this._busy) return;
+    this._busy = id;
+    this._goFail = '';
+    try {
+      const { continueToLesson } = await import('../first/firstVisit.js');
+      await continueToLesson(cont);
+    } catch { this._goFail = id; } finally { this._busy = ''; }
+  }
+
+  _tour() { this._go('explorers'); }
+
+  _grownupSite() { window.location.href = ORG_URL; }
 
   _authorGuides() {
     window.location.hash = '#/guides?for=author';
@@ -598,10 +688,10 @@ export class LandingView extends LitElement {
             <span class="line"><span class="sr-only">${first}</span>${[...first].map((c, i) => html`<span class="ch" aria-hidden="true" style="--c:${i}">${c}</span>`)}</span>
             <span class="line"><span class="key">co-authored.</span></span>
           </h1>
-          <p class="lede">Interactive lessons for <b>classes 9 to 12</b>. You guess first, then you find out why. Courses are written by <b>parents and teachers</b>, with careful help from AI.</p>
+          <p class="lede">Interactive lessons for <b>classes 9 to 12</b>. You guess first, then you find out why. Take the tour: every stop is a <b>real piece of a lesson</b> that you can try.</p>
           <div class="actions">
             <button class="cta" @click=${this._startLearning}>Start learning ${iconArrowRight}</button>
-            <button class="cta ghost" @click=${this._authorGuides}>${iconGuide} Read the author guides</button>
+            <button class="cta ghost" @click=${this._tour}>${iconCompass} Take the tour</button>
           </div>
         </div>
 
@@ -618,7 +708,7 @@ export class LandingView extends LitElement {
               <span class="spot">${telescope()}</span>
               <span class="b-text"><span class="who">For students</span><span class="name">Explorers</span></span>
             </button>
-            <button class="board gu" @click=${() => this._go('grownups')}>
+            <button class="board gu" @click=${this._grownupSite}>
               <span class="spot">${nibArt()}</span>
               <span class="b-text"><span class="who">Parents, teachers</span><span class="name">Grown-ups</span></span>
             </button>
@@ -677,10 +767,10 @@ export class LandingView extends LitElement {
       <article class="stop flip" data-rv>
         <span class="node" aria-hidden="true"></span>
         <div class="copy">
-          <span class="num rv" aria-hidden="true">02</span>
-          <span class="tag rv" style="--i:1">${iconGuide} Two ways to read</span>
+          <span class="num rv" aria-hidden="true">08</span>
+          <span class="tag rv" style="--i:1">${iconGuide} Story and Focus</span>
           <h3 class="display rv" style="--i:2">Same lesson. <span class="key">Your style.</span></h3>
-          <p class="lede rv" style="--i:3">Read a lesson as clean classic slides, or as a comic story. The questions and your progress stay the same.</p>
+          <p class="lede rv" style="--i:3">Read a lesson as clean classic slides, or as a comic story. In <b>Focus mode</b> you get one sentence at a time, and where a course has narration you can listen to it.</p>
           <span class="drag-hint rv" style="--i:4">${this._live ? html`${iconBolt} This is a real slide from the app` : html`${iconArrowRight} Drag the line to compare`}</span>
         </div>
         <div class="art rv" style="--i:2">
@@ -714,7 +804,7 @@ export class LandingView extends LitElement {
               <div class="lookswitch" role="radiogroup" aria-label="Look">
                 ${['classic', 'story'].map((l) => html`<button role="radio" aria-checked=${this._look === l ? 'true' : 'false'} @click=${() => this._setLook(l)}>${l === 'classic' ? 'Classic' : 'Story'}</button>`)}
               </div>` : html`
-              <button class="pill-btn" @click=${this._openLive}>${iconBolt} Open the real slide</button>`}
+              ${focusDemo()}`}
           </div>
         </div>
       </article>`;
@@ -727,10 +817,10 @@ export class LandingView extends LitElement {
         <span class="node" aria-hidden="true"></span>
         <span class="wp bot" aria-hidden="true"></span>
         <div class="copy">
-          <span class="num rv" aria-hidden="true">03</span>
-          <span class="tag rv" style="--i:1">${iconGamepad} Arcade</span>
+          <span class="num rv" aria-hidden="true">07</span>
+          <span class="tag rv" style="--i:1">${iconGamepad} Games</span>
           <h3 class="display rv" style="--i:2">Practice that plays <span class="key">like a game.</span></h3>
-          <p class="lede rv" style="--i:3">Quick games use the same ideas as your lessons. Catch the fractions that match. Decide if a science claim is a myth or a fact.</p>
+          <p class="lede rv" style="--i:3">Quick games use the same ideas as your lessons. Catch the fractions that match. Decide if a science claim is true or false.</p>
         </div>
         <div class="arcade rv" style="--i:4">
           <div class="marquees" role="tablist" aria-label="Choose a game">
@@ -748,58 +838,20 @@ export class LandingView extends LitElement {
             <div class="deck">${GAMES[this._game].keys.map((k) => (Array.isArray(k) ? k.map((kk) => html`<kbd>${kk}</kbd>`) : html`<span>${k}</span>`))}</div>
           </div>
         </div>
-        <p class="cab-note rv" style="--i:5">After every mistake, the game shows <b>why</b>, so you learn from it. <span class="for-gu">Grown-ups: authors add games like these with a data file, not code. <a href="#/guides/arcade-games">Same deck, different games ${iconArrowRight}</a></span></p>
-      </article>`;
-  }
-
-  _stopWrong() {
-    return html`
-      <article class="stop" data-rv>
-        <span class="node" aria-hidden="true"></span>
-        <div class="copy">
-          <span class="num rv" aria-hidden="true">04</span>
-          <span class="tag rv" style="--i:1">${iconCheck} Wrong answers welcome</span>
-          <h3 class="display rv" style="--i:2">A wrong answer is <span class="key">a starting point.</span></h3>
-          <p class="lede rv" style="--i:3">When you get something wrong, Quill does not just say "wrong". He shows you which part of your idea works, and which part to fix.</p>
-          <div class="model-pair rv" style="--i:4" aria-hidden="true">
-            <figure class="old">
-              <svg viewBox="0 0 92 92"><ellipse class="atom-orbit" cx="46" cy="46" rx="40" ry="16"></ellipse><ellipse class="atom-orbit" cx="46" cy="46" rx="40" ry="16" transform="rotate(60 46 46)"></ellipse><circle class="atom-n" cx="46" cy="46" r="8"></circle><circle class="atom-e" cx="86" cy="46" r="5"></circle><circle class="atom-e" cx="26" cy="12" r="5"></circle></svg>
-              <figcaption>Planets</figcaption>
-            </figure>
-            <span class="arrow">${iconArrowRight}</span>
-            <figure>
-              <svg viewBox="0 0 92 92">${[...Array(46)].map((_, i) => {
-                const a = i * 2.4;
-                const rr = 8 + ((i * 37) % 31);
-                return svg`<circle class="atom-cloud" cx="${(46 + Math.cos(a) * rr).toFixed(1)}" cy="${(46 + Math.sin(a) * rr * 0.9).toFixed(1)}" r="2.2" opacity="${(1 - rr / 46).toFixed(2)}"></circle>`;
-              })}<circle class="atom-n" cx="46" cy="46" r="8"></circle></svg>
-              <figcaption>Cloud</figcaption>
-            </figure>
-          </div>
-        </div>
-        <div class="art">
-          <div class="chat" role="log" aria-label="A short chat between a student and Quill">
-            ${CHAT.map(([who, text, t]) => (who === 'tp'
-              ? html`<div class="msg q tp" style="--t:${t}" aria-hidden="true"><quill-mascot size="mini" .idle=${false}></quill-mascot><span class="typing"><i></i><i></i><i></i></span></div>`
-              : html`<div class="msg ${who}" style="--t:${t}">
-                  ${who === 'q' ? html`<quill-mascot size="mini" .idle=${false} expression="happy"></quill-mascot>` : ''}
-                  <p><span class="who">${who === 'q' ? 'Quill' : 'You'}</span>${text}</p>
-                </div>`))}
-          </div>
-        </div>
+        <p class="cab-note rv" style="--i:5">After every mistake, the game shows <b>why</b>, so you learn from it.</p>
       </article>`;
   }
 
   _stopMaths() {
     const frac = (a, b, cls = '') => html`<span class="frac ${cls}"><span>${a}</span><span>${b}</span></span>`;
     return html`
-      <article class="stop flip" data-rv>
+      <article class="stop flip tall-stop" data-rv>
         <span class="node" aria-hidden="true"></span>
         <div class="copy">
-          <span class="num rv" aria-hidden="true">05</span>
-          <span class="tag rv" style="--i:1">${iconNib} Type maths</span>
-          <h3 class="display rv" style="--i:2">Write maths the way you <span class="key">write on paper.</span></h3>
-          <p class="lede rv" style="--i:3">Fractions, powers and roots, with a keyboard made for maths. No strange codes to learn.</p>
+          <span class="num rv" aria-hidden="true">04</span>
+          <span class="tag rv" style="--i:1">${iconNib} Maths workspace</span>
+          <h3 class="display rv" style="--i:2">Work it out <span class="key">step by step.</span></h3>
+          <p class="lede rv" style="--i:3">Write your working the way you do on paper, with a keyboard made for maths. The workspace checks your steps, not only the last line.</p>
         </div>
         <div class="art">
           <div class="mathcard" role="img" aria-label="A maths answer box. The question asks for half of three quarters, and the answer three eighths is typed with the maths keyboard.">
@@ -818,7 +870,7 @@ export class LandingView extends LitElement {
             </div>
             <p class="m-say"><quill-mascot size="mini" .idle=${false} expression="heart"></quill-mascot> That's right! Half of ${frac(3, 4)} is ${frac(3, 8)}.</p>
           </div>
-          ${this._maths ? html`<try-block class="maths-try" lazy label="Your turn" .data=${this._maths} .bundleId=${SHOWCASE_BUNDLE}></try-block>` : ''}
+          ${liveStage(this, 'mw')}
           <a class="guide-link" href="#/guides/typing-maths">${iconMath} How to type fractions, powers and roots ${iconArrowRight}</a>
         </div>
       </article>`;
@@ -828,7 +880,8 @@ export class LandingView extends LitElement {
     return html`
       <section class="route-sec" id="explorers" data-sec aria-labelledby="lv-ex">
         <div class="layer" aria-hidden="true">
-          <svg viewBox="0 0 1440 2400" preserveAspectRatio="xMidYMid slice"><path class="stars" d="${ROUTE_STARS}"></path></svg>
+          <!-- Tiled at its drawn size: a tall route must not stretch the stars into blobs. -->
+          <svg><defs><pattern id="lv-route-stars" width="1440" height="2400" patternUnits="userSpaceOnUse"><path class="stars" d="${ROUTE_STARS}"></path></pattern></defs><rect width="100%" height="100%" fill="url(#lv-route-stars)"></rect></svg>
         </div>
         <div class="wrap">
           <header class="route-head" data-rv>
@@ -837,7 +890,7 @@ export class LandingView extends LitElement {
             </h2>
             <div class="side">
               <span class="kicker rv" style="--i:3">${iconCompass} For explorers · Classes 9 to 12</span>
-              <p class="lede rv" style="--i:4">Every lesson starts with your own idea. Here are six things you will do along the way.</p>
+              <p class="lede rv" style="--i:4">Every lesson starts with your own idea. Each stop below is a real piece of a lesson. Try them.</p>
             </div>
           </header>
           <div class="route">
@@ -849,16 +902,26 @@ export class LandingView extends LitElement {
             </svg>
             <span class="tip" aria-hidden="true"><svg viewBox="-8 -8 16 16">${sparkle()}</svg></span>
             ${this._stopGuess()}
-            ${this._stopRead()}
-            ${this._stopArcade()}
-            ${this._stopWrong()}
+            ${stopSure(this)}
+            ${stopLive(this, { id: 'dp', num: '03', icon: iconCompass, tag: 'Decision problems', head: 'Plan it. Run it.', key: 'See what happens.',
+              lede: 'Some problems have more than one way in. You choose the plan and the numbers. Then the scene runs your choice and shows the result.',
+              points: ['You decide the method before any number is given', 'The scene plays out your plan, right or wrong', 'Then ask: what if I had chosen another way?'] })}
             ${this._stopMaths()}
-            ${stopDescriptive({ question: this._descQ, replay: replaySheet })}
+            ${stopDescriptive({ stage: liveStage(this, 'sd'), replay: replaySheet })}
+            ${stopLive(this, { id: 'practice', num: '06', flip: true, icon: iconBolt, tag: 'Daily and weekly practice', head: 'A few minutes a day.', key: 'A trail of lamps.',
+              lede: 'A short practice every day and a longer one every week, made from what you have already learned. Each practice is a part of a story, and each right answer lights a lamp.',
+              points: ['A question you got right comes back after a longer gap each time', 'A question you got wrong comes back the next day', 'Each daily practice you finish moves you one stop along the trail'] })}
+            ${this._stopArcade()}
+            ${this._stopRead()}
+            ${stopLive(this, { id: 'mm', num: '09', icon: iconGuide, tag: 'Courses beyond school', head: 'Lessons no textbook has.', key: 'Yet.',
+              lede: 'Parents and teachers also write courses that school does not offer. This one shows how an AI chatbot turns words into numbers.' })}
+            ${stopLive(this, { id: 'fs', num: '10', flip: true, icon: iconNib, tag: 'Flame and Seed', head: 'Chemistry and biology are', key: 'one story.',
+              lede: 'A story course with one question: why is a seed alive when a flame is not? You follow it as a comic, with games on the way.' })}
             <div class="route-end" data-rv>
               <svg class="end-star rv" viewBox="-8 -8 16 16" aria-hidden="true">${sparkle()}</svg>
               <h3 class="display rv" style="--i:1">Ready, explorer?</h3>
               <button class="cta big rv" style="--i:2" @click=${this._startLearning}>Start learning ${iconArrowRight}</button>
-              <p class="fine rv" style="--i:3">Free. No account needed. Your progress stays on this device.</p>
+              <p class="fine rv" style="--i:3">No set-up. You go straight into a lesson.</p>
             </div>
           </div>
         </div>
@@ -874,13 +937,13 @@ export class LandingView extends LitElement {
           <div class="sun" aria-hidden="true"></div>
           <div class="dawn-copy">
             <div class="say-a" aria-hidden="true">
-              <span class="kicker">Hand-off</span>
-              <p class="display" style="font-size:clamp(2.4rem, 7.2vw, 5.6rem);margin:0">Explorers, show this to a grown-up.</p>
+              <span class="kicker">The promise</span>
+              <p class="display" style="font-size:clamp(2.4rem, 7.2vw, 5.6rem);margin:0">One more thing before you start.</p>
             </div>
             <div class="say-b">
-              <span class="kicker">Hand-off</span>
-              <h2 id="lv-hand" class="display">Grown-ups, <span class="key">this half is yours.</span></h2>
-              <p class="lede">How courses are made, and why we do not promise magic.</p>
+              <span class="kicker">The promise</span>
+              <h2 id="lv-hand" class="display">What does it cost? <span class="key">Nothing.</span></h2>
+              <p class="lede">No money, no ads, no account. Here is our promise.</p>
             </div>
           </div>
           <svg class="shelf" viewBox="0 0 1440 150" preserveAspectRatio="none" aria-hidden="true">
@@ -899,72 +962,6 @@ export class LandingView extends LitElement {
       </section>`;
   }
 
-  _grownups() {
-    return html`
-      <section class="paper" id="grownups" data-sec aria-labelledby="lv-gu">
-        <div class="wrap">
-          <header class="poster-head" data-rv>
-            <div>
-              <span class="kicker rv">${iconNib} For grown-ups · Honest expectations</span>
-              <h2 id="lv-gu" class="poster rv" style="--i:1">There is no<br><span class="no">magic wand.</span>
-                <span class="yes">There is a <span class="key">method.</span></span></h2>
-            </div>
-            <p class="lede rv" style="--i:2">You may hope one prompt can turn a chapter into a perfect game for your child. It can't. CoAuthor's <b>agent kit</b> gives you a method instead: <b>small steps, and you approve every one</b>.</p>
-            ${wand()}
-          </header>
-
-          <div class="board-grid">
-            <div class="clip-wrap" data-rv>
-              <span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span>
-              <article class="clip rv">
-                <div class="masthead"><span>What the hype promises</span><span>Page 1</span></div>
-                <h3>One prompt turns any chapter into a game!</h3>
-                <p class="quote">"My son loves cricket. Turn the <span>tissues chapter</span> into a cricket story game!"</p>
-                <ul>
-                  ${HYPE.map((t, i) => html`<li><span class="x">${iconClose}</span><span><span class="strike" style="--i:${i}">${t}</span></span></li>`)}
-                </ul>
-              </article>
-              <p class="note rv" style="--i:2">${scrawlArrow()}It looks impressive.<br>It does not teach.</p>
-            </div>
-
-            <article class="map" data-rv>
-              <span class="label">What actually works</span>
-              <h3>Six small steps, with you in charge</h3>
-              <p>Each step is small enough to check. Nothing reaches your child until you approve it.</p>
-              <div class="steps-box">
-              <svg class="road" aria-hidden="true" preserveAspectRatio="none"><path></path></svg>
-              <ol class="steps">
-                ${METHOD.map(([name, text], i) => html`
-                  <li class="step">
-                    ${stone(i)}
-                    <h4>${name}</h4>
-                    <p>${text}</p>
-                  </li>`)}
-              </ol>
-              <span class="map-quill" aria-hidden="true" style="opacity:0"><quill-mascot size="mini" .idle=${false}></quill-mascot></span>
-              </div>
-            </article>
-          </div>
-
-          ${doorways(this._v)}
-          ${commonsAndPrivate()}
-          ${guidesLibrary(this._v)}
-          ${shelf(this._v)}
-
-          <div class="paper-foot" data-rv>
-            <div class="rv">
-              <h3>Want to write a course?</h3>
-              <p>CoAuthor is free and open source (MIT). No accounts, no ads, no tracking.</p>
-            </div>
-            <div class="btns rv" style="--i:1">
-              <button class="ink-btn solid" @click=${this._authorGuides}>${iconGuide} Read the author guides</button>
-              <button class="ink-btn" @click=${this._startLearning}>Start learning ${iconArrowRight}</button>
-            </div>
-          </div>
-        </div>
-      </section>`;
-  }
-
   render() {
     const dark = this._theme === 'dark';
     return html`
@@ -975,9 +972,9 @@ export class LandingView extends LitElement {
             <coauthor-logo></coauthor-logo>
           </button>
           <nav aria-label="On this page">
-            <button @click=${() => this._go('explorers')}>${iconCompass}Explorers</button>
-            <button @click=${() => this._go('grownups')}>${iconNib}Grown-ups</button>
-            <button @click=${this._authorGuides}>${iconGuide}Guides</button>
+            <button @click=${() => this._go('explorers')}>${iconCompass}Tour</button>
+            <button @click=${() => this._go('promise')}>${iconCheck}Promise</button>
+            <button @click=${this._grownupSite}>${iconNib}Parent or teacher?</button>
           </nav>
           <button class="icon-btn" @click=${this._toggleTheme} aria-label="${dark ? 'Switch to light theme' : 'Switch to dark theme'}">${dark ? iconSun : iconMoon}</button>
           <button class="cta small" @click=${this._startLearning}>Start learning</button>
@@ -988,7 +985,7 @@ export class LandingView extends LitElement {
         ${this._route()}
       </div>
       ${this._dawn()}
-      ${this._grownups()}
+      ${trustClose(this)}
       ${footer(this._v)}
     `;
   }

@@ -221,6 +221,8 @@ a.tile:active { transform: translateY(var(--press-travel-sm)); box-shadow: none;
 .run-prog { flex: 1; min-width: 0; display: grid; line-height: 1.2; }
 .run-prog b { font-family: var(--font-heading); font-weight: 600; font-size: 1.08rem; }
 .run-prog span { color: var(--text-muted); font-weight: 700; font-size: .8rem; }
+.run-prog b, .run-prog span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-top .combo { flex: none; white-space: nowrap; }
 .combo.bump { animation: bump .45s var(--ease-spring); }
 @keyframes bump { 0% { transform: scale(.7); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
 .run-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }

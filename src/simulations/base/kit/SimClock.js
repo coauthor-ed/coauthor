@@ -12,7 +12,7 @@ import { applyToneInks } from './SimLookDom.js';
 /** The chip, term and live-layer look on its own: what withClock injects into a plain DomSimulation. */
 export const SIM_LIVE_CSS = `
 .sv-over { position: absolute; inset: 0; pointer-events: none; }
-.sv-over .sv-hit { pointer-events: auto; }
+.sv-over .sv-hit, .sv-over :is(button, input, select, textarea, label, a[href], [role=button], [role=slider], .spn-act) { pointer-events: auto; }
 .sv-stage > svg.sv-live { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .sv-live-over > * { position: absolute; left: 0; top: 0; }
 .sv-term { white-space: pre; line-height: 1.2; display: inline-block; font-family: var(--sim-font-display, var(--sim-font)); }

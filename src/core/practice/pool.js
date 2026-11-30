@@ -13,8 +13,19 @@
  * lesson's own blockRef string; a bank question's ref is the bank entry ref).
  */
 
-import { isPracticeBank } from './eligibility.js';
-import { practiceOf } from './tags.js';
+import { isPracticeBank, bundleOfLessonId, dropBankedLessonQuestions, bankFirstOf } from './eligibility.js';
+import { practiceOf, PRACTICE_TAGS } from './tags.js';
+import { ErrorReporter } from '../ErrorReporter.js';
+
+const _mismatchWarned = new Set();
+/** One warning per bank entry whose `type` disagrees with its question file. */
+function warnTypeMismatch(e, fileType) {
+  const key = `${e.bundleId}::${e.ref}`;
+  if (_mismatchWarned.has(key)) return;
+  _mismatchWarned.add(key);
+  ErrorReporter.reportError(new Error(`bank entry type ${e.type} != question file type ${fileType}; using the file's`),
+    { source: 'practice/pool', phase: 'bank-type-mismatch', ref: e.ref, bundleId: e.bundleId, severity: 'warn' });
+}
 
 const keyOf = (bundleId, ref) => `${bundleId ?? null}::${ref}`;
 
@@ -37,13 +48,31 @@ export async function loadBankPool({ builder } = {}) {
     const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
     const entries = await B.loadQuestionPool([item]);
     const raw = new Map((bank.questions || []).map((q) => [q.ref, q]));
-    for (const e of entries) {
-      const afterLesson = typeof raw.get(e.ref)?.afterLesson === 'string' && raw.get(e.ref).afterLesson.trim()
-        ? raw.get(e.ref).afterLesson.trim() : null;
-      let chapterId = raw.get(e.ref)?.chapterId || (chapterIds.length === 1 ? chapterIds[0] : null);
-      if (!chapterId && !afterLesson && chapterIds.length > 1 && B.loadQuestionDetail) {
-        try { chapterId = (await B.loadQuestionDetail(e.ref, e.bundleId))?.chapterId || null; } catch { /* leave null */ }
+    // P-019: the question file's `type` is the source of truth; the bank
+    // entry's is a copy that can drift (P-015 algorithms index). Type only
+    // decides the walk tag when the entry has no explicit tag and is not
+    // hard/olympiad (tags.js practiceOf), so the file is read only then (or
+    // when the chapter lookup below needs it anyway): one load serves both.
+    const rows = await Promise.all(entries.map(async (e) => {
+      const r = raw.get(e.ref);
+      const afterLesson = typeof r?.afterLesson === 'string' && r.afterLesson.trim() ? r.afterLesson.trim() : null;
+      let chapterId = r?.chapterId || (chapterIds.length === 1 ? chapterIds[0] : null);
+      const needChapter = !chapterId && !afterLesson && chapterIds.length > 1;
+      // No type on the entry: read the file anyway, so a never-walk type (decision-problem@1) cannot slip in.
+      const typeMatters = !e.type || (!PRACTICE_TAGS.includes(r?.practice) && !/^(hard|olympiad)$/.test(e.difficulty || ''));
+      let type = e.type;
+      if ((needChapter || typeMatters) && B.loadQuestionDetail) {
+        let detail = null;
+        try { detail = await B.loadQuestionDetail(e.ref, e.bundleId); } catch { /* leave as is */ }
+        if (needChapter) chapterId = detail?.chapterId || null;
+        if (typeof detail?.type === 'string' && detail.type) {
+          if (e.type && detail.type !== e.type) warnTypeMismatch(e, detail.type);
+          type = detail.type;
+        }
       }
+      return { e, r, afterLesson, chapterId, type };
+    }));
+    for (const { e, r, afterLesson, chapterId, type } of rows) {
       out.push({
         questionKey: keyOf(e.bundleId, e.ref),
         bundleId: e.bundleId,
@@ -53,10 +82,10 @@ export async function loadBankPool({ builder } = {}) {
         difficulty: e.difficulty ?? null,
         estimatedTimeSec: e.estimatedTimeSec,
         source: 'bank',
-        type: e.type,
+        type,
         weight: e.weight,
         afterLesson,
-        practice: practiceOf({ practice: raw.get(e.ref)?.practice, difficulty: e.difficulty, type: e.type }),
+        practice: practiceOf({ practice: r?.practice, difficulty: e.difficulty, type }),
       });
     }
   }
@@ -74,7 +103,20 @@ export async function loadBankPool({ builder } = {}) {
  * @param {object[]} lessonRows completed lessonProgress rows ({lessonId, bundleId})
  * @param {{loadJSON?:Function, resolveRef?:Function, questionTypes?:Set<string>}} deps
  */
+// Module-level memo so repeated plan loads (card re-renders, sync/look events)
+// don't re-fetch every block of every completed lesson. Skipped when a caller
+// injects its own loadJSON (tests). Values are promises; null = not a usable
+// question (missing file, non-question block). Cleared on reload.
+const _lessonMemo = new Map(); // lessonId -> Promise<lesson|null>
+const _refMemo = new Map();    // bundleId::ref -> Promise<question|null>
+const memo = (m, k, make, on) => {
+  if (!on) return make();
+  if (!m.has(k)) m.set(k, make());
+  return m.get(k);
+};
+
 export async function loadLessonPool(lessonRows, deps = {}) {
+  const useMemo = !deps.loadJSON;
   const loadJSON = deps.loadJSON || (await import('../ContentLoader.js')).ContentLoader.loadJSON.bind((await import('../ContentLoader.js')).ContentLoader);
   const CSM = deps.resolveRef ? null : (await import('../CourseSourceManager.js')).CourseSourceManager;
   const resolveRef = deps.resolveRef || CSM.resolveRef.bind(CSM);
@@ -88,25 +130,38 @@ export async function loadLessonPool(lessonRows, deps = {}) {
   const seen = new Set();
   for (const row of lessonRows || []) {
     if (!row?.completed) continue;
+    // Older rows carry no bundleId; without one a bundle-relative blockRef
+    // resolves against the server root and 404s.
+    const bundleId = row.bundleId || bundleOfLessonId(row.lessonId);
     let lesson;
     try {
       const base = String(row.lessonId).replace(':', '/');
       const p = base.startsWith('/') ? base : (base.startsWith('content/') ? `/${base}` : `/content/${base}`);
-      lesson = await loadJSON(jsonPath(p));
+      lesson = await memo(_lessonMemo, `${bundleId}::${p}`,
+        () => loadJSON(jsonPath(p), { silent: true }).catch(() => null), useMemo);
+      if (!lesson) continue;
     } catch { continue; }
     const topicId = lesson?.topicIds?.[0] ?? lesson?.topicId ?? null;
-    for (const b of lesson?.blocks || []) {
-      const ref = typeof b === 'string' ? b : b?.blockRef;
-      if (!ref) continue;
-      const key = keyOf(row.bundleId, ref);
-      if (seen.has(key)) continue;
+    // One question file -> one pool entry (de-duplicated by key). `priority`
+    // marks a compressed slide's challenge; it also upgrades an entry already
+    // added from the lesson's own blocks.
+    const addQuestion = async (ref, priority) => {
+      if (!ref || typeof ref !== 'string') return;
+      const key = keyOf(bundleId, ref);
+      if (seen.has(key)) {
+        if (priority) { const ex = out.find((o) => o.questionKey === key); if (ex) ex.priority = priority; }
+        return;
+      }
       let q;
-      try { q = await loadJSON(jsonPath(resolveRef(ref, row.bundleId))); } catch { continue; }
-      if (!q || !types.has(q.type)) continue;
+      try {
+        q = await memo(_refMemo, key,
+          () => loadJSON(jsonPath(resolveRef(ref, bundleId)), { silent: true }).catch(() => null), useMemo);
+      } catch { return; }
+      if (!q || !types.has(q.type)) return;
       seen.add(key);
-      out.push({
+      const entry = {
         questionKey: key,
-        bundleId: row.bundleId ?? null,
+        bundleId: bundleId ?? null,
         ref,
         chapterId: q.chapterId ?? lesson.chapterId ?? null,
         topicId: q.topicId ?? topicId,
@@ -117,7 +172,34 @@ export async function loadLessonPool(lessonRows, deps = {}) {
         weight: q.weight,
         lessonId: row.lessonId,
         practice: practiceOf({ difficulty: q.difficulty, type: q.type }),
-      });
+      };
+      if (priority) entry.priority = priority;
+      out.push(entry);
+    };
+    for (const b of lesson?.blocks || []) {
+      await addQuestion(typeof b === 'string' ? b : b?.blockRef);
+    }
+    // Detours the learner actually entered (row.seenDetours): their question
+    // blockRefs join the pool, never before they were seen.
+    for (const dref of Array.isArray(row.seenDetours) ? row.seenDetours : []) {
+      if (!dref || typeof dref !== 'string') continue;
+      let det = null;
+      try {
+        det = await memo(_refMemo, keyOf(bundleId, `detour:${dref}`),
+          () => loadJSON(jsonPath(resolveRef(dref, bundleId)), { silent: true }).catch(() => null), useMemo);
+      } catch { /* skip */ }
+      for (const b of Array.isArray(det?.blocks) ? det.blocks.slice(0, 4) : []) {
+        await addQuestion(typeof b === 'string' ? b : b?.blockRef);
+      }
+    }
+    // Compressed slides (row.compressed = spine ids): their challenge question
+    // is the evidence the idea was learned, so it is prioritised in practice.
+    const compressed = new Set(Array.isArray(row.compressed) ? row.compressed : []);
+    if (compressed.size) {
+      for (const b of lesson?.blocks || []) {
+        const id = b?.id ?? b?.blockRef ?? (typeof b === 'string' ? b : null);
+        if (b && typeof b === 'object' && b.challenge && id != null && compressed.has(id)) await addQuestion(b.challenge, 'high');
+      }
     }
   }
   return out;
@@ -130,4 +212,24 @@ export async function buildPool(lessonRows, deps = {}) {
     loadLessonPool(lessonRows, deps).catch(() => []),
   ]);
   return [...bank, ...lesson];
+}
+
+/**
+ * P-142 bank first for the auto daily/weekly plan: drops the lesson questions
+ * of lessons a bank of the same course covers (eligibility.js
+ * dropBankedLessonQuestions), unless that course's manifest.json sets
+ * `practice.bankFirst: false`. Manifests are read only for bundles that have
+ * lesson entries; a manifest that fails to load counts as the default (on).
+ * deps.loadManifest(bundleId) is injectable (tests).
+ */
+export async function applyBankFirst(pool, coverage, lessonRows, deps = {}) {
+  if (!Array.isArray(pool) || !pool.some((e) => e?.source === 'bank')) return pool || [];
+  const load = deps.loadManifest || (await import('../courseManifest.js')).loadCourseManifest;
+  const bundles = [...new Set(pool.filter((e) => e?.source === 'lesson').map((e) => e.bundleId || bundleOfLessonId(e.lessonId)).filter(Boolean))];
+  const on = new Map(await Promise.all(bundles.map(async (b) => {
+    let m = null;
+    try { m = await load(b); } catch { /* default */ }
+    return [b, bankFirstOf(m)];
+  })));
+  return dropBankedLessonQuestions(pool, coverage, lessonRows, (b) => on.get(b) !== false);
 }

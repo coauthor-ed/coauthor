@@ -31,10 +31,16 @@ export function scoreWordLimit(text, wordLimit) {
   return Math.max(0, 1 - distance / tolerance);
 }
 
-/** Per-check pass/fail breakdown, used by both scoreFormatChecks() and the render checklist. */
+/**
+ * Per-check pass/fail breakdown, used by both scoreFormatChecks() and the
+ * render checklist. Q-135c S2 (additive): `mustNot: true` inverts a check
+ * (`passed` = the pattern does NOT match); a mustNot check with a `point` is a
+ * content rule (core/metacog/descriptiveThinking.js caps that point) and is
+ * left out here. Without either field, `passed === matched` as before.
+ */
 export function evaluateFormatChecks(text, formatChecks) {
   const cleanText = text || '';
-  return (formatChecks || []).map((check) => {
+  return (formatChecks || []).filter((c) => !(c && c.mustNot === true && typeof c.point === 'string')).map((check) => {
     let matched = false;
     try {
       const re = new RegExp(check.pattern, check.flags ?? 'i');
@@ -42,16 +48,17 @@ export function evaluateFormatChecks(text, formatChecks) {
     } catch {
       matched = false; // an unauthorable/invalid pattern never blocks grading, just never matches
     }
-    return { id: check.id, label: check.label, weight: check.weight ?? 1, matched };
+    return { id: check.id, label: check.label, weight: check.weight ?? 1, matched, mustNot: check.mustNot === true, passed: check.mustNot === true ? !matched : matched };
   });
 }
 
 export function scoreFormatChecks(text, formatChecks) {
   if (!formatChecks?.length) return null;
   const results = evaluateFormatChecks(text, formatChecks);
+  if (!results.length) return null;
   const totalWeight = results.reduce((sum, r) => sum + r.weight, 0);
   if (totalWeight === 0) return null;
-  const earnedWeight = results.reduce((sum, r) => sum + (r.matched ? r.weight : 0), 0);
+  const earnedWeight = results.reduce((sum, r) => sum + (r.passed ? r.weight : 0), 0);
   return earnedWeight / totalWeight;
 }
 

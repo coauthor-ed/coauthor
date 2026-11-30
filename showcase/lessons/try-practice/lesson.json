@@ -1,0 +1,21 @@
+{
+  "id": "try-practice",
+  "type": "lesson",
+  "subject": "science",
+  "grade": 9,
+  "title": {
+    "en": "The Lamp Trail"
+  },
+  "_comment": "Showcase mini-lesson (first screen v2, D48): opened from the poster wall, never enrolled. Slides copied from the approved source lesson; the core item is the shared showcase item.",
+  "blocks": [
+    {
+      "blockRef": "lessons/try-practice/blocks/frame.json"
+    },
+    {
+      "blockRef": "lessons/try-practice/questions/landing-practice.json"
+    },
+    {
+      "blockRef": "lessons/try-practice/blocks/payoff.json"
+    }
+  ]
+}

@@ -101,6 +101,22 @@ export class MwSlots extends MwShapeBase {
     this.requestUpdate();
   }
 
+  /** Host Check on a wrong part: each wrong slot keeps or gets its Enter note, shown after the lock (P-094). */
+  gradedNote(g) {
+    if (this.mode === 'assess' || this._done || (g?.score ?? 0) >= 0.999) return;
+    (this.part?.slots || []).forEach((slot, index) => {
+      const v = this._vals[slot.id] || '';
+      if (!v.trim()) return;
+      const cur = this._st[slot.id];
+      if (cur?.status === 'bad' && cur.msg && !cur.quiet && this._checked?.[slot.id] === v) { this._st[slot.id] = { ...cur, kept: true }; return; }
+      const r = checkSlot(this.item, slot, v);
+      if (r.ok) return;
+      const note = this.mistakeNote(v, { index, slot: slot.id, anchor: this.shadowRoot?.querySelector(`[data-slot="${slot.id}"]`) });
+      this._st[slot.id] = { status: 'bad', msg: note || this._why(slot, v, r), kept: true };
+    });
+    this.requestUpdate();
+  }
+
   _status() {
     if (this._done) return 'correct';
     const vals = Object.values(this._vals).filter((v) => v && v.trim());
@@ -115,6 +131,7 @@ export class MwSlots extends MwShapeBase {
     this._checked = this._checked || {};
     // One check per slot content (Enter and the blur after it are one commit).
     if (!silent && this._checked[slot.id] === v && this._st[slot.id]?.status) return;
+    if (this.waitMath(() => this._check(slot, silent, how), silent ? null : () => { this._st[slot.id] = { status: '', msg: this.waitNote, quiet: true }; }, `slot:${slot.id}`)) return;
     const r = checkSlot(this.item, slot, v);
     if (!silent && how === 'blur' && !r.ok && r.error && !r.counterexample) {
       // Half-typed and left: a quiet note, no verdict, no event.
@@ -161,7 +178,7 @@ export class MwSlots extends MwShapeBase {
     if (!this.part) return html``;
     const slots = this.part.slots || [];
     const okCount = slots.filter((s) => this._st[s.id]?.status === 'ok').length;
-    const msgs = slots.filter((s) => this._st[s.id]?.msg && this.live);
+    const msgs = slots.filter((s) => this._st[s.id]?.msg && (this.live || this._st[s.id]?.kept));
     return html`
       <div class="wrap">
         <div class="fx-layer"></div>

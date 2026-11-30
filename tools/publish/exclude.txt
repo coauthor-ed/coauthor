@@ -43,3 +43,11 @@ CAST-MAP.md
 PLACEHOLDERS.md
 *.py
 story/cast
+# 2026-11-29: bank-stage working notes (P-018/P-024/P-080), course-local kit docs next to the kit JS, scratch folders.
+# Checked: no runtime file loads them (grep of src/, sw.js and every staged JSON/JS: only prose mentions in bank "notes" strings).
+BANK-PLAN.md
+BANK-PLAN.*.md
+BANK-VERIFY.md
+BANK-NOTES.md
+ctmp
+simulations/shared/*.md

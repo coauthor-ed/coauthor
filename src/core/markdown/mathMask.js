@@ -17,6 +17,16 @@
  * to import cleanly there.
  */
 
+// The three delimiters, in the order they are masked: $$...$$, \(...\), $...$.
+// Each opens only when it is not escaped: the lookbehind asks for an even run
+// of backslashes (none, or escaped backslashes) right before it, so \$ and
+// \\( are text. escapeTeacherText (core/assignment/build.js) relies on this:
+// it doubles every backslash and writes $ as \$, so typed text never opens an
+// expression.
+const RX_BLOCK = /(?<=(?:^|[^\\])(?:\\\\)*)\$\$([\s\S]+?)\$\$/g;
+const RX_PAREN = /(?<=(?:^|[^\\])(?:\\\\)*)\\\(([\s\S]+?)\\\)/g;
+const RX_DOLLAR = /(?<=(?:^|[^\\])(?:\\\\)*)\$([^$]+?)\$/g;
+
 /**
  * @param {string} md
  * @param {{inline?: boolean}} [opts] `inline` mirrors MarkdownRenderer's own
@@ -34,13 +44,9 @@ export function maskMath(md, { inline = false } = {}) {
   };
 
   let text = String(md ?? '');
-  // 1. Block math: $$…$$
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (raw, p1) => push(p1, !inline, raw));
-  // 2. Inline math: \(…\)
-  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (raw, p1) => push(p1, false, raw));
-  // 3. Inline math: $…$, where the $ is not escaped. The prefix character is
-  //    matched only to prove that, and is put back untouched.
-  text = text.replace(/(^|[^\\])\$([^$]+?)\$/g, (_, prefix, p1) => `${prefix}${push(p1, false, `$${p1}$`)}`);
+  text = text.replace(RX_BLOCK, (raw, p1) => push(p1, !inline, raw));
+  text = text.replace(RX_PAREN, (raw, p1) => push(p1, false, raw));
+  text = text.replace(RX_DOLLAR, (raw, p1) => push(p1, false, raw));
 
   return { text, blocks };
 }
@@ -79,8 +85,8 @@ export function blankInsideMath(text) {
   if (idx === -1) return false;
   const ranges = [];
   const collect = (re) => { let m; while ((m = re.exec(text))) ranges.push([m.index, m.index + m[0].length]); };
-  collect(/\$\$[\s\S]+?\$\$/g);
-  collect(/\\\([\s\S]+?\\\)/g);
-  collect(/(?:^|[^\\])\$[^$]+?\$/g);
+  collect(new RegExp(RX_BLOCK.source, 'g'));
+  collect(new RegExp(RX_PAREN.source, 'g'));
+  collect(new RegExp(RX_DOLLAR.source, 'g'));
   return ranges.some(([start, end]) => idx > start && idx < end);
 }

@@ -6,12 +6,25 @@
 import { M, checkBy } from './mathApi.js';
 import { splitRelation, splitAlternatives, unwrapPlaceholders, hasEmptyPlaceholder, guessVars, topLevelTerms, norm } from './latexUtil.js';
 import { parseInterval } from './intervals.js';
+import { validDp, dpMatch } from '../../../../../core/math/rounding.js';
+
+const SEG_RE = /(?<![A-Za-z\\{])([A-Z]{2,3})(?![A-Za-z}])/g; // same rule as the core's segmentNames
 
 export function mathOpts(item, extra = []) {
+  const geo = item?.topic === 'geometry';
+  // geometry: AM, ON, PQR are single symbols (a segment name), not products; the core is told by opts.names.
+  const segs = geo ? [...new Set(extra.flatMap((l) => [...String(l ?? '').matchAll(SEG_RE)].map((m) => m[1])))] : [];
+  const rest = segs.length ? extra.map((l) => String(l ?? '').replace(SEG_RE, ' ')) : extra;
   // C is the integration constant unless the item lists it (math core rule).
-  const vars = item?.vars?.length ? item.vars : guessVars(extra).filter((v) => v !== 'C');
+  const base = item?.vars?.length ? item.vars : guessVars(rest).filter((v) => v !== 'C');
+  const vars = [...new Set([...base, ...segs])];
   const o = { vars, samples: 8, seed: 7 };
-  if (item?.assume) o.assume = item.assume;
+  if (geo) {
+    // A geometry item's unknowns are lengths (and areas): positive unless the item says otherwise,
+    // so r^2=169 -> r=13 is a full step, not a lost root.
+    o.names = 'segments';
+    o.assume = { ...Object.fromEntries(vars.map((v) => [v, '>0'])), ...(item.assume || {}) };
+  } else if (item?.assume) o.assume = item.assume;
   return o;
 }
 
@@ -21,7 +34,7 @@ export function mathOpts(item, extra = []) {
  * 'restrict': fewer answers than the line before, every answer of the start
  * kept). Domain-aware: points where the start is undefined are not answers.
  */
-export function checkStep(prev, next, item, start) {
+export function checkStep(prev, next, item, start, dp) {
   const n = unwrapPlaceholders(next || '');
   if (!n.trim()) return { ok: false, kind: 'empty', reversible: false };
   if (hasEmptyPlaceholder(next)) return { ok: false, kind: 'unparsable', reversible: false, message: 'Fill in every box first.' };
@@ -29,7 +42,33 @@ export function checkStep(prev, next, item, start) {
   const o = mathOpts(item, [prev, n]);
   if (start && unwrapPlaceholders(start) !== p) o.start = unwrapPlaceholders(start);
   const r = M.step(p, n, o);
+  if ((!r || !r.ok) && roundingStep(p, n, dp)) return { ok: true, kind: 'equivalent', reversible: false, rounded: true };
   return r || { ok: false, kind: 'unparsable', reversible: false };
+}
+
+/**
+ * P-108 `dp` (part field): a line that rounds the line before it to dp
+ * decimal places ("A = 4060 \div 55" -> "A = 73.82") is a valid step. Both
+ * lines must be "same left side = value" (or both bare values); the earlier
+ * value must work out to a number. Rule: core/math/rounding.js dpMatch.
+ */
+export function roundingStep(prev, next, dp) {
+  if (!validDp(dp)) return false;
+  const P = unwrapPlaceholders(prev || '');
+  const N = unwrapPlaceholders(next || '');
+  const pr = splitRelation(P);
+  const nr = splitRelation(N);
+  if (!!pr !== !!nr) return false;
+  if (pr && (pr.op !== '=' || nr.op !== '=' || norm(pr.lhs) !== norm(nr.lhs))) return false;
+  const exact = M.evalAt(pr ? pr.rhs : P, {});
+  return typeof exact === 'number' && Number.isFinite(exact) && dpMatch(pr ? nr.rhs : N, exact, dp);
+}
+
+/** checkBy plus the P-108 dp path: a typed decimal that is the answer rounded to dp places. */
+export function checkByDp(mode, v, answer, opts, dp) {
+  const r = checkBy(mode, v, answer, opts);
+  if (r?.ok || !validDp(dp)) return r;
+  return roundingStep(String(answer ?? ''), v, dp) ? { ok: true, rounded: true } : r;
 }
 
 export function stepOk(r) {
@@ -51,8 +90,8 @@ export function givenLines(part) {
 
 /**
  * Authored mistake for a typed line / value (E3b). part.mistakes =
- * [{ latex | value, why: {en}, slot?, side? }], matched by equivalence; a
- * relation only matches a relation. Returns { index, mistake } or null.
+ * [{ latex | value, why: {en}, mistakeId?, slot?, side? }], matched by equivalence; a
+ * relation only matches a relation. Returns { index, mistake, mistakeId } or null.
  */
 export function matchMistake(part, latex, item, { slot, side } = {}) {
   const list = Array.isArray(part?.mistakes) ? part.mistakes : [];
@@ -72,7 +111,7 @@ export function matchMistake(part, latex, item, { slot, side } = {}) {
     // solved-form mistake ("x = 3 or x = -3") only matches a solved line, and
     // an equation-form mistake only an equation-form line.
     if (isRel && solvedShape(T) !== solvedShape(L)) continue;
-    if (M.equivalent(L, T, mathOpts(item, [L, T])).ok) return { index: i, mistake: m };
+    if (M.equivalent(L, T, mathOpts(item, [L, T])).ok) return { index: i, mistake: m, mistakeId: typeof m.mistakeId === 'string' ? m.mistakeId : null };
   }
   return null;
 }
@@ -83,12 +122,15 @@ export function goalReached(part, last, item) {
   const line = unwrapPlaceholders(last);
   const opts = mathOpts(item, [line]);
   const g = part.goal;
+  // P-108: with part.dp, the goal value rounded to dp places also ends the chain.
+  if (g.latex && validDp(part.dp) && splitAlternatives(g.latex).length < 2 && roundingStep(g.latex, line, part.dp)) return true;
   if (g.latex) {
     // A goal written as solutions ("x=2 \lor x=3") must match as a set and
     // the student line must itself be in solved form, not the start again.
     const alts = splitAlternatives(g.latex);
     if (alts.length > 1 || isSolvedFor(g.latex)) {
       if (!isSolvedForLine(line)) return false;
+      if (!asWorkedOut(line, alts.map((t) => splitRelation(t)?.rhs ?? ''))) return false;
       return !!M.solutionSet(line, g.latex, opts).ok;
     }
     return !!M.equivalent(line, g.latex, opts).ok && sameShape(line, g.latex);
@@ -97,6 +139,7 @@ export function goalReached(part, last, item) {
     const f = M.form(line, 'solved-for', { var: g.var, ...opts });
     if (f && f.ok === false) return false;
     if (!isSolvedForLine(line, g.var)) return false;
+    if (!asWorkedOut(line, (g.solutions || []).map(String))) return false;
     return !!M.solutionSet(line, g.solutions || [], opts).ok;
   }
   if (g.form) {
@@ -104,6 +147,24 @@ export function goalReached(part, last, item) {
     return !!f.ok && (!g.equals || !!M.equivalent(line, g.equals, opts).ok);
   }
   return false;
+}
+
+// Arithmetic still to do on a right-hand side: + or - after a value, times,
+// dot, star, divide, factorial, a binomial or an nCr / nPr. A leading sign,
+// a fraction, a root or a power alone are a value, not a sum to work out.
+const ARITH = /(?:[^\s{(=^_]\s*[-+])|\\times|\\cdot|\*|\\div|!|\\binom|\\dbinom|(?:^|[^a-zA-Z\\])[CP]_|\{\}\^/;
+const stillArith = (rhs) => ARITH.test(String(rhs || '').trim().replace(/^[-+]\s*/, ''));
+
+/**
+ * QUEUE 1893: an equal-valued line is not the goal while it still has sums
+ * to work out. When every goal value is worked out (24, \frac{3}{2}), each
+ * right-hand side of the line must be too, so N = 4 \times 3 \times 2 does
+ * not end a chain whose goal is N = 24. A goal that keeps a product (2^{10},
+ * 3 \times 5) sets no such rule.
+ */
+function asWorkedOut(line, goalRhs) {
+  if (!goalRhs.length || goalRhs.some(stillArith)) return true;
+  return splitAlternatives(line).every((t) => !stillArith(splitRelation(t)?.rhs ?? ''));
 }
 
 function solvedShape(latex) {
@@ -129,7 +190,9 @@ function isSolvedForLine(line, v) {
     if (!rel || rel.op !== '=') return false;
     const lhs = rel.lhs.replace(/\s+/g, '');
     if (v) return lhs === v || lhs === `\\${v}`;
-    return /^[a-zA-Z]$/.test(lhs) || /^\\[a-z]+$/.test(lhs);
+    // Same left-hand shapes as isSolvedFor: a letter, a subscripted letter
+    // (t_6, a_{10}) or a Greek/command name.
+    return /^[a-zA-Z](_\{?\w+\}?)?$/.test(lhs) || /^\\[a-z]+$/.test(lhs);
   });
 }
 
@@ -142,13 +205,13 @@ function sameShape(a, b) {
  * Evaluates a whole chain: start (or side) + given worked lines + student lines.
  * Returns { steps:[StepResult], prefix, intact, done }.
  */
-export function evaluateChain(start, lines, item, given = []) {
+export function evaluateChain(start, lines, item, given = [], dp) {
   const steps = [];
   let prev = given.length ? given[given.length - 1] : start;
   let prefix = 0;
   let intact = true;
   for (const line of lines) {
-    const r = checkStep(prev, line, item, start);
+    const r = checkStep(prev, line, item, start, dp);
     steps.push(r);
     if (intact && stepOk(r)) prefix++;
     else intact = false;

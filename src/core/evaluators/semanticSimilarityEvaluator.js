@@ -13,6 +13,40 @@
  * anything from /vendor/.
  */
 
+import { ErrorReporter } from '../ErrorReporter.js';
+
+const _warned = new Set();
+/** Logs one warning per (where, what) pair, never throws. */
+function warnOnce(where, what, value) {
+  const key = `${where}|${what}`;
+  if (_warned.has(key)) return;
+  _warned.add(key);
+  ErrorReporter.reportError(new Error(`${what}: expected an array, got ${value === null ? 'null' : typeof value}`),
+    { source: 'semanticSimilarityEvaluator', phase: where, severity: 'warn' });
+}
+
+/**
+ * P-019: a rubric point's `accepted` as a list of plain strings, whatever a
+ * course repo shipped. An array keeps its string entries ({ en } entries are
+ * resolved, anything else dropped; an all-string array is returned as is); a single string or a single { en: string }
+ * object is the one-element list it clearly meant; anything else is ignored
+ * (empty list) with one warning. Scoring then returns a result instead of
+ * throwing on `...accepted` / `for..of accepted`.
+ */
+export function acceptedList(accepted, where = 'accepted') {
+  const one = (a) => (typeof a === 'string' ? a
+    : (a && typeof a === 'object' && typeof a.en === 'string' ? a.en : null));
+  if (Array.isArray(accepted)) return accepted.every((a) => typeof a === 'string') ? accepted : accepted.map(one).filter((a) => a !== null);
+  if (accepted == null) return [];
+  const single = one(accepted);
+  if (single !== null) {
+    warnOnce(where, 'rubric accepted is a single value, read as a one-item list', accepted);
+    return single.trim() ? [single] : [];
+  }
+  warnOnce(where, 'rubric accepted ignored', accepted);
+  return [];
+}
+
 export function cosineSim(a, b) {
   let d = 0;
   for (let i = 0; i < a.length; i++) d += a[i] * b[i];
@@ -142,15 +176,51 @@ function pluralVariant(word) {
  * (non-compacted) `v` — collapsing whitespace/`$` there would corrupt its
  * `\b` word-boundary semantics.
  */
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+
+// Substring test that only counts a hit at word edges: an accepted "o" or
+// "one" must not match inside "photosynthesis" or "someone". Used for the
+// accepted-inside-answer direction only; the answer-inside-accepted
+// direction keeps its >=4-char prefix leniency ("chloro"). An edge is only
+// checked where the needle itself starts/ends with a letter or digit, so a
+// math needle such as "+ 2" or "(x" still matches mid-expression.
+function edgeAt(hay, j) {
+  return j >= hay.length || !WORD_CHAR_RE.test(hay[j]);
+}
+
+// A trailing plural on the last word ("cell wall" in "cell walls") still counts.
+function pluralEdge(hay, j, suffix) {
+  return hay.startsWith(suffix, j) && edgeAt(hay, j + suffix.length);
+}
+
+function containsWhole(hay, needle) {
+  if (!needle) return false;
+  const headWord = WORD_CHAR_RE.test(needle[0]);
+  const tailWord = WORD_CHAR_RE.test(needle[needle.length - 1]);
+  let i = hay.indexOf(needle);
+  while (i !== -1) {
+    const before = i > 0 ? hay[i - 1] : '';
+    const end = i + needle.length;
+    const okHead = !headWord || !before || !WORD_CHAR_RE.test(before);
+    const okTail = !tailWord || edgeAt(hay, end)
+      || (needle.length >= 3 && (pluralEdge(hay, end, 's') || pluralEdge(hay, end, 'es')));
+    if (okHead && okTail) return true;
+    i = hay.indexOf(needle, i + 1);
+  }
+  return false;
+}
+
 export function fastAcceptedMatch(val, accepted) {
+  accepted = acceptedList(accepted, 'fastAcceptedMatch');
   const v = normalizeMathNotation(val.trim().toLowerCase());
   if (!v) return false;
   const vCompact = v.replace(/[\s$]+/g, '');
   return accepted.some((a) => {
     const acc = normalizeMathNotation(a.toLowerCase());
-    if (v === acc || v.includes(acc) || (v.length >= 4 && acc.includes(v))) return true;
+    if (!acc) return false;
+    if (v === acc || containsWhole(v, acc) || (v.length >= 4 && acc.includes(v))) return true;
     const accCompact = acc.replace(/[\s$]+/g, '');
-    if (accCompact.length >= 3 && (vCompact.includes(accCompact) || (vCompact.length >= 4 && accCompact.includes(vCompact)))) return true;
+    if (accCompact.length >= 3 && (containsWhole(vCompact, accCompact) || (vCompact.length >= 4 && accCompact.includes(vCompact)))) return true;
     const variant = pluralVariant(acc);
     return variant ? new RegExp(`\\b${escapeRegExp(variant)}\\b`).test(v) : false;
   });
@@ -186,8 +256,8 @@ const MATH_SIGNAL_RE = new RegExp(
  * it exists only to give un-annotated/legacy content a reasonable default.
  */
 export function detectAnswerMode(rubric) {
-  const text = (rubric || [])
-    .flatMap((r) => [r.level1, r.clue, r.level2Template, ...(r.accepted || [])])
+  const text = (Array.isArray(rubric) ? rubric : [])
+    .flatMap((r) => [r.level1, r.clue, r.level2Template, ...acceptedList(r?.accepted, 'detectAnswerMode')])
     .filter(Boolean)
     .join(' \n ');
   return MATH_SIGNAL_RE.test(text) ? 'math' : 'text';
@@ -394,7 +464,7 @@ const NUMERIC_MISMATCH_SCORE_CAP = 0.3;
 export async function maxSimAgainstList(embed, text, phrases) {
   const v = await embed(text);
   let best = -1;
-  for (const p of phrases) {
+  for (const p of acceptedList(phrases, 'maxSimAgainstList')) {
     const s = cosineSim(v, await embed(p));
     if (s > best) best = s;
   }
@@ -403,6 +473,7 @@ export async function maxSimAgainstList(embed, text, phrases) {
 
 /** Tier-2/tier-3 single-blank check: exact/substring match first, embedding fallback. */
 export async function scoreBlank(embed, val, accepted) {
+  accepted = acceptedList(accepted, 'scoreBlank');
   if (fastAcceptedMatch(val, accepted)) return { sim: 1, exact: true };
   const sim = await maxSimAgainstList(embed, val, accepted);
   return { sim, exact: false };
@@ -456,7 +527,8 @@ export async function scoreFullAnswer(embed, answerText, rubric, options = {}) {
   const { chainOk } = computeChainConsistency(mathSpans, checkStepConsistency, classifySpan);
 
   const results = {};
-  for (const r of rubric) {
+  for (const r of (Array.isArray(rubric) ? rubric : [])) {
+    const accepted = acceptedList(r?.accepted, 'scoreFullAnswer');
     let best = -1;
     let bestWin = null;
     let bestNumericMismatch = false;
@@ -484,7 +556,7 @@ export async function scoreFullAnswer(embed, answerText, rubric, options = {}) {
     // correct answer.
     if (best < 1) {
       for (const w of windows) {
-        if (fastAcceptedMatch(w.text, r.accepted)) {
+        if (fastAcceptedMatch(w.text, accepted)) {
           best = 1;
           bestWin = w;
           break;
@@ -493,7 +565,7 @@ export async function scoreFullAnswer(embed, answerText, rubric, options = {}) {
     }
 
     if (best < 1) {
-      for (const phrase of r.accepted) {
+      for (const phrase of accepted) {
         const phraseNumbers = extractNumbers(phrase);
         // Embed the phrase filled into its full sentence context
         // (level2Template) rather than the bare phrase alone: comparing a
@@ -533,7 +605,10 @@ export async function scoreFullAnswer(embed, answerText, rubric, options = {}) {
     // phrase — lets the UI tell a student "right approach, wrong number"
     // apart from "this wasn't addressed at all" instead of collapsing both
     // into the same generic low score (see numbersConsistent()'s comment).
-    results[r.id] = { score: best, displayText, numericMismatch: bestNumericMismatch };
+    // `start`/`len`: the winning window's sentence indexes (splitIntoSentences
+    // order), for the self-mark "tap the sentence" check (Q-135c S2). Additive.
+    results[r.id] = { score: best, displayText, numericMismatch: bestNumericMismatch,
+      start: bestWin && Number.isInteger(bestWin.start) ? bestWin.start : null, len: bestWin ? bestWin.len || 1 : 0 };
   }
   return results;
 }

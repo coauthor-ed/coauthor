@@ -47,7 +47,7 @@ export function lessonKey(path, bundleId = null) {
 }
 
 /** bundleId from a lessonId path ('.../courses/<bundleId>/lessons/...'), or null. */
-function bundleOfLessonId(lessonId) {
+export function bundleOfLessonId(lessonId) {
   const m = String(lessonId || '').match(/courses\/(.+?)\/lessons\//);
   return m ? m[1] : null;
 }
@@ -117,4 +117,48 @@ export function isEligible(question, coverage) {
     return !!perBundle && perBundle.has(ch);
   }
   return coverage.chapters.has(ch);
+}
+
+/**
+ * P-142 bank first (manifest `practice.bankFirst`, default true): a course's
+ * bank replaces its lesson questions in the auto daily/weekly plan, lesson by
+ * lesson. A completed lesson's own questions (source 'lesson') are dropped
+ * when an eligible bank entry of the SAME bundle that the walks can draw
+ * (practice tag not 'test') is tied to that lesson: its `afterLesson` is the
+ * lesson, or it has no afterLesson and its chapterId is the lesson's stamped
+ * chapterId (the lessonProgress row's, else the entry's own). A lesson no
+ * bank entry covers keeps its questions; a course with no bank keeps all.
+ * Checks, surprise runs and parent-built tests do not call this.
+ *
+ * @param {object[]} pool  buildPool() entries
+ * @param {ReturnType<typeof completedCoverage>} coverage
+ * @param {object[]} lessonRows  lessonProgress rows (for the stamped chapterId)
+ * @param {(bundleId:string|null)=>boolean} [isOn]  the course setting; default on
+ */
+export function dropBankedLessonQuestions(pool, coverage, lessonRows = [], isOn = () => true) {
+  const list = Array.isArray(pool) ? pool : [];
+  const lessons = new Map(); // bundleId -> Set<lessonKey>
+  const chapters = new Map(); // bundleId -> Set<chapterId>
+  const add = (m, b, v) => { if (!m.has(b)) m.set(b, new Set()); m.get(b).add(v); };
+  for (const e of list) {
+    if (e?.source !== 'bank' || !e.bundleId || e.practice === 'test' || !isEligible(e, coverage)) continue;
+    if (e.afterLesson) { const k = lessonKey(e.afterLesson, e.bundleId); if (k) add(lessons, e.bundleId, k); }
+    else if (e.chapterId) add(chapters, e.bundleId, e.chapterId);
+  }
+  if (!lessons.size && !chapters.size) return list;
+  const rowChapter = new Map((lessonRows || []).filter((r) => r?.lessonId).map((r) => [r.lessonId, r.chapterId || null]));
+  return list.filter((e) => {
+    if (e?.source !== 'lesson' || !e.lessonId) return true;
+    const b = e.bundleId || bundleOfLessonId(e.lessonId);
+    if (!b || !isOn(b)) return true;
+    const k = lessonKey(e.lessonId, b);
+    if (k && lessons.get(b)?.has(k)) return false;
+    const ch = rowChapter.get(e.lessonId) || e.chapterId || null;
+    return !(ch && chapters.get(b)?.has(ch));
+  });
+}
+
+/** The course setting from a manifest: false only when `practice.bankFirst === false`. */
+export function bankFirstOf(manifest) {
+  return !(manifest && manifest.practice && typeof manifest.practice === 'object' && manifest.practice.bankFirst === false);
 }

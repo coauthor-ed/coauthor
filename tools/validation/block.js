@@ -126,8 +126,23 @@ function checkComic(data, errors) {
   }
 }
 
+/** poe-predict@1 options render `$...$` as maths (choiceText.js); an odd
+ *  number of unescaped `$` leaves the rest of the string as broken maths. */
+function checkOptionMath(options, warnings) {
+  for (const [i, opt] of (Array.isArray(options) ? options : []).entries()) {
+    for (const k of ['text', 'feedback']) {
+      const v = opt?.[k];
+      const t = v && typeof v === 'object' ? v.en : v;
+      if (typeof t !== 'string') continue;
+      const n = (t.replace(/\\\$/g, '').match(/\$/g) || []).length;
+      if (n % 2) warnings.push(`poe-predict@1 options[${i}].${k} has an unbalanced $ (${n}); maths will not render`);
+    }
+  }
+}
+
 export function validateBlock(blockData) {
   const errors = [];
+  const warnings = [];
   if (!blockData.id) errors.push('Missing block id');
   if (!blockData.type) errors.push('Missing block type');
   if (blockData.type && !VALID_BLOCK_TYPES.includes(blockData.type)) {
@@ -147,7 +162,8 @@ export function validateBlock(blockData) {
     checkProseField(blockData, 'prompt', 'promptRef', errors);
     if (!Array.isArray(blockData.options) || !blockData.options.length) errors.push('poe-predict@1 needs a non-empty options array');
     if (!blockData.correctOptionId) errors.push('poe-predict@1 needs correctOptionId');
+    checkOptionMath(blockData.options, warnings);
   }
 
-  return { valid: errors.length === 0, errors };
+  return { valid: errors.length === 0, errors, warnings };
 }

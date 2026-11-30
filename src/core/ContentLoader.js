@@ -35,8 +35,14 @@ export const ContentLoader = {
   /**
    * Fetches and parses a JSON file from the given path.
    * Also verifies content schema version if present.
+   *
+   * opts.fresh: fetch with `{ cache: 'reload' }` instead. sw.js answers a
+   * 'reload' request network-first (cached copy only when offline), so the
+   * caller sees the server's current file, not a stale cached one. No URL
+   * buster: the fresh copy replaces the cached entry under the same URL, so
+   * caches don't grow. Used by the practice-test wizard's bank listing.
    */
-  async loadJSON(path) {
+  async loadJSON(path, opts = {}) {
     try {
       const isPreview = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
 
@@ -69,7 +75,7 @@ export const ContentLoader = {
       const fetchUrl = isPreview
         ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_previewTs=${Date.now()}`
         : resolvedUrl;
-      const response = await fetch(fetchUrl, { cache: 'no-cache' });
+      const response = await fetch(fetchUrl, { cache: opts.fresh ? 'reload' : 'no-cache' });
       if (!response.ok) {
         throw new Error(`Failed to load content from ${resolvedUrl}: ${response.status}`);
       }
@@ -90,7 +96,10 @@ export const ContentLoader = {
 
       return data;
     } catch (err) {
-      ErrorReporter.reportError(err, { source: 'ContentLoader', path });
+      // opts.silent: a speculative probe (e.g. the practice pool testing
+      // whether a lesson blockRef is a question) whose failure is expected
+      // and handled by the caller; don't flood the console.
+      if (!opts.silent) ErrorReporter.reportError(err, { source: 'ContentLoader', path });
       throw err;
     }
   },

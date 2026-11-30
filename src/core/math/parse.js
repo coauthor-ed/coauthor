@@ -83,7 +83,10 @@ function readArg(s, i) {
   return { arg: s[i], end: i + 1 };
 }
 
-const binomOf = (a, b) => `\\operatorname{binom}(${a},${b})`;
+// Braced so the rewrite is one operand: an unbraced \\operatorname{binom}(6,3)\\times ...
+// let the engine read "binom" applied to the whole product (T203).
+const binomOf = (a, b) => `{\\operatorname{binom}(${a},${b})}`;
+const permOf = (a, b) => `{\\operatorname{perm}(${a},${b})}`;
 
 function rewriteBinom(s) {
   // \binom{n}{r}
@@ -94,15 +97,29 @@ function rewriteBinom(s) {
   }
   // {n \choose r}
   s = s.replace(/\{([^{}]*)\\choose([^{}]*)\}/g, (_, a, b) => binomOf(a.trim(), b.trim()));
-  // {}^{n}C_{r}, ^nC_r, {}^nC_{r}
-  s = s.replace(/(?:\{\s*\})?\^\s*(\{[^{}]*\}|[0-9a-zA-Z])\s*(?:\\mathrm\{C\}|C)\s*_\s*(\{[^{}]*\}|[0-9a-zA-Z])/g,
-    (_, a, b) => binomOf(a.replace(/[{}]/g, ''), b.replace(/[{}]/g, '')));
-  // 5C2 (plain digits)
-  s = s.replace(/(^|[^0-9a-zA-Z\\])([0-9]+)C([0-9]+)/g, (_, p, a, b) => p + binomOf(a, b));
+  // {}^{n}C_{r}, ^nC_r, {}^nC_{r}; same with P for permutations (nPr)
+  s = s.replace(/(?:\{\s*\})?\^\s*(\{[^{}]*\}|[0-9a-zA-Z])\s*(?:\\mathrm\{([CP])\}|([CP]))\s*_\s*(\{[^{}]*\}|[0-9a-zA-Z])/g,
+    (_, a, l1, l2, b) => ((l1 || l2) === 'P' ? permOf : binomOf)(a.replace(/[{}]/g, ''), b.replace(/[{}]/g, '')));
+  // 5C2, 5P2 (plain digits)
+  s = s.replace(/(^|[^0-9a-zA-Z\\])([0-9]+)([CP])([0-9]+)/g, (_, p, a, l, b) => p + (l === 'P' ? permOf : binomOf)(a, b));
   return s;
 }
 
 const UNIT_RE = /\\(?:text|textrm|mathrm)\s*\{\s*(?:sq\.?\s*)?(?:mm|cm|m|km|units?|sq\s*units?)\s*\}(?:\s*\^\s*(?:\{\s*[23]\s*\}|[23]))?/g;
+
+/**
+ * Segment names (opts.names === 'segments', geometry items): an uppercase run of 2-3 letters (AM, ON, PQR)
+ * is ONE symbol, not a product, so AM^2=36 -> AM=6 is a square root and not A*M^2. Returns the symbol list too.
+ */
+const SEG_RE = /(?<![A-Za-z\\{])([A-Z]{2,3})(?![A-Za-z}])/g;
+export function segmentNames(latex) {
+  if (Array.isArray(latex)) return latex.map(segmentNames);
+  if (typeof latex !== 'string') return latex;
+  return latex.replace(SEG_RE, '\\mathrm{$1}');
+}
+export function segmentSymbols(latex) {
+  return [...String(latex ?? '').matchAll(SEG_RE)].map((m) => m[1]);
+}
 
 export function preprocess(latex) {
   let s = String(latex ?? '').trim();
@@ -122,7 +139,11 @@ export function preprocess(latex) {
   // the check: the value is compared, the unit is display only (E4 adds a
   // real unit check).
   s = s.replace(UNIT_RE, ' ');
-  s = s.replace(/<=/g, '\\le ').replace(/>=/g, '\\ge ').replace(/!=/g, '\\ne ');
+  // "3!=N" is 3! = N: a "!" right after an operand (digit, letter, closing
+  // bracket, another "!") is a factorial, then "=". "a != b" (space before
+  // the "!") or a "!=" with nothing before it stays not-equal (P-094).
+  s = s.replace(/<=/g, '\\le ').replace(/>=/g, '\\ge ')
+    .replace(/(^|[^])!=/g, (m, pre) => (/[A-Za-z0-9)}\]!]/.test(pre) ? `${pre}! = ` : `${pre}\\ne `));
   s = rewriteBinom(s);
   // x_1, x_{12}, T_n, a_{n} -> one symbol (but not \log_2, \sum_{...})
   s = s.replace(/(?<![A-Za-z\\])([A-Za-z])_\{([A-Za-z0-9]+)\}/g, '\\mathrm{$1$2}')
@@ -138,7 +159,7 @@ const SYM_MAP = {
 const INVERSE = { Sin: 'Arcsin', Cos: 'Arccos', Tan: 'Arctan', Cot: 'Arccot', Sec: 'Arcsec', Csc: 'Arccsc',
   Sinh: 'Arsinh', Cosh: 'Arcosh', Tanh: 'Artanh' };
 // symbols that act as a function when followed by a bracket, in juxtaposition
-const APPLY_SYMS = { binom: 'Binomial', Exp: 'Exp', exp: 'Exp', Gamma: 'Gamma', cosec: 'Csc', sgn: 'Sign', cis: 'Cis' };
+const APPLY_SYMS = { binom: 'Binomial', perm: 'Permutation', Exp: 'Exp', exp: 'Exp', Gamma: 'Gamma', cosec: 'Csc', sgn: 'Sign', cis: 'Cis' };
 
 function normInvisible(args) {
   const items = args.filter((x) => !(Array.isArray(x) && x[0] === 'HorizontalSpacing')).map(norm);
@@ -148,7 +169,7 @@ function normInvisible(args) {
     if (typeof it === 'string' && APPLY_SYMS[it] && nx !== undefined) {
       const head = APPLY_SYMS[it];
       const fargs = Array.isArray(nx) && nx[0] === 'Tuple' ? nx.slice(1) : [nx];
-      if (head === 'Binomial' && fargs.length !== 2) throw perr('binom needs two numbers');
+      if ((head === 'Binomial' || head === 'Permutation') && fargs.length !== 2) throw perr('binom needs two numbers');
       if (head === 'Exp') out.push(['Power', 'e', fargs[0]]);
       else if (head === 'Cis') out.push(['Add', ['Cos', fargs[0]], ['Multiply', 'i', ['Sin', fargs[0]]]]);
       else out.push([head, ...fargs]);

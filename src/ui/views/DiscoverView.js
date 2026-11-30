@@ -7,6 +7,7 @@ import { DEFAULT_SHOWCASE_SOURCES } from '../../config/defaultShowcaseSources.js
 import { btn3dStyles } from '../sharedStyles.js';
 import { iconShare, iconChevronRight, iconArrowLeft, iconCheck, iconClock, iconDownload, iconClose } from '../icons/uiIcons.js';
 import { showParentalGateHold } from '../components/GateHoldDialog.js';
+import { AuthService } from '../../core/AuthService.js';
 import { LookMixin } from '../../core/mixins/LookMixin.js';
 import { i18n } from '../../core/i18nProvider.js';
 import { needsNewerEngine } from '../../core/engineVersion.js';
@@ -37,6 +38,17 @@ const LABEL_BADGES = {
 
 const SPEAKER = html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const BOOKMARK = html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8v11l-4-2.6-4 2.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+/** Drawn subject marks (stroke currentColor, tokens only); key = _subjectClass(). */
+const SUBJECT_MARKS = {
+  biology: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14z"/><path d="M5 19l8-8"/></svg>`,
+  physics: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.4" fill="currentColor"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(-60 12 12)"/></svg>`,
+  chemistry: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5.2 9.2A1.5 1.5 0 0 0 6.1 20.5h11.8a1.5 1.5 0 0 0 1.3-2.3L14 9V3"/><path d="M7.4 14.5h9.2"/></svg>`,
+  science: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v11.5a2 2 0 0 0 4 0V3"/><path d="M10 9h4"/><circle cx="18" cy="7" r="1.6"/><circle cx="17" cy="15" r="1.1"/><path d="M5 18l2.5-2.5M5 6l2 2"/></svg>`,
+  math: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4l16 16z"/><path d="M8 16v-4.3l4.3 4.3z"/><path d="M4 8h2M4 12h2"/></svg>`,
+  social: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.5 3.8 5.5 3.8 9s-1.2 6.5-3.8 9c-2.6-2.5-3.8-5.5-3.8-9S9.4 5.5 12 3z"/></svg>`,
+  computing: html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M10 8l-2 2 2 2M14 8l2 2-2 2"/></svg>`,
+  '': html`<svg class="subj-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/></svg>`,
+};
 const PLAY = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>`;
 const EXPAND = html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg>`;
 
@@ -123,12 +135,20 @@ export class DiscoverView extends LookMixin(LitElement) {
     .row-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-1); }
     .row-link { display: flex; align-items: center; gap: var(--space-2); text-decoration: none; min-width: 0; flex: 1; padding: 4px 0; }
     .row-title { font-family: var(--font-heading); font-size: var(--fs-h3); line-height: var(--lh-tight); }
-    .row-link svg { flex: none; color: var(--text-muted); transition: transform var(--motion-fast); }
-    .row-link:hover svg { transform: translateX(3px); color: var(--primary-text); }
+    .row-link > svg { flex: none; color: var(--text-muted); transition: transform var(--motion-fast); }
+    .row-link:hover > svg { transform: translateX(3px); color: var(--primary-text); }
     .row-blurb { color: var(--text-muted); font-size: var(--fs-small); margin: 0 0 var(--space-3); max-width: 70ch; }
     .row-meta { display: flex; flex-wrap: wrap; gap: 6px var(--space-3); align-items: center; margin: 0 0 var(--space-3); font-size: var(--fs-small); color: var(--text-muted); }
 
     .rail-wrap { position: relative; }
+    @media (max-width: 519px) {
+      .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-3); align-items: center; }
+      .row-head { display: contents; }
+      .row-head > .row-link { grid-column: 1 / -1; grid-row: 1; margin-bottom: var(--space-1); }
+      .row > .row-blurb { grid-column: 1; grid-row: 2; }
+      .row-head > .pill-add, .row-head > .on-shelf { grid-column: 2; grid-row: 2; align-self: center; margin-bottom: var(--space-3); }
+      .row > .rail-wrap { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+    }
     .rail {
       list-style: none;
       display: flex;
@@ -569,7 +589,7 @@ export class DiscoverView extends LookMixin(LitElement) {
     }
     .details dt { color: var(--text-muted); font-weight: var(--fw-strong); }
     .details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-    .details a { color: var(--primary-text); }
+    .details a { color: var(--primary-text); display: inline-block; padding-block: 12px; overflow-wrap: anywhere; }
 
     .loading { color: var(--text-muted); font-size: var(--fs-small); }
     .empty-state {
@@ -590,7 +610,12 @@ export class DiscoverView extends LookMixin(LitElement) {
       .page-title { font-size: var(--fs-display, var(--fs-h1)); }
       .app-head { grid-template-columns: auto minmax(0, 1fr) auto; }
       .icon { width: 112px; height: 112px; }
-      .head-actions { grid-column: 3; }
+      .mod-stage { grid-template-columns: minmax(0, 1fr) 320px; column-gap: var(--space-6); }
+      .mod-stage > :not(.mod-side) { grid-column: 1; }
+      .mod-stage > .mod-side { grid-column: 2; grid-row: 1 / span 3; align-self: center; display: grid; gap: var(--space-2); }
+      .mod-side .actions > * { flex: 1 1 0; justify-content: center; }
+      .mod-side .actions .add-main, .mod-side .actions .on-shelf,
+      .hero .actions .add-main, .hero .actions .on-shelf { flex: 1 1 100%; min-width: 0; justify-content: center; }
       .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-7); align-items: start; }
       .split aside .sec:first-child { margin-top: var(--space-6); }
       .side-list { display: grid; gap: var(--space-4); }
@@ -613,6 +638,11 @@ export class DiscoverView extends LookMixin(LitElement) {
       .title { font-size: var(--fs-h2); }
       .head-text .title { font-size: 1.35rem; }
       .icon { width: 72px; height: 72px; }
+    }
+    @media (max-width: 380px) {
+      /* Four facts share the row (no hidden fourth): cells shrink, keys may wrap. */
+      .facts li { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+      .fact-k { white-space: normal; line-height: 1.25; }
     }
     @media (prefers-reduced-motion: reduce) {
       .art, .row-link svg { transition: none; }
@@ -665,6 +695,193 @@ export class DiscoverView extends LookMixin(LitElement) {
     :host([data-look="plain"]) .lessons li::before { color: var(--accent-coral); font-variant-numeric: oldstyle-nums; }
     :host([data-look="plain"]) .details { background: none; border-top: 1px solid var(--rule-soft, var(--border-color)); border-radius: 0; padding: var(--space-4) 0 0; }
     :host([data-look="plain"]) .empty-state { border-style: solid; border-width: 1px; }
+  `, css`
+    /* ---------- P-150: subject identity, a lively featured hero, Try links.
+       A subject sets one hue (--ds-hue, an existing accent token); tints are mixed from it. ---------- */
+    .subj { --ds-hue: var(--primary-color); --ds-tint: color-mix(in srgb, var(--ds-hue) 9%, var(--bg-surface)); --ds-wash: color-mix(in srgb, var(--ds-hue) 24%, var(--bg-surface)); --ds-edge: color-mix(in srgb, var(--ds-hue) 30%, var(--border-color)); }
+    .subj.biology { --ds-hue: var(--accent-teal); }
+    .subj.physics, .subj.science { --ds-hue: var(--accent-blue); }
+    .subj.chemistry { --ds-hue: var(--accent-amber); }
+    .subj.math { --ds-hue: var(--accent-violet); }
+    .subj.social { --ds-hue: var(--accent-coral); }
+    .subj.computing { --ds-hue: var(--accent-gold); }
+    .gen.computing { background: var(--card-banner-bg, linear-gradient(135deg, color-mix(in srgb, var(--ds-hue) 62%, var(--bg-surface)) 0%, var(--ds-hue) 100%)); }
+    .row-mark { color: var(--ds-hue); }
+    .row-mark svg { width: 22px; height: 22px; }
+    .gen-icon { color: var(--card-banner-ink); }
+    .gen-icon svg { width: 58%; height: 58%; }
+    :host([data-look="plain"]) .row-mark svg { display: none; }
+    .gen.science, .gen.social { background: var(--card-banner-bg, linear-gradient(135deg, color-mix(in srgb, var(--ds-hue) 62%, var(--bg-surface)) 0%, var(--ds-hue) 100%)); }
+    @keyframes ds-rise { from { opacity: 0; transform: translateY(var(--motion-reveal-rise, 8px)); } to { opacity: 1; transform: none; } }
+    @keyframes ds-float { from { transform: translateY(0) rotate(var(--r, 0deg)); } to { transform: translateY(-5px) rotate(var(--r, 0deg)); } }
+
+    /* taps and small text */
+    .kicker { font-size: max(var(--fs-kicker), 0.75rem); }
+    .crumb a { min-height: 44px; }
+    .row-link { min-height: 44px; }
+    .rail-btn { width: 44px; height: 44px; }
+    .pill-add, .share-btn, .see-btn { min-height: 44px; }
+    .on-shelf-tag { font-size: 0.75rem; }
+    a.by { padding-block: 14px; margin-block: -12px; }
+    .cast-expand { width: 44px; height: 44px; }
+    .feature-title a { display: inline-block; padding-block: 8px; margin-block: -8px; min-height: 44px; }
+
+    /* featured: a tinted stage, the cover, and a fan of real module covers */
+    .feature { border-color: var(--ds-edge); animation: ds-rise var(--motion-reveal, 380ms) var(--motion-reveal-ease, ease-out) both; }
+    .feature-stage {
+      position: relative;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: var(--space-4) var(--space-4) var(--space-6);
+      background: radial-gradient(120% 95% at 14% 0%, var(--ds-wash) 0%, var(--ds-tint) 64%);
+    }
+    .feature-stage.lone { padding-bottom: var(--space-4); }
+    .feature-art { position: relative; z-index: 1; }
+    .feature-art .art { border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg, var(--shadow-md)); }
+    .fan { list-style: none; margin: 0; padding: 0; position: absolute; z-index: 2; right: var(--space-3); bottom: var(--space-2); display: flex; justify-content: flex-end; width: min(64%, 340px); pointer-events: none; }
+    .fan li {
+      flex: 0 0 34%;
+      margin-left: -5%;
+      aspect-ratio: 16 / 10;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 2px solid var(--bg-surface);
+      background: var(--bg-panel-2);
+      box-shadow: var(--shadow-md);
+      transform: rotate(var(--r, 0deg));
+      animation: ds-float 7s ease-in-out infinite alternate;
+      animation-delay: calc(var(--i, 0) * -2.3s);
+    }
+    .fan li:nth-child(1) { --r: -5deg; }
+    .fan li:nth-child(2) { --r: 3deg; margin-top: -3%; }
+    .fan li:nth-child(3) { --r: -2deg; }
+    .fan img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .feature-text { gap: var(--space-3); }
+    .feature-text .kicker { margin: 0; }
+    .feature-title { font-size: clamp(1.5rem, 5.4vw, 2.1rem); }
+    .inside { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    .inside li { display: inline-flex; align-items: center; min-height: 28px; max-width: 100%; padding: 0 10px; border-radius: var(--radius-pill); background: var(--ds-tint); border: var(--rule-w-fixed, 1px) solid var(--ds-edge); font-size: 0.8rem; font-weight: var(--fw-strong); color: var(--text-main); }
+    .inside li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inside li.more { background: none; border-color: transparent; color: var(--text-muted); padding: 0 4px; }
+    .feature .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: 0; }
+
+    /* jump strip: one chip per course on the page */
+    .jump { display: flex; gap: var(--space-2); margin: 0 calc(-1 * var(--ds-gutter)) var(--space-6); padding: 2px var(--ds-gutter) 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .jump::-webkit-scrollbar { display: none; }
+    .jump button {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      max-width: 78vw;
+      padding: 0 var(--space-4) 0 var(--space-3);
+      border-radius: var(--radius-pill);
+      border: var(--rule-w) solid var(--border-color);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: var(--fs-small);
+      font-weight: var(--fw-heavy);
+      box-shadow: var(--lip) var(--lip-color);
+      cursor: pointer;
+    }
+    .jump button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .jump button:hover { border-color: var(--ds-edge); background: var(--ds-tint); }
+    .jump .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ds-hue); }
+
+    /* rows and cards */
+    .row { scroll-margin-top: var(--space-5); }
+    .row-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--ds-wash); border: var(--rule-w-fixed, 1px) solid var(--ds-edge); font-size: 1.1rem; line-height: 1; }
+    .rail > li { animation: ds-rise var(--motion-reveal, 380ms) var(--motion-reveal-ease, ease-out) both; animation-delay: calc(min(var(--i, 0), 6) * 45ms); }
+    .card-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-decoration: none; color: inherit; border-radius: var(--radius-lg); }
+    .card .art::after, .mod-art .art::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--ds-hue); }
+    .art > img { transition: transform var(--motion-slow, 420ms) var(--ease-settle, ease-out); }
+    @media (hover: hover) { .card:hover .art > img, .mod-link:hover .art > img { transform: scale(1.04); } }
+    .try {
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding-right: var(--space-2);
+      font-family: var(--font-ui);
+      font-size: var(--fs-small);
+      font-weight: var(--fw-heavy);
+      color: var(--primary-text);
+      text-decoration: none;
+      border-radius: var(--radius-md);
+      white-space: nowrap;
+    }
+    .try svg { flex: none; width: 24px; height: 24px; padding: 6px; border-radius: 50%; background: var(--ds-wash, var(--bg-panel-2)); transition: transform var(--motion-fast) var(--ease-settle, ease-out); }
+    .try:hover .try-t { text-decoration: underline; }
+    .try:hover svg { transform: scale(1.14); }
+    .try-n { font-weight: var(--fw-strong); color: var(--text-muted); }
+    .try-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; white-space: nowrap; }
+    .try-btn svg { flex: none; width: 16px; height: 16px; }
+    .try-btn .try-n { font-weight: var(--fw-strong); opacity: 0.8; color: inherit; }
+    .card .try { margin-top: -4px; }
+
+    /* bundle page and module page: a tinted head stage */
+    .hero, .mod-stage {
+      padding: var(--space-4);
+      border-radius: var(--radius-xl);
+      border: var(--rule-w) solid var(--ds-edge);
+      background: radial-gradient(120% 95% at 10% 0%, var(--ds-wash) 0%, var(--ds-tint) 62%);
+      animation: ds-rise var(--motion-reveal, 380ms) var(--motion-reveal-ease, ease-out) both;
+    }
+    .hero .art { box-shadow: var(--shadow-lg, var(--shadow-md)); }
+    .mod-stage { display: grid; gap: var(--space-3); }
+    .mod-stage .facts, .hero .facts { background: none; }
+    .mod-stage .actions, .hero .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+    .mod-stage .gate-hint { margin: 0; }
+    .sec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); }
+    .sec-head .sec-title { margin-bottom: 0; }
+    .mod { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+    .mod-acts { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+    .mod-acts .try { align-self: center; }
+    .mod-art { position: relative; display: block; min-width: 0; }
+    .mod-num { position: absolute; left: 6px; top: 6px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--bg-surface); color: var(--text-main); border: var(--rule-w-fixed, 1px) solid var(--border-color); font-family: var(--font-ui); font-size: 0.75rem; font-weight: var(--fw-heavy); }
+    @media (min-width: 700px) {
+      .mod { grid-template-columns: minmax(0, 1fr) auto; }
+      .mod-acts { justify-content: flex-end; gap: var(--space-4); }
+    }
+    @media (min-width: 900px) {
+      .feature { align-items: stretch; }
+      .feature-stage { padding: var(--space-5) var(--space-5) var(--space-7); }
+      .feature-stage.lone { padding-bottom: var(--space-5); }
+      .fan { right: var(--space-4); bottom: var(--space-3); }
+      .feature-text { justify-content: center; }
+      .hero, .mod-stage { padding: var(--space-5); }
+      .side-list .card { display: flex; }
+      .side-list .card-main { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px var(--space-3); align-items: start; }
+      .side-list .card .try { margin: 0 0 0 calc(112px + var(--space-3)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .feature, .hero, .mod-stage, .rail > li, .fan li { animation: none; }
+      .art > img, .try svg { transition: none; }
+      .card:hover .art > img, .mod-link:hover .art > img { transform: none; }
+    }
+    /* plain: the same structure, drawn as an editorial catalogue */
+    :host([data-look="plain"]) .feature-stage,
+    :host([data-look="plain"]) .hero,
+    :host([data-look="plain"]) .mod-stage { background: var(--bg-panel); }
+    :host([data-look="plain"]) .hero,
+    :host([data-look="plain"]) .mod-stage { border-width: 1px; border-radius: 10px; border-color: var(--rule-soft, var(--border-color)); border-top: 3px solid var(--ds-hue); }
+    :host([data-look="plain"]) .feature { border-top: 3px solid var(--ds-hue); }
+    :host([data-look="plain"]) .feature-art .art { border-width: 1px; border-radius: 6px; box-shadow: var(--raise-rest, var(--shadow-sm)); }
+    :host([data-look="plain"]) .fan li:nth-child(n) { --r: 0deg; margin-top: 0; margin-left: 6px; flex-basis: 30%; border-width: 1px; border-color: var(--border-color); border-radius: 4px; box-shadow: var(--raise-rest, var(--shadow-sm)); }
+    :host([data-look="plain"]) .feature-title { font-weight: 600; letter-spacing: -0.01em; }
+    :host([data-look="plain"]) .inside li { border-radius: 4px; background: none; border-color: var(--rule-soft, var(--border-color)); }
+    :host([data-look="plain"]) .jump button { border-width: 1px; border-radius: 6px; box-shadow: none; font-family: var(--font-family); font-weight: 600; }
+    :host([data-look="plain"]) .row-mark { width: 4px; height: 26px; border: 0; border-radius: 2px; background: var(--ds-hue); font-size: 0; }
+    :host([data-look="plain"]) .card .art::after,
+    :host([data-look="plain"]) .mod-art .art::after { height: 2px; }
+    :host([data-look="plain"]) .try { font-family: var(--font-family); font-weight: 600; }
+    :host([data-look="plain"]) .try svg { background: none; border: 1px solid currentColor; }
+    :host([data-look="plain"]) .mod-num { border-radius: 4px; font-family: var(--font-family); left: auto; right: 6px; }
   `];
 
   static properties = {
@@ -682,6 +899,9 @@ export class DiscoverView extends LookMixin(LitElement) {
 
   constructor() {
     super();
+    // Try links: the URL helper is loaded on demand (no eager import).
+    this._tasteUrl = null;
+    import('../../core/TasteService.js').then((m) => { this._tasteUrl = m.tasteUrl; this.requestUpdate(); }).catch(() => {});
     this.profileId = '';
     this.sub = '';
     this._entries = [];
@@ -696,6 +916,8 @@ export class DiscoverView extends LookMixin(LitElement) {
     this._playing = false;
     // Once a parent has held the gate once during this visit, later adds skip it.
     this._gateUnlockedThisVisit = false;
+    // An adult learner is their own grown-up: no hold gate, no parent lines.
+    this._adult = false;
   }
 
   async firstUpdated() {
@@ -737,6 +959,7 @@ export class DiscoverView extends LookMixin(LitElement) {
     }
     this._entries = entries;
     this._bundles = groupByBundle(entries, this._catalog);
+    try { this._adult = AuthService.isAdult(await AuthService.getCurrentUser()); } catch { this._adult = false; }
     if (this.profileId) {
       try {
         const enrollments = await ProgressStore.listEnrollments(this.profileId);
@@ -787,7 +1010,7 @@ export class DiscoverView extends LookMixin(LitElement) {
   /* ---------- adding ---------- */
 
   async _gate(title) {
-    if (this._gateUnlockedThisVisit) return true;
+    if (this._adult || this._gateUnlockedThisVisit) return true;
     const unlocked = await showParentalGateHold(t('discover.gate_prompt', 'Add "{title}" to this student\'s shelf?', { title }));
     if (unlocked) this._gateUnlockedThisVisit = true;
     return unlocked;
@@ -800,6 +1023,8 @@ export class DiscoverView extends LookMixin(LitElement) {
     countInstall(entry.bundleId);
     // Discover enrols only the active profile (a sibling's pick does not clutter another shelf).
     await ProgressStore.enroll(this.profileId, entry.bundleId, { source: 'discover' });
+    // A course on the shelf makes this device a returning learner: home is the shelf, not the first screen.
+    await import('../first/firstVisit.js').then((m) => m.markLearningStarted()).catch(() => {});
     this._enrolledIds = new Set([...this._enrolledIds, entry.bundleId]);
   }
 
@@ -840,26 +1065,24 @@ export class DiscoverView extends LookMixin(LitElement) {
     if (sub.includes('phys')) return 'physics';
     if (sub.includes('chem')) return 'chemistry';
     if (sub.includes('math')) return 'math';
+    if (sub.includes('sci')) return 'science';
+    if (/hist|geo|civ|polit|econ|social|sst/.test(sub)) return 'social';
+    if (/comput|coding|program|informatics|\bcs\b|\bict\b/.test(sub)) return 'computing';
     return '';
   }
 
   _subjectIcon(subject) {
-    const sub = (subject || '').toLowerCase();
-    if (sub.includes('bio')) return '\u{1F33F}';
-    if (sub.includes('phys')) return '⚛️';
-    if (sub.includes('chem')) return '\u{1F9EA}';
-    if (sub.includes('math')) return '\u{1F4D0}';
-    return '\u{1F4D6}';
+    return SUBJECT_MARKS[this._subjectClass(subject)] || SUBJECT_MARKS[''];
   }
 
   /** Cover art: the course's own cover, else generated (subject banner under Quill, look cover under plain). */
   _art(e, { cls = 'art', url = null, tag = true } = {}) {
     const cover = url || this._show(e).cover;
     const subject = this._subject(e);
-    return html`<span class=${cls}>
+    return html`<span class="${cls} subj ${this._subjectClass(subject)}">
       <span class="gen ${this._subjectClass(subject)}">
         ${this.look === 'plain' ? html`<look-cover seed=${e.bundleId} subject=${subjectName(subject)} heading=${this._title(e)}></look-cover>` : ''}
-        <span class="gen-icon" aria-hidden="true">${e.manifest?.icon || this._subjectIcon(subject)}</span>
+        <span class="gen-icon" aria-hidden="true">${this._subjectIcon(subject)}</span>
       </span>
       ${cover ? html`<img src=${cover} alt="" loading="lazy" @error=${(ev) => ev.target.remove()}>` : ''}
       ${tag && this._enrolledIds.has(e.bundleId) ? html`<span class="on-shelf-tag">${iconCheck}${t('discover.on_shelf_short', 'On shelf')}</span>` : ''}
@@ -878,14 +1101,46 @@ export class DiscoverView extends LookMixin(LitElement) {
     </span>`;
   }
 
+  /** The #/taste link for a shop entry (its first module), '' when it cannot be built yet. */
+  _tasteHref(e) {
+    if (!this._tasteUrl || !e?.manifestUrl) return '';
+    const id = this._facts[e.id]?.modules?.[0]?.id || '';
+    if (!/^[A-Za-z0-9._-]{1,120}$/.test(id)) return '';
+    let src;
+    try { src = new URL(e.manifestUrl, document.baseURI).href; } catch { return ''; }
+    return /^https?:/i.test(src) ? this._tasteUrl(src, id) : '';
+  }
+
+  /** How many slides the course itself picked for the sample (showcase.taste), else 0. */
+  _tasteCount(e) {
+    const taste = this._show(e).taste;
+    if (!taste) return 0;
+    const id = this._facts[e.id]?.modules?.[0]?.id;
+    return (id && taste.byModule?.[id]?.length) || taste.all?.length || 0;
+  }
+
+  /** "Try a few slides": secondary, shown to everyone. kind: 'link' (cards, lists) or 'btn' (page actions). */
+  _try(e, kind = 'link') {
+    const href = e ? this._tasteHref(e) : '';
+    if (!href) return '';
+    const n = this._tasteCount(e);
+    const count = n ? html`<span class="try-n">${plural(n, t('discover.slide', 'slide'), t('discover.slides', 'slides'))}</span>` : '';
+    const label = t('discover.try', 'Try a few slides');
+    return html`<a class=${kind === 'btn' ? 'btn-3d btn-secondary btn-sm try-btn' : 'try'} href=${href}
+      aria-label=${t('discover.try_of', 'Try a few slides of {title}', { title: this._title(e) })}>${PLAY}<span class="try-t">${label}</span>${count}</a>`;
+  }
+
   _card(e) {
     const s = this._show(e);
-    return html`<a class="card" href=${this._href('module', e.id)}>
-      ${this._art(e)}
-      <span class="card-title">${this._title(e)}</span>
-      ${s.blurb ? html`<span class="card-line">${s.blurb}</span>` : ''}
-      ${this._meta(e)}
-    </a>`;
+    return html`<div class="card subj ${this._subjectClass(this._subject(e))}">
+      <a class="card-main" href=${this._href('module', e.id)}>
+        ${this._art(e)}
+        <span class="card-title">${this._title(e)}</span>
+        ${s.blurb ? html`<span class="card-line">${s.blurb}</span>` : ''}
+        ${this._meta(e)}
+      </a>
+      ${this._try(e)}
+    </div>`;
   }
 
   /** Add button for one module. size: 'sm' pill (lists) or 'lg' (module page). */
@@ -924,7 +1179,7 @@ export class DiscoverView extends LookMixin(LitElement) {
   _rail(entries) {
     return html`<div class="rail-wrap">
       ${entries.length > 4 ? html`<button class="rail-btn prev" aria-label=${t('discover.prev', 'Scroll back')} @click=${(ev) => this._scrollRail(ev, -1)}>${iconChevronRight}</button>` : ''}
-      <ul class="rail">${entries.map((e) => html`<li>${this._card(e)}</li>`)}</ul>
+      <ul class="rail">${entries.map((e, i) => html`<li style=${`--i:${i}`}>${this._card(e)}</li>`)}</ul>
       ${entries.length > 4 ? html`<button class="rail-btn next" aria-label=${t('discover.next', 'Scroll on')} @click=${(ev) => this._scrollRail(ev, 1)}>${iconChevronRight}</button>` : ''}
     </div>`;
   }
@@ -954,18 +1209,27 @@ export class DiscoverView extends LookMixin(LitElement) {
       <header class="page-head">
         <p class="kicker">${t('discover.kicker', 'Course shop')}</p>
         <h1 class="page-title">${t('discover.title', 'Discover')}</h1>
-        <p class="page-subtitle">${t('discover.subtitle_bundles', 'Add a whole subject at once, or pick single modules. Adding needs a parent.')}</p>
+        <p class="page-subtitle">${this._adult
+          ? t('discover.subtitle_bundles_adult', 'Add a whole subject at once, or pick single modules.')
+          : t('discover.subtitle_bundles', 'Add a whole subject at once, or pick single modules. Adding needs a parent.')}</p>
         ${this._fromCache ? html`<p class="catalog-offline">${t('discover.offline', 'Showing the last saved list (offline).')}</p>` : ''}
       </header>
       ${this._renderFeature()}
+      ${this._bundles.length > 1 ? html`<nav class="jump" aria-label=${t('discover.jump', 'Courses on this page')}>
+        ${this._bundles.map((b) => html`<button class="subj ${this._subjectClass(this._subject(b.entries[0] || {}))}" @click=${() => this._jump(b.id)}>
+          <span class="dot" aria-hidden="true"></span><span>${b.id.startsWith('single:') ? this._title(b.entries[0]) : (this._bundleTitle(b) || b.id)}</span>
+        </button>`)}
+      </nav>` : ''}
       ${this._bundles.map((b) => {
         const info = this._info[b.id] || {};
         const single = b.id.startsWith('single:');
         const title = single ? this._title(b.entries[0]) : (this._bundleTitle(b) || b.id);
-        return html`<section class="row" aria-label=${title}>
+        const subject = this._subject(b.entries[0] || {});
+        const mark = html`<span class="row-mark" aria-hidden="true">${this._subjectIcon(subject)}</span>`;
+        return html`<section class="row subj ${this._subjectClass(subject)}" data-bid=${b.id} aria-label=${title}>
           <div class="row-head">
-            ${single ? html`<h2 class="row-title">${title}</h2>` : html`<a class="row-link" href=${this._href('bundle', b.id)}>
-              <h2 class="row-title">${title}</h2>${iconChevronRight}</a>`}
+            ${single ? html`<div class="row-link row-static">${mark}<h2 class="row-title">${title}</h2></div>` : html`<a class="row-link" href=${this._href('bundle', b.id)}>
+              ${mark}<h2 class="row-title">${title}</h2>${iconChevronRight}</a>`}
             ${this.profileId ? this._addAll(b) : ''}
           </div>
           ${info.blurb ? html`<p class="row-blurb">${info.blurb}</p>` : html`<p class="row-blurb">${plural(b.entries.length, t('discover.module', 'module'), t('discover.modules', 'modules'))}</p>`}
@@ -973,6 +1237,12 @@ export class DiscoverView extends LookMixin(LitElement) {
         </section>`;
       })}
     `;
+  }
+
+  _jump(id) {
+    const row = [...this.renderRoot.querySelectorAll('section.row')].find((el) => el.dataset.bid === id);
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    row?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   }
 
   _bundleAlignment(b) {
@@ -997,7 +1267,7 @@ export class DiscoverView extends LookMixin(LitElement) {
     const coverUrl = this._bundleCover(b);
     return html`
       <nav class="crumb"><a href="#/discover">${iconArrowLeft}${t('discover.title', 'Discover')}</a></nav>
-      <header class="hero">
+      <header class="hero subj ${first ? this._subjectClass(this._subject(first)) : ''}">
         ${first ? this._art(first, { url: coverUrl, tag: false }) : ''}
         <div class="hero-text">
           <p class="kicker">${t('discover.bundle_kicker', 'Course bundle')}</p>
@@ -1005,17 +1275,18 @@ export class DiscoverView extends LookMixin(LitElement) {
           <p class="by">${by}</p>
           ${info.blurb ? html`<p class="lead">${info.blurb}</p>` : ''}
           ${this._facts_([
-            [b.entries.length, t('discover.modules', 'modules')],
-            [lessons || null, t('discover.lessons', 'lessons')],
+            [b.entries.length, b.entries.length === 1 ? t('discover.module', 'module') : t('discover.modules', 'modules')],
+            [lessons || null, lessons === 1 ? t('discover.lesson', 'lesson') : t('discover.lessons', 'lessons')],
             [hours != null ? `${Math.round(hours)} h` : null, t('discover.of_learning', 'to learn')],
             [size != null ? `${Math.round(size)} MB` : null, t('discover.download', 'download')],
           ])}
           ${this._badges([...this._labelBadge(first || {}), ...(narrated ? [{ kind: 'narrated', text: t('discover.some_narrated', 'Some lessons narrated'), icon: SPEAKER }] : [])])}
           <div class="actions">
             ${this.profileId ? this._addAll(b, 'lg') : ''}
+            ${this._try(first, 'btn')}
             ${bundleManifestUrl(b) ? html`<button class="btn-3d btn-secondary btn-sm share-btn" @click=${() => this._share({ manifestUrl: first.manifestUrl, title })}>${iconShare}<span>${t('discover.share', 'Share')}</span></button>` : ''}
           </div>
-          ${this.profileId && b.entries.some((e) => !this._enrolledIds.has(e.bundleId)) ? html`<p class="gate-hint">${t('discover.needs_parent', 'A parent holds the button to confirm.')}</p>` : ''}
+          ${this.profileId && !this._adult && b.entries.some((e) => !this._enrolledIds.has(e.bundleId)) ? html`<p class="gate-hint">${t('discover.needs_parent', 'A parent holds the button to confirm.')}</p>` : ''}
           ${this._alignLine(align)}
         </div>
       </header>
@@ -1026,16 +1297,16 @@ export class DiscoverView extends LookMixin(LitElement) {
       </section>` : ''}
       <section class="sec">
         <h2 class="sec-title">${t('discover.modules_title', 'Modules')}<span class="count">${b.entries.length}</span></h2>
-        <ul class="mods">${b.entries.map((e) => html`<li class="mod">
+        <ul class="mods">${b.entries.map((e, i) => html`<li class="mod subj ${this._subjectClass(this._subject(e))}">
           <a class="mod-link" href=${this._href('module', e.id)}>
-            ${this._art(e)}
+            <span class="mod-art">${this._art(e, { tag: false })}<span class="mod-num" aria-hidden="true">${i + 1}</span></span>
             <span class="mod-text">
               <span class="mod-title">${this._title(e)}</span>
               ${this._show(e).blurb ? html`<span class="mod-line">${this._show(e).blurb}</span>` : ''}
               ${this._meta(e, { size: true })}
             </span>
           </a>
-          ${this.profileId ? this._addOne(e) : ''}
+          <div class="mod-acts">${this._try(e)}${this.profileId ? this._addOne(e) : ''}</div>
         </li>`)}</ul>
       </section>
       ${align ? html`<p class="indep">${t('discover.independent', INDEPENDENCE_NOTE)}</p>` : ''}
@@ -1056,20 +1327,32 @@ export class DiscoverView extends LookMixin(LitElement) {
     const b = (this.look === 'plain' ? real.find(adult) : real.find((x) => !adult(x))) || real[0];
     const info = this._info[b.id] || {};
     const lessons = b.entries.reduce((n, e) => n + this._lessonCount(e), 0);
-    return html`<section class="feature" aria-label=${t('discover.featured', 'Featured')}>
-      <a class="feature-art" href=${this._href('bundle', b.id)} tabindex="-1" aria-hidden="true">${this._art(b.entries[0], { url: this._bundleCover(b), tag: false })}</a>
+    const own = this._bundleCover(b);
+    // The fan: real covers of the modules inside (not the one already shown large).
+    const fan = b.entries.slice(own ? 0 : 1).map((e) => this._show(e).cover).filter(Boolean).slice(0, 3);
+    const names = b.entries.length > 1 ? b.entries.slice(0, 3).map((e) => this._title(e)) : [];
+    return html`<section class="feature subj ${this._subjectClass(this._subject(b.entries[0]))}" aria-label=${t('discover.featured', 'Featured')}>
+      <div class="feature-stage ${fan.length > 1 ? '' : 'lone'}">
+        <a class="feature-art" href=${this._href('bundle', b.id)} tabindex="-1" aria-hidden="true">${this._art(b.entries[0], { url: own, tag: false })}</a>
+        ${fan.length > 1 ? html`<ul class="fan" aria-hidden="true">${fan.map((u, i) => html`<li style=${`--i:${i}`}><img src=${u} alt="" loading="lazy" @error=${(ev) => ev.target.parentElement.remove()}></li>`)}</ul>` : ''}
+      </div>
       <div class="feature-text">
         <p class="kicker">${t('discover.featured_bundle', 'Featured bundle')}</p>
         <h2 class="feature-title"><a href=${this._href('bundle', b.id)}>${this._bundleTitle(b) || b.id}</a></h2>
         ${info.blurb ? html`<p class="feature-blurb">${info.blurb}</p>` : ''}
+        ${names.length ? html`<ul class="inside" aria-label=${t('discover.inside', 'Inside')}>
+          ${names.map((n) => html`<li><span>${n}</span></li>`)}
+          ${b.entries.length > names.length ? html`<li class="more"><span>${t('discover.and_more', '+ {n} more', { n: b.entries.length - names.length })}</span></li>` : ''}
+        </ul>` : ''}
         <p class="meta">
           <span>${plural(b.entries.length, t('discover.module', 'module'), t('discover.modules', 'modules'))}</span>
           ${lessons ? html`<span>${plural(lessons, t('discover.lesson', 'lesson'), t('discover.lessons', 'lessons'))}</span>` : ''}
           ${b.entries.some((e) => this._facts[e.id]?.narrated) ? html`<span class="narr">${SPEAKER}${t('discover.feature.narration', 'Narrated')}</span>` : ''}
         </p>
         <div class="actions">
-          <a class="btn-3d btn-secondary btn-sm" href=${this._href('bundle', b.id)}>${t('discover.see_bundle', 'See the bundle')}</a>
+          <a class="btn-3d btn-primary btn-sm see-btn" href=${this._href('bundle', b.id)}>${t('discover.see_bundle', 'See the bundle')}</a>
           ${this.profileId ? this._addAll(b) : ''}
+          ${this._try(b.entries[0])}
         </div>
       </div>
     </section>`;
@@ -1083,6 +1366,7 @@ export class DiscoverView extends LookMixin(LitElement) {
     const s = this._show(e);
     if (!s.screencast && !s.screenshots.length) return '';
     return html`<section class="sec" aria-label=${t('discover.screenshots', 'Screenshots')}>
+      <div class="sec-head"><h2 class="sec-title">${t('discover.look_inside', 'A look inside')}</h2>${this._try(e)}</div>
       <ul class="shots">
         ${s.screencast?.url ? html`<li><figure class="shot">
           <video src=${s.screencast.url} poster=${s.screencast.poster || s.screenshots[0]?.url || ''} muted playsinline loop preload="none"
@@ -1146,6 +1430,7 @@ export class DiscoverView extends LookMixin(LitElement) {
     if (repo) details.push([t('discover.meta.source', 'Source'), html`<a href=${repo} target="_blank" rel="noopener noreferrer">${repo.replace(/^https?:\/\//, '')}</a>`]);
     return html`
       <nav class="crumb"><a href=${b && bTitle ? this._href('bundle', b.id) : '#/discover'}>${iconArrowLeft}${bTitle || t('discover.title', 'Discover')}</a></nav>
+      <div class="mod-stage subj ${this._subjectClass(this._subject(e))}">
       <header class="app-head">
         ${this._art(e, { cls: 'icon', tag: false })}
         <div class="head-text">
@@ -1155,17 +1440,21 @@ export class DiscoverView extends LookMixin(LitElement) {
         </div>
       </header>
       ${this._facts_([
-        [this._lessonCount(e) || null, t('discover.lessons', 'lessons')],
+        [this._lessonCount(e) || null, this._lessonCount(e) === 1 ? t('discover.lesson', 'lesson') : t('discover.lessons', 'lessons')],
         [s.estHours != null ? html`${iconClock}${s.estHours} h` : null, t('discover.of_learning', 'to learn')],
         [s.sizeMB != null ? html`${iconDownload}${s.sizeMB} MB` : null, t('discover.download', 'download')],
         [grade != null ? String(grade) : null, Number.isFinite(grade) ? t('discover.class', 'class') : t('discover.level', 'level')],
       ])}
       ${this._badges(badges)}
-      <div class="actions head-actions" style="margin-top: var(--space-3)">
+      <div class="mod-side">
+      <div class="actions head-actions">
         ${this.profileId ? this._addOne(e, 'lg') : ''}
+        ${this._try(e, 'btn')}
         <button class="btn-3d btn-secondary btn-sm share-btn" @click=${() => this._share({ manifestUrl: e.manifestUrl, title: this._title(e) })}>${iconShare}<span>${t('discover.share', 'Share')}</span></button>
       </div>
-      ${this.profileId && !this._enrolledIds.has(e.bundleId) ? html`<p class="gate-hint">${t('discover.needs_parent', 'A parent holds the button to confirm.')}</p>` : ''}
+      ${this.profileId && !this._adult && !this._enrolledIds.has(e.bundleId) ? html`<p class="gate-hint">${t('discover.needs_parent', 'A parent holds the button to confirm.')}</p>` : ''}
+      </div>
+      </div>
       ${this._renderMedia(e)}
       <div class="split">
         <div class="main">

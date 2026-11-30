@@ -1,5 +1,5 @@
 import { html, css } from 'lit';
-import { ChoiceListBase } from '../../../../core/components/ChoiceListBase.js';
+import { ChoiceListBase, renderChoiceText } from '../../../../core/components/ChoiceListBase.js';
 import { EventBus } from '../../../../core/EventBus.js';
 import { A11yAnnouncer } from '../../../../core/A11yAnnouncer.js';
 import {
@@ -16,6 +16,9 @@ import {
 } from '../../../../core/components/simulationHost.js';
 import { btn3dStyles, choiceSurfaceStyles, feedbackAnimStyles } from '../../../../ui/sharedStyles.js';
 import { plainAnswerPanelStyles } from '../../../../core/components/answerPanel.js';
+import { modeOf, features, stampKind, misconceptionOf, reasonEvent, reasonRecap } from '../../../../core/metacog/mcqThinking.js';
+import { heldEvent } from '../../../../core/metacog/museum.js';
+import { choiceThinkingStyles, reasonPicker } from '../../../../core/components/thinking/choiceThinking.js';
 
 /**
  * <poe-predict-v1> — Predict phase of the POE cycle.
@@ -28,6 +31,50 @@ import { plainAnswerPanelStyles } from '../../../../core/components/answerPanel.
  * content-block@1 (see blockImageLayout.js).
  */
 export class PoePredictPlugin extends ChoiceListBase {
+  // Documentation of the data shape (not read at runtime; validators live in
+  // tools/validation). Thinking-layer fields are Q-135c S1, all optional.
+  static schema = {
+    $id: "poe-predict@1",
+    type: "object",
+    required: ["id", "type", "options"],
+    properties: {
+      id: { type: "string" },
+      type: { const: "poe-predict@1" },
+      stem: { type: "object" }, // { en } the prompt, revealed beat by beat
+      options: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["id", "text"],
+          properties: {
+            id: { type: "string" },
+            text: { type: "object" }, // { en }
+            feedback: { type: "object" }, // { en } shown under the verdict when picked
+            // A tag from the kit's docs/misconceptions-*.json: added to the
+            // 'poe' calibration event and, for a wrong pick, to evaluate()'s
+            // result as `misconception`.
+            misconception: { type: "string" }
+          }
+        }
+      },
+      correctOptionId: { type: "string" }, // optional: without it the block has no verdict
+      deferVerdict: { type: "boolean" }, // the verdict is shown by a later poeRole block
+      simulation: { type: "object" }, // { src, role?, position?, instructions? }
+      image: { type: "object" },
+      // confidence: true -> the stake chip before Submit. Optional tap; logged
+      //   as a stake with the block id (correct = the prediction's correctness
+      //   when correctOptionId is known, else none).
+      confidence: { type: "boolean" },
+      // reasons: [{ id, text: { en }, feedback?: { en } }] + correctReasonId ->
+      //   after Submit, "Why do you think so?" (one pick, before the verdict and
+      //   the observe sim). Logged as 'reason'. A right prediction shows the
+      //   proved / lucky stamp once its verdict is shown here (not with
+      //   deferVerdict or without correctOptionId, and not in assess).
+      reasons: { type: "array" },
+      correctReasonId: { type: "string" }
+    }
+  };
+
   static styles = [btn3dStyles, feedbackAnimStyles, 
     ChoiceListBase.styles,
     blockImageLayoutStyles,
@@ -35,6 +82,7 @@ export class PoePredictPlugin extends ChoiceListBase {
     companionSimStyles,
     setupSimFitStyles,
     plainAnswerPanelStyles,
+    choiceThinkingStyles,
     // Q-90: the narrated prompt's opening picture (narrationCover), in place
     // of the card while the prompt is held; the card fades in after it.
     css`
@@ -179,6 +227,10 @@ export class PoePredictPlugin extends ChoiceListBase {
     this._simMounting = false;
     this._simFailed = false;
     this._simErrorMessage = '';
+    // Thinking layer (Q-135c S1): the stake and the reason (after Submit).
+    this._confidence = null;
+    this._reasonId = null;
+    this._reasonLocked = false;
     this._mqListener = (e) => { this._isNarrowViewport = e.matches; };
     this._mqShortListener = (e) => { this._isShortLandscape = e.matches; this.requestUpdate(); };
   }
@@ -396,6 +448,10 @@ export class PoePredictPlugin extends ChoiceListBase {
   /** Same probe `content-block.js` uses — see blockImageLayout.js's own doc comment. */
   init(data, ctx) {
     super.init(data, ctx);
+    this._mode = modeOf(data);
+    const f = features(data, this._mode);
+    if (f.confidence && !ctx?.previewOnly) import('../../../../core/components/thinking/StakeChip.js').then(() => this.requestUpdate()).catch(() => {});
+    if (f.twoTier && this._mode !== 'assess' && !ctx?.previewOnly) import('../../../../core/components/thinking/SkillStamp.js').catch(() => {});
     if (data?.image?.src) {
       probeImageDimensions(data.image.src, ctx?.bundleId).then((dims) => {
         if (dims) { this._imgDims = dims; this.requestUpdate(); }
@@ -507,8 +563,9 @@ export class PoePredictPlugin extends ChoiceListBase {
             <p class="qp-panel-head">Your prediction</p>
             ${this._renderOptionsList()}
             ${!this._submitted ? html`
+              ${this._stakeTpl()}
               <button class="qp-check submit-btn-margin" @click=${this._onSubmit} ?disabled=${!this._selectedId}>Submit prediction</button>
-            ` : this.renderPostSubmit()}
+            ` : html`${this._stakeTpl()}${this.renderPostSubmit()}`}
           </section>
         ` : ''}
       </div>
@@ -593,11 +650,11 @@ export class PoePredictPlugin extends ChoiceListBase {
   _onSubmit() {
     if (!this._selectedId) return;
     this._submitted = true;
-    this.updateComplete.then(() => this._keepInView('.confirmed', '.confirmed'));
+    this.updateComplete.then(() => this._keepInView('.confirmed, .tk-prove', '.confirmed, .tk-prove'));
 
     // Resolve the human-readable text for the selected option
     const opt  = this._data.options?.find(o => o.id === this._selectedId);
-    const text = opt ? opt.text : this._selectedId;
+    const text = opt ? (opt.text?.en ?? opt.text) : this._selectedId;
 
     const isCorrect = this._selectedId === this._data.correctOptionId;
     const verdict = isCorrect ? 'Your prediction is correct!' : 'Your prediction is incorrect.';
@@ -608,14 +665,28 @@ export class PoePredictPlugin extends ChoiceListBase {
       predictionText: text,
       isCorrect:      isCorrect
     };
+    // Thinking layer (Q-135c S1): the wrong pick's tag and the stake ride along.
+    const misconception = misconceptionOf(this._data, this._selectedId);
+    if (misconception) payload.misconception = misconception;
+    if (this._confidence) payload.confidence = this._confidence;
 
     EventBus.emit('poe:prediction-submitted', payload);
+    this._payload = payload;
     // Lets a later poeRole-tagged block recall this even though it mounts
     // (and starts listening) only after this event has already fired —
     // EventBus itself has no replay/buffering. See POEController.js.
     this._ctx?.poe?.recordPrediction(payload);
+    this._ctx?.logCalibration?.('poe', { ref: this._data.id ?? null, data: { blockId: this._data.id ?? null, prediction: payload.prediction, correct: !!isCorrect, ...(misconception ? { misconception } : {}) } });
+    this._logStake();
+    // Museum (Q-135c S4): a tagged wrong prediction puts the theory on trial, once per mount.
+    if (misconception && this._mode !== 'assess' && !this._theoryHeld && !this._ctx?.previewOnly) {
+      const held = heldEvent({ misconception, questionKey: this._ctx?.questionKey, questionId: this._data.id ?? null, via: 'poe' });
+      if (held) { this._theoryHeld = true; this._ctx?.logCalibration?.('theory', { ref: this._data.id ?? null, data: held }); }
+    }
 
-    if (this._data.deferVerdict) {
+    if (this._needsReason()) {
+      A11yAnnouncer.announce('Prediction saved. Why do you think so? Pick a reason.');
+    } else if (this._data.deferVerdict) {
       A11yAnnouncer.announce('Prediction saved. Keep going to see what actually happens.');
     } else if (this._data.simulation && !this._hasSetupSim()) {
       A11yAnnouncer.announce(`Prediction saved. ${verdict} Observe the simulation below.`);
@@ -625,12 +696,108 @@ export class PoePredictPlugin extends ChoiceListBase {
     this.requestUpdate();
   }
 
+  // ---- thinking layer (Q-135c S1) ----------------------------------------
+
+  getState() {
+    const st = super.getState();
+    if (this._confidence) st.confidence = this._confidence;
+    if (this._reasonId) { st.reasonId = this._reasonId; st.reasonLocked = this._reasonLocked; }
+    return st;
+  }
+
+  setState(s) {
+    super.setState(s);
+    if (!s) return;
+    if (s.confidence >= 1 && s.confidence <= 3) this._confidence = s.confidence;
+    if (s.reasonId) { this._reasonId = s.reasonId; this._reasonLocked = !!s.reasonLocked; }
+  }
+
+  /** The prediction's correctness when the block knows it, else null. */
+  _knownCorrect() {
+    if (!this._data?.correctOptionId || !this._selectedId) return null;
+    return this._selectedId === this._data.correctOptionId;
+  }
+
+  _logStake() {
+    const ctx = this._ctx;
+    if (!this._confidence || !ctx?.logCalibration || !ctx.profileId || ctx.previewOnly) return;
+    const correct = this._knownCorrect();
+    import('../../../../core/metacog/thinkingLog.js').then((m) => m.logStake(
+      ctx.profileId, this._confidence, correct,
+      { blockId: this._data?.id ?? null, ...(ctx.questionKey ? { questionKey: ctx.questionKey } : {}) },
+      { bundleId: ctx.bundleId, lessonId: ctx.lessonId, record: ctx.logCalibration },
+    )).catch(() => {});
+  }
+
+  /** After Submit, a reason is still to pick (before the verdict / observe). */
+  _needsReason() {
+    return !!(this._submitted && features(this._data, this._mode).reasons && !this._reasonLocked);
+  }
+
+  _stakeTpl() {
+    if (!this._data?.confidence || this._ctx?.previewOnly) return '';
+    return html`<stake-chip class="tk-stake" .label=${'How sure are you?'} .value=${this._confidence ?? null}
+      ?disabled=${this._submitted} @stake-chosen=${(e) => { this._confidence = e.detail.level; this.requestUpdate(); }}></stake-chip>`;
+  }
+
+  /** Submit, with the stake chip above it. */
+  _renderSubmitArea() {
+    if (this._submitted) return html`${this._stakeTpl()}${this.renderPostSubmit()}`;
+    return html`${this._stakeTpl()}${super._renderSubmitArea()}`;
+  }
+
+  _onReasonConfirm() {
+    if (!this._reasonId || this._reasonLocked) return;
+    this._reasonLocked = true;
+    const ctx = this._ctx;
+    if (ctx?.logCalibration && !ctx.previewOnly) {
+      try { ctx.logCalibration('reason', { ref: this._data.id ?? null, data: reasonEvent(this._data, this._reasonId, this._knownCorrect(), 'blockId') }); } catch { /* never breaks a lesson */ }
+    }
+    const isCorrect = this._knownCorrect();
+    // P-136 item 9: a deferred verdict shows the reason's feedback with it
+    // (content-block _renderPoeRecap), so the reason rides on the answer.
+    if (this._data.deferVerdict && this._payload) {
+      const rr = reasonRecap(this._data, this._reasonId);
+      if (rr) this._ctx?.poe?.recordPrediction({ ...this._payload, ...rr });
+    }
+    if (this._data.deferVerdict) A11yAnnouncer.announce('Reason saved. Keep going to see what actually happens.');
+    else A11yAnnouncer.announce(`Reason saved. ${isCorrect ? 'Your prediction is correct!' : 'Your prediction is incorrect.'}`);
+    this.requestUpdate();
+    this.updateComplete.then(() => this._keepInView('.confirmed', '.confirmed'));
+  }
+
+  /** The reason picker (before the verdict), or once locked, the stamp. */
+  _renderReason() {
+    const reasons = features(this._data, this._mode).reasons;
+    if (!reasons) return '';
+    // The stamp: a right prediction whose verdict this block shows.
+    const verdictHere = this._reasonLocked && !this._data.deferVerdict && this._data.correctOptionId;
+    const kind = verdictHere && this._knownCorrect() && this._mode !== 'assess' ? stampKind(this._data, this._reasonId) : null;
+    const picked = reasons.find((r) => r.id === this._reasonId);
+    return reasonPicker({
+      look: this.look, mode: 'why', reasons, selected: this._reasonId, locked: this._reasonLocked,
+      theOne: kind === 'lucky' ? this._data.correctReasonId : null, name: this._data.id,
+      onPick: (id) => { if (!this._reasonLocked) { this._reasonId = id; this.requestUpdate(); } },
+      onConfirm: () => this._onReasonConfirm(),
+      stampTpl: kind ? html`<skill-stamp kind=${kind}></skill-stamp>` : '',
+      feedback: kind && picked?.feedback ? picked.feedback : '',
+    });
+  }
+
   /** Shown after the student submits their prediction */
   renderPostSubmit() {
+    if (features(this._data, this._mode).reasons) {
+      if (!this._reasonLocked) return this._renderReason();
+      return html`${this._renderReason()}${this._renderPostSubmitVerdict()}`;
+    }
+    return this._renderPostSubmitVerdict();
+  }
+
+  _renderPostSubmitVerdict() {
     const opt = this._data.options?.find(o => o.id === this._selectedId);
-    const predictionText = opt ? opt.text : this._selectedId;
+    const predictionText = opt ? (opt.text?.en ?? opt.text) : this._selectedId;
     const isCorrect = this._selectedId === this._data.correctOptionId;
-    const feedback = opt?.feedback ? html`<div style="margin-top: 8px; padding: 12px; background: var(--bg-panel); border-radius: var(--radius-xs); font-style: italic; color: var(--text-muted); border-left: 4px solid var(--primary-color);">${opt.feedback}</div>` : '';
+    const feedback = opt?.feedback ? html`<div style="margin-top: 8px; padding: 12px; background: var(--bg-panel); border-radius: var(--radius-xs); font-style: italic; color: var(--text-muted); border-left: 4px solid var(--primary-color);">${renderChoiceText(opt.feedback)}</div>` : '';
     
     if (this._data.simulation && !this._hasSetupSim()) {
       return html`
@@ -694,10 +861,12 @@ export class PoePredictPlugin extends ChoiceListBase {
       return { score: 0, isCorrect: false, feedback: 'No prediction submitted.' };
     }
     const isCorrect = this._selectedId === this._data.correctOptionId;
+    const misconception = misconceptionOf(this._data, this._selectedId);
     return {
       score:     isCorrect ? 1 : 0,
       isCorrect,
       feedback:  isCorrect ? 'Your prediction was correct!' : 'Your prediction was incorrect.',
+      ...(misconception ? { misconception } : {}),
     };
   }
 }

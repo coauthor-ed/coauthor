@@ -1,0 +1,17 @@
+{
+  "id": "blk-try-practice-frame",
+  "type": "content-block@1",
+  "_comment": "Words from src/ui/views/practice/story.en.json (STORY.premise, BEATS[0] is in Chai's bubble); the stage is the Practice trail art.",
+  "markdown": {
+    "en": "## The Lamp Trail\n\nEvery night, fog comes down the mountain and the trail lamps go dim. Chai keeps the lamps. A lamp shines when someone remembers what they learned.\n\n**Light the first lamp:** answer one question from the lesson on sound."
+  },
+  "authoring": {
+    "status": "human-approved",
+    "flags": [],
+    "reviewedBy": "copied from approved app copy (story.en.json)"
+  },
+  "simulation": {
+    "src": "lessons/try-practice/simulations/LampTrailStoryScene.js",
+    "position": "right"
+  }
+}

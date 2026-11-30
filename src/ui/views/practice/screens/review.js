@@ -4,6 +4,8 @@ import * as store from '../store.js';
 import { esc, go } from '../ui.js';
 import { s as str, sn } from '../story.js';
 import { icon } from '../../../../core/chai/art.js';
+import { fillJar, surpriseEndSlot, fillSurpriseEnd } from './home.js';
+import { tr } from '../../../../core/i18nProvider.js';
 
 export default function reviewHome(root) {
   let alive = true;
@@ -25,13 +27,19 @@ export default function reviewHome(root) {
       <section class="review-facts">
         <div class="review-fact"><b>${st.current}</b><span>${esc(sn('streak.inARow', st.current))}</span></div>
         <div class="review-fact"><b>${st.longest}</b><span>${esc(str('review.longest'))}</span></div>
-      </section>`;
+      </section>
+      <section class="review-card panel pjar-card"><div class="pjar-host"></div></section>`;
+    // C2: the surprise jar (spec 3.1.2)
+    const jar = await store.loadJar().catch(() => null);
+    if (alive) fillJar(root.querySelector('.pjar-host'), jar);
   })();
   return () => { alive = false; };
 }
 
-export function reviewEnd(root) {
-  const last = store.lastRun('daily');
+export function reviewEnd(root, params = {}) {
+  // C2: a surprise run ends here too in the plain look (#/practice/review-end?kind=surprise)
+  const surprise = params.kind === 'surprise';
+  const last = store.lastRun(surprise ? 'surprise' : 'daily');
   if (!last || !last.runId) { go('#/practice/'); return null; }
   const s = store.runSummary(last.runId);
   const first = s.rows.filter((a) => Number(a.try) === 1), second = s.rows.filter((a) => Number(a.try) === 2);
@@ -39,7 +47,7 @@ export function reviewEnd(root) {
   const st = store.streak();
   root.innerHTML = `<div class="screen review"><div class="review-in">
     <section class="review-card panel" role="status">
-      <p class="kicker">${esc(str('run.name.review'))}</p>
+      <p class="kicker">${esc(surprise ? tr('surprise.run.name', 'Surprise cards') : str('run.name.review'))}</p>
       <h1>${esc(str('review.complete'))}</h1>
       <p class="review-meta">${esc(str('review.result', { k: s.firstTryRight, n: s.total }))}${s.secondRight ? esc(str('review.resultMore', { n: s.secondRight })) : ''}.</p>
     </section>
@@ -47,10 +55,13 @@ export function reviewEnd(root) {
       <div class="review-fact"><b>${st.current}</b><span>${esc(sn('streak.inARow', st.current))}</span></div>
       <div class="review-fact"><b>${s.firstTryRight}/${s.total}</b><span>${esc(str('review.firstTry'))}</span></div>
     </section>
+    ${surpriseEndSlot()}
     ${mix.length ? `<section class="review-card panel"><h2>${esc(str('review.lookAgain'))}</h2><ul class="review-list">${mix.map((m) => `<li><span>${esc(m.q.stem)}</span>${m.q.answer ? `<span class="mix-a">${esc(m.q.answer)}</span>` : ''}<small>${esc(str(m.fixed ? 'fb.fixedPlain' : 'review.later'))}</small></li>`).join('')}</ul></section>` : ''}
     <a class="btn is-lg is-wide" href="#/">${icon('home')} ${esc(str('nav.backHome'))}</a>
   </div></div>`;
-  return null;
+  let alive = true;
+  fillSurpriseEnd(root.querySelector('.pjar-end'), last, { alive: () => alive });
+  return () => { alive = false; };
 }
 
 const $in = (root) => root.querySelector('.review-in');

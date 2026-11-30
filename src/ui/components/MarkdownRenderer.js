@@ -58,6 +58,12 @@ const SANITIZE_CONFIG = {
 const MATH_FIT_MAX_WAIT_FRAMES = 8;
 const MATH_FIT_MAX_SHRINK_STEPS = 4;
 const MATH_FIT_MIN_PX = 11;
+/** The fit-math floor: a host may raise it with the inherited custom property --fit-math-min (px), e.g.
+ *  decision-problem@1 sets 12px; at the floor a fit-scroll host scrolls the formula sideways (P-136 item 11, D9). */
+function fitMinPx(host) {
+  const v = parseFloat(getComputedStyle(host).getPropertyValue('--fit-math-min'));
+  return Number.isFinite(v) && v > 0 ? v : MATH_FIT_MIN_PX;
+}
 
 /**
  * A blockquote that opens "<Name>'s note:" ("Senior's note: ...") is an aside,
@@ -334,6 +340,12 @@ export class MarkdownRenderer extends LitElement {
       overflow: hidden;
       vertical-align: text-bottom;
     }
+
+    /* Number chips (decision-problem@1 stems, P-152): only that plugin writes these classes (decisionPath
+       chipNum); colours come from custom properties it sets on its host, so nothing changes elsewhere. */
+    .dp-n { font-weight: var(--fw-strong, 700); font-variant-numeric: tabular-nums; color: var(--dp-n-ink, inherit); }
+    .dp-n-chg { font-weight: var(--fw-heavy, 800); color: var(--dp-n-chg-ink, inherit); }
+    .dp-n-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   `;
 
   static properties = {
@@ -349,7 +361,14 @@ export class MarkdownRenderer extends LitElement {
     /** Classic lesson mode's word-by-word entrance for the current beat
      *  (lesson-modes-plan.md, prototype v2 a/). Opt-in, read once when the
      *  content renders; off everywhere else (questions, tests, authoring). */
-    revealWords: { type: Boolean, attribute: 'reveal-words' }
+    revealWords: { type: Boolean, attribute: 'reveal-words' },
+    /** Opt-in (choice options, P-009): an inline $...$ formula wider than
+     *  the host's container shrinks to fit, like display equations do. */
+    fitMath: { type: Boolean, attribute: 'fit-math' },
+    /** Opt-in with fit-math (decision-problem@1, P-136 D9): an inline formula
+     *  still too wide at the floor scrolls sideways in its own box. Off = the
+     *  old behaviour (stops shrinking at the floor, no scroll box). */
+    fitScroll: { type: Boolean, attribute: 'fit-scroll' }
   };
 
   constructor() {
@@ -422,6 +441,7 @@ export class MarkdownRenderer extends LitElement {
    */
   _fitMathDivs(container) {
     container.querySelectorAll('math-div').forEach((el) => this._waitForMathRender(el, 0));
+    if (this.fitMath) container.querySelectorAll('math-span').forEach((el) => this._waitForMathRender(el, 0));
   }
 
   /** MathLive's math-div/math-span lazy-render via an IntersectionObserver
@@ -448,15 +468,50 @@ export class MarkdownRenderer extends LitElement {
    *  per-element DOM measurement, the same category as content-block.js's
    *  own _measureSimControls(). */
   _shrinkMathDivToFit(el) {
+    if (el.localName === 'math-span') { this._shrinkMathSpanToFit(el); return; }
     for (let i = 0; i < MATH_FIT_MAX_SHRINK_STEPS; i++) {
       const overflow = el.scrollWidth - el.clientWidth;
       if (overflow <= 1) return;
       const current = parseFloat(getComputedStyle(el).fontSize);
-      if (!(current > MATH_FIT_MIN_PX + 0.5)) return;
-      const next = Math.max(MATH_FIT_MIN_PX, current * (el.clientWidth / el.scrollWidth) * 0.97);
+      const min = fitMinPx(this);
+      if (!(current > min + 0.5)) return;
+      const next = Math.max(min, current * (el.clientWidth / el.scrollWidth) * 0.97);
       el.style.fontSize = `${next}px`;
     }
   }
+  /** fit-math only. An inline formula is an inline-block that never wraps,
+   *  so it is measured against the host's containing box (the parent of an
+   *  inline host), not its own scroll box. */
+  _shrinkMathSpanToFit(el) {
+    // The first measure can land before the math fonts load and widen the
+    // formula, so re-fit whenever it changes size (shrinking only, so this
+    // settles once it fits).
+    if (!this._mathRO && typeof ResizeObserver === 'function') {
+      this._mathRO = new ResizeObserver((entries) => entries.forEach((e) => this._shrinkMathSpanToFit(e.target)));
+      this._mathObserved = new WeakSet();
+    }
+    if (this._mathRO && !this._mathObserved.has(el)) { this._mathObserved.add(el); this._mathRO.observe(el); }
+    const box = this.inline ? this.parentElement : this;
+    if (!box) return;
+    const cs = getComputedStyle(box);
+    const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const min = fitMinPx(this);
+    for (let i = 0; i < MATH_FIT_MAX_SHRINK_STEPS; i++) {
+      const w = el.getBoundingClientRect().width;
+      if (!(avail > 0) || w <= avail + 1) return;
+      const current = parseFloat(getComputedStyle(el).fontSize);
+      if (!(current > min + 0.5)) break;
+      el.style.fontSize = `${Math.max(min, current * (avail / w) * 0.97)}px`;
+    }
+    // fit-scroll hosts only: at the floor and still too wide, the formula scrolls sideways in its own box (no page scroll)
+    if (this.fitScroll && avail > 0 && el.getBoundingClientRect().width > avail + 1) {
+      el.style.maxWidth = '100%';
+      el.style.overflowX = 'auto';
+      el.style.overflowY = 'hidden';
+      el.style.verticalAlign = 'bottom';
+    }
+  }
+
 
   /**
    * Wraps each word of plain prose in a span that fades in on a short
@@ -636,6 +691,8 @@ export class MarkdownRenderer extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this._narrHl) this.narrationWord(null, -1);
+    this._mathRO?.disconnect();
+    this._mathRO = null;
   }
 
   _applyHighlight(container, term) {

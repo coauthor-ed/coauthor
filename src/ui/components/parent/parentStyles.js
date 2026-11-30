@@ -136,6 +136,29 @@ export const parentStyles = css`
   .link-btn.danger { color: var(--error-text); }
   .link-btn.danger:hover { border-color: var(--error-text); }
 
+  /* Freshness (parent-device design sec 6.1): when this child's rows last
+     came from their device. A quiet line, never an alarm: stale data must
+     not read as "did nothing", and a connected device reads as current. */
+  .fresh {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+  }
+  .fresh .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: var(--border-hover);
+  }
+  .fresh.live .dot { background: var(--success-text); }
+  .fresh.old .dot { background: var(--warn-text); }
+
   @media (max-width: 600px) {
     .card { padding: var(--space-4); }
     .row { padding: var(--space-3) var(--space-4); }
@@ -171,3 +194,24 @@ export function fmtDuration(ms) {
 }
 
 export const scoreTone = (p) => (p >= 80 ? 'good' : p >= 50 ? 'ok' : 'low');
+
+/** "2 days ago" stays as it is; a date reads "on 3 Oct". */
+const when = (t) => { const r = relTime(t); return /ago|now|yesterday|never/.test(r) ? r : `on ${r}`; };
+
+/**
+ * The freshness line for one child, or null when there is nothing to say
+ * (not paired, or every row was made here). f: ParentAnalytics.freshness();
+ * online: Set of deviceIds connected right now (sync:state peers).
+ * Returns { text, tone: 'live' | 'old' | '' }; 'old' after 3 days.
+ */
+export function freshLine(f, online) {
+  const s = f?.seen;
+  if (!s || !s.at) return null;
+  if (s.via === 'file') {
+    return { text: `Last updated from a sync file ${when(s.at)}${s.deviceName ? ` (made on ${s.deviceName})` : ''}.`, tone: '' };
+  }
+  const name = s.deviceName || 'the other device';
+  if (s.deviceId && online?.has?.(s.deviceId)) return { text: `Connected to ${name} now: up to date.`, tone: 'live' };
+  const old = Date.now() - s.at > 3 * 86400e3;
+  return { text: `Last synced with ${name} ${when(s.at)}. Open CoAuthor on it to update.`, tone: old ? 'old' : '' };
+}

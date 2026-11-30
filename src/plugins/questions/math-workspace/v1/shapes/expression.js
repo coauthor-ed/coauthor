@@ -3,7 +3,7 @@ import { MwShapeBase } from '../lib/shapeBase.js';
 import { mwBaseStyles, mwPadStyles } from '../lib/styles.js';
 import { createField } from '../lib/field.js';
 import { M, checkBy } from '../lib/mathApi.js';
-import { mathOpts } from '../lib/chain.js';
+import { mathOpts, checkByDp } from '../lib/chain.js';
 import { unwrapPlaceholders, hasEmptyPlaceholder, fmtNum, fmtPoint } from '../lib/latexUtil.js';
 import { icCheck, icCross, icBang } from '../lib/icons.js';
 
@@ -60,6 +60,27 @@ export class MwExpression extends MwShapeBase {
     this._st = { ...this._st, status: r?.score >= 0.999 ? 'ok' : r?.score > 0 ? 'warn' : 'bad', msg: '' };
   }
 
+  /**
+   * Host Check (lesson / practice) on a wrong answer: the note Enter gives
+   * (the authored mistake's why, else the counterexample line), kept in sight
+   * after the lock. Enter already checked this value: its note stays. P-094.
+   */
+  gradedNote(g) {
+    if (this.mode === 'assess' || this._st.done || (g?.score ?? 0) >= 0.999) return;
+    const v = unwrapPlaceholders(this._value);
+    if (!v.trim() || hasEmptyPlaceholder(this._value)) return;
+    let msg = this._checkedVal === this._value && this._st.status === 'bad' && !this._st.quiet ? this._st.msg : '';
+    if (!msg) {
+      const p = this.part;
+      const r = checkByDp(p.check, v, p.answer, mathOpts(this.item, [v, p.answer]), p.dp);
+      if (r.ok) return;
+      msg = r.error && !r.counterexample ? 'I cannot read this answer yet. Check the brackets and the signs.'
+        : (this.mistakeNote(v, { anchor: this.shadowRoot?.querySelector('.answer') }) || this._why(v, r));
+      this._checkedVal = this._value;
+    }
+    this._st = { ...this._st, status: 'bad', msg, quiet: false, kept: true };
+  }
+
   _status() {
     if (this._st.done) return 'correct';
     if (!this._value.trim()) return 'idle';
@@ -72,9 +93,10 @@ export class MwExpression extends MwShapeBase {
     if (!v.trim()) return;
     if (this._checkedVal === this._value && this._st.status) return;
     if (hasEmptyPlaceholder(this._value)) { this._st = { ...this._st, status: 'bad', msg: 'Fill in every box first.' }; return; }
+    if (this.waitMath(() => this._check(how), () => { this._st = { ...this._st, status: '', msg: this.waitNote, quiet: true }; })) return;
     const p = this.part;
     const opts = mathOpts(this.item, [v, p.answer]);
-    const r = checkBy(p.check, v, p.answer, opts);
+    const r = checkByDp(p.check, v, p.answer, opts, p.dp);
     if (how === 'blur' && !r.ok && r.error && !r.counterexample) {
       this._st = { ...this._st, status: '', msg: 'I cannot read this yet. Finish it, then press Enter.', quiet: true };
       this._checkedVal = null;
@@ -85,7 +107,7 @@ export class MwExpression extends MwShapeBase {
     let st;
     if (r.ok) {
       const forms = Array.isArray(p.form) ? p.form : (p.form ? [p.form] : []);
-      const bad = forms.find((f) => M.form(v, f, opts)?.ok === false);
+      const bad = r.rounded ? null : forms.find((f) => M.form(v, f, opts)?.ok === false);
       if (bad) {
         st = { status: 'warn', msg: `This is equal to the answer, but it is not in ${FORM_WORDS[bad] || bad} yet. One more step.` };
       } else {
@@ -141,7 +163,7 @@ export class MwExpression extends MwShapeBase {
               @pointerdown=${(e) => e.preventDefault()} @click=${() => { this._value = this.mf.value; this._check(); }}>${icCheck}</button>` : nothing}
             ${cls ? html`<span class="status-dot ${cls}">${dotIcon}</span>` : nothing}
           </div>
-          ${st.msg && this.live ? html`<div class="bubble ${st.quiet ? 'quiet' : st.status === 'warn' ? 'warn' : 'bad'}" role="status">${st.msg}</div>` : nothing}
+          ${st.msg && (this.live || st.kept) ? html`<div class="bubble ${st.quiet ? 'quiet' : st.status === 'warn' ? 'warn' : 'bad'}" role="status">${st.msg}</div>` : nothing}
           ${this.hintTpl()}
           ${st.done && !this.assess ? this.doneTpl(st.stars) : nothing}
         </div>

@@ -2,10 +2,12 @@ import { ProgressStore } from '../ProgressStore.js';
 import { DeviceIdentity } from '../DeviceIdentity.js';
 import { EventBus } from '../EventBus.js';
 import {
-  SYNC_STORES, portable, planMerge, remapSnapshot, matchProfiles,
+  SYNC_STORES, IDB_SYNC_STORES, portable, planMerge, remapSnapshot, matchProfiles, dropCovered, answerBounds,
   personIdsOf, sanitizeSnapshot, travelling, mergeStore, activePointers, coursesOf, keepShelf,
-  sanitizeCourses, coursesToAdd,
+  sanitizeCourses, coursesToAdd, liveAttempts,
 } from './mergeRules.js';
+import { META_STORES, metaToRows, rowToMeta } from './metaRows.js';
+import { SEEN_KEY, ROLE_KEY, noteSeen, DeviceRole } from '../deviceRole.js';
 
 /**
  * Sync file service (Q-104, fallback 4 of serverless-sync-options sec 15.2):
@@ -82,10 +84,14 @@ export const SyncFileService = {
   async buildSnapshot() {
     const db = await ProgressStore.getDB();
     const snap = { profiles: await this.profilesForSync() };
-    for (const s of SYNC_STORES) {
+    for (const s of IDB_SYNC_STORES) {
       const rows = db.objectStoreNames.contains(s) ? await db.getAll(s) : [];
       snap[s] = rows.filter((r) => travelling(s, r)).map((r) => portable(s, r));
     }
+    Object.assign(snap, metaToRows(await db.getAll('meta'), snap.profiles.map((p) => p.profileId)));
+    snap.testAttempts = liveAttempts(snap.testAttempts, snap.deletedAttempts);
+    // P-143: rows already inside a fold (answerSummaries / watermark) never travel.
+    snap.questionAttempts = dropCovered(snap.questionAttempts, answerBounds(snap));
     return snap;
   },
 
@@ -126,9 +132,10 @@ export const SyncFileService = {
       body = raw;
       courses = sanitizeCourses(raw.courses);
     } else if (raw.stores && typeof raw.stores === 'object') {
-      body = { ...raw.stores }; // a full backup: only the stores that travel are read
       const arr = (v) => (Array.isArray(v) ? v : []);
       const pids = arr(raw.stores.profiles).map((p) => p?.profileId).filter((x) => typeof x === 'string');
+      // A full backup: only the stores and meta rows that travel are read.
+      body = { ...raw.stores, ...metaToRows(arr(raw.stores.meta), pids) };
       try { courses = sanitizeCourses(coursesOf(arr(raw.stores.courseSources), arr(raw.stores.enrollments), pids)); } catch { courses = []; }
     } else {
       throw new Error('That file is not a CoAuthor sync file or backup.');
@@ -192,7 +199,8 @@ export const SyncFileService = {
   /** Read this device's rows of the given profiles inside `tx`. */
   async _readLocal(tx, profileIds) {
     const local = { profiles: await tx.objectStore('profiles').getAll() };
-    for (const s of SYNC_STORES) {
+    Object.assign(local, metaToRows(await tx.objectStore('meta').getAll(), profileIds));
+    for (const s of IDB_SYNC_STORES) {
       const store = tx.objectStore(s);
       const rows = [];
       for (const pid of profileIds) {
@@ -210,10 +218,12 @@ export const SyncFileService = {
    * would suddenly hide the rest, so such a profile takes none. A profile
    * new to this device takes them as they are.
    */
-  _incoming(snap, resolved, local) {
+  _incoming(snap, resolved, local, { setup = false } = {}) {
     const inc = remapSnapshot(snap, resolved.map);
     inc.profiles = resolved.newProfiles;
-    const fresh = new Set(resolved.newProfiles.map((p) => p.profileId));
+    // setup (Q-133): every child is being brought to a new device whole, the
+    // placeholder profile included, so each takes the course choices as sent.
+    const fresh = new Set(setup ? Object.values(resolved.map) : resolved.newProfiles.map((p) => p.profileId));
     const hasRows = new Set((local.enrollments || []).map((r) => r.profileId));
     inc.enrollments = inc.enrollments.filter((r) => fresh.has(r.profileId) || hasRows.has(r.profileId));
     return inc;
@@ -248,11 +258,38 @@ export const SyncFileService = {
     const resolved = this._resolve(snap, decisions, localProfiles, await readLinks());
     const profileIds = [...new Set(Object.values(resolved.map))];
     const db = await ProgressStore.getDB();
-    const tx = db.transaction(['profiles', ...SYNC_STORES], 'readonly');
+    const tx = db.transaction(['profiles', 'meta', ...IDB_SYNC_STORES], 'readonly');
     const local = await this._readLocal(tx, profileIds);
     await tx.done;
     const plan = planMerge(local, this._incoming(snap, resolved, local));
     return { counts: plan.counts, total: plan.total, profileIds };
+  },
+
+  /**
+   * The next meta sync_child_seen value after rows for `profileIds` (local
+   * ids) arrived `from` another device, or null when nothing changes.
+   * metaValue: Map key -> value of this device's meta rows.
+   */
+  _seenAfter(metaValue, profiles, profileIds, from, via) {
+    const person = new Map(profiles.filter((p) => p && p.profileId).map((p) => [p.profileId, p.personId]));
+    const personIds = profileIds.map((pid) => person.get(pid)).filter(Boolean);
+    if (!personIds.length) return null;
+    const pairing = metaValue.get('sync_pairing');
+    const name = from.deviceName || pairing?.members?.[from.deviceId]?.name || (via === 'file' ? null : 'another device');
+    return noteSeen(metaValue.get(SEEN_KEY), personIds, { deviceId: from.deviceId || null, deviceName: name, via }, Date.now());
+  },
+
+  /**
+   * A sync exchange that brought no new rows still means these children
+   * (local profileIds) are up to date with `from` as of now.
+   */
+  async noteSeen(profileIds, from, via = 'peer') {
+    if (!profileIds?.length || !from) return;
+    const db = await ProgressStore.getDB();
+    const tx = db.transaction(['profiles', 'meta'], 'readwrite');
+    const [profiles, metaRows] = await Promise.all([tx.objectStore('profiles').getAll(), tx.objectStore('meta').getAll()]);
+    const seen = this._seenAfter(new Map(metaRows.map((m) => [m.key, m.value])), profiles, profileIds, from, via);
+    await Promise.all([seen ? tx.objectStore('meta').put({ key: SEEN_KEY, value: seen }) : null, tx.done]);
   },
 
   /** Whether this device has never merged before (offer a safety backup first). */
@@ -263,11 +300,22 @@ export const SyncFileService = {
   /**
    * Merge `snap` into this device. One readwrite transaction: read, plan,
    * write (no awaits other than IndexedDB inside, so it cannot auto-commit
-   * half way). Never deletes. Afterwards the derived streak cache is
+   * half way). Deletes only attempts a retake deleted on some device
+   * (deletedAttempts, P-056). Afterwards the derived streak cache is
    * rebuilt per profile and 'sync:merged' goes out on the EventBus.
-   * Returns { counts, total, profileIds }.
+   * setup (Q-133, PeerSync.adoptForSetup): a new device takes its children
+   * from another device; they keep exactly the other device's course
+   * choices (no keepShelf additions for courses only this device has).
+   * from ({ deviceId, deviceName? }): where the rows came from. Every child
+   * the merge covered gets a freshness mark in meta sync_child_seen (parent
+   * area: "Last synced with ..."), in the same transaction.
+   * console (parent-device design sec 6.2, setup only): this device becomes a
+   * parent's console in the same transaction (meta device_role, onboarding
+   * done, the first child active) and the unnamed placeholders in `drop`
+   * are removed. Leaving before this merge leaves nothing behind.
+   * Returns { counts, total, profileIds, map }.
    */
-  async apply(snap, decisions, { via = 'file' } = {}) {
+  async apply(snap, decisions, { via = 'file', setup = false, from = null, console: asConsole = false, drop = [] } = {}) {
     if (!this.canMergeNow()) throw new Error('Finish or leave the lesson or test first, then merge.');
     const localProfiles = (await ProgressStore.getAll('profiles')).filter((p) => p && p.profileId);
     const resolved = this._resolve(snap, decisions, localProfiles, await readLinks());
@@ -276,33 +324,55 @@ export const SyncFileService = {
     const db = await ProgressStore.getDB();
     const bundleIds = db.objectStoreNames.contains('courseSources') ? (await db.getAll('courseSources')).map((r) => r?.bundleId).filter(Boolean) : [];
     const deviceId = await DeviceIdentity.getDeviceId().catch(() => null);
-    const tx = db.transaction(['profiles', 'meta', ...SYNC_STORES], 'readwrite');
+    const tx = db.transaction(['profiles', 'meta', ...IDB_SYNC_STORES], 'readwrite');
     const local = await this._readLocal(tx, profileIds);
-    const incoming = this._incoming(snap, resolved, local);
+    const incoming = this._incoming(snap, resolved, local, { setup });
     const plan = planMerge(local, incoming);
+    const metaRows = await tx.objectStore('meta').getAll();
+    const metaValue = new Map(metaRows.map((m) => [m.key, m.value]));
     const writes = [];
     for (const p of plan.puts.profiles || []) writes.push(tx.objectStore('profiles').put(p));
-    for (const s of SYNC_STORES) {
+    for (const s of IDB_SYNC_STORES) {
       for (const row of plan.puts[s] || []) writes.push(tx.objectStore(s).put(row));
     }
+    for (const s of META_STORES) {
+      for (const row of plan.puts[s] || []) {
+        const { key } = rowToMeta(s, row);
+        writes.push(tx.objectStore('meta').put(rowToMeta(s, row, metaValue.get(key))));
+      }
+    }
+    for (const r of plan.dels.testAttempts) writes.push(tx.objectStore('testAttempts').delete([r.profileId, r.attemptId]));
     // Default 7 (D55): a child who saw every course here keeps seeing them.
-    keepShelf({ localEnrollments: local.enrollments || [], incomingEnrollments: incoming.enrollments || [], profileIds, bundleIds, now: Date.now(), deviceId })
+    if (!setup) keepShelf({ localEnrollments: local.enrollments || [], incomingEnrollments: incoming.enrollments || [], profileIds, bundleIds, now: Date.now(), deviceId })
       .forEach((row) => writes.push(tx.objectStore('enrollments').put(row)));
     // Resume pointers (D55): an attempt in progress that came from the other
     // device can be resumed here; one finished there never reopens here.
-    const metaRows = await tx.objectStore('meta').getAll();
     for (const pid of profileIds) {
-      const rows = mergeStore('testAttempts', local.testAttempts.filter((r) => r.profileId === pid), incoming.testAttempts.filter((r) => r.profileId === pid));
+      const mine = (list) => list.filter((r) => r.profileId === pid);
+      const gone = mergeStore('deletedAttempts', mine(local.deletedAttempts), mine(incoming.deletedAttempts));
+      const rows = liveAttempts(mergeStore('testAttempts', mine(local.testAttempts), mine(incoming.testAttempts)), gone);
       const prefix = `active_${pid}_`;
       const current = new Map(metaRows.filter((m) => typeof m.key === 'string' && m.key.startsWith(prefix) && m.value?.attemptId)
         .map((m) => [m.key.slice(prefix.length), m.value.attemptId]));
-      const { set, del } = activePointers(rows, current);
+      const { set, del } = activePointers(rows, current, gone);
       set.forEach(([testId, attemptId]) => writes.push(tx.objectStore('meta').put({ key: prefix + testId, value: { attemptId } })));
       del.forEach((testId) => writes.push(tx.objectStore('meta').delete(prefix + testId)));
     }
     writes.push(tx.objectStore('meta').put({ key: LINKS_KEY, value: resolved.links }));
     writes.push(tx.objectStore('meta').put({ key: MERGED_ONCE_KEY, value: new Date().toISOString() }));
+    if (from) {
+      const seen = this._seenAfter(metaValue, [...local.profiles, ...resolved.newProfiles], profileIds, from, via);
+      if (seen) writes.push(tx.objectStore('meta').put({ key: SEEN_KEY, value: seen }));
+    }
+    if (setup && asConsole) {
+      const keep = new Set(profileIds);
+      drop.filter((pid) => !keep.has(pid)).forEach((pid) => writes.push(tx.objectStore('profiles').delete(pid)));
+      writes.push(tx.objectStore('meta').put({ key: ROLE_KEY, value: 'console' }));
+      writes.push(tx.objectStore('meta').put({ key: 'onboarding_complete', value: true }));
+      if (profileIds[0]) writes.push(tx.objectStore('meta').put({ key: 'active_profile', value: profileIds[0] }));
+    }
     await Promise.all([...writes, tx.done]);
+    if (setup && asConsole) DeviceRole.reset();
 
     // Derived values: the streak cache (meta streak_<pid>) is rebuilt from
     // the merged rows; everything else (XP total, lamps, badges) is read

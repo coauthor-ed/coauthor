@@ -12,8 +12,11 @@
  *   progress and the weighted share of milestones hit.
  */
 import { M, checkBy } from './mathApi.js';
-import { evaluateChain, goalReached, milestoneHits, mathOpts, sidesMeet, intervalSegments, givenLines } from './chain.js';
+import { evaluateChain, checkByDp, goalReached, milestoneHits, mathOpts, sidesMeet, intervalSegments, givenLines } from './chain.js';
 import { unwrapPlaceholders } from './latexUtil.js';
+import { scoreConstruct } from '../../../../../core/math/construct.js';
+import { scoreBug } from './bugHunt.js';
+import { tableSlots } from './table.js';
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
@@ -25,6 +28,9 @@ export function scorePart(item, part, pr = {}) {
     case 'solution-set': return scoreSet(item, part, pr);
     case 'interval': return scoreInterval(item, part, pr);
     case 'slots': return scoreSlots(item, part, pr);
+    case 'construct': { const r = scoreConstruct(part, pr); return { score: r.score, note: r.note }; }
+    case 'bug-hunt': return scoreBug(item, part, pr);
+    case 'table': return scoreSlots(item, { ...part, slots: tableSlots(part) }, pr);
     default: return { score: 0, note: 'unknown shape' };
   }
 }
@@ -33,8 +39,9 @@ function scoreExpression(item, part, pr) {
   const v = unwrapPlaceholders(pr.value || '');
   if (!v.trim()) return { score: 0, note: 'empty' };
   const opts = mathOpts(item, [v, part.answer]);
-  const eq = checkBy(part.check, v, part.answer, opts);
+  const eq = checkByDp(part.check, v, part.answer, opts, part.dp);
   if (!eq.ok) return { score: 0, note: 'not equal', counterexample: eq.counterexample };
+  if (eq.rounded) return { score: 1, note: 'ok', rounded: true };
   const forms = Array.isArray(part.form) ? part.form : (part.form ? [part.form] : []);
   for (const f of forms) {
     const r = M.form(v, f, opts);
@@ -61,7 +68,7 @@ function scoreChain(item, part, pr) {
   // the chain is checked from the last one, progress is measured against the
   // model lines left to write, and milestones a given line already shows drop out.
   const given = givenLines(part);
-  const ev = evaluateChain(part.start, lines, item, given);
+  const ev = evaluateChain(part.start, lines, item, given, part.dp);
   const done = ev.intact && goalReached(part, lines[lines.length - 1], item);
   if (done) return { score: 1, note: 'goal', prefix: ev.prefix };
   let rest = part;
@@ -120,7 +127,7 @@ export function checkSlot(item, slot, value) {
   if (!v.trim()) return { ok: false, empty: true };
   const mode = slot.check || (slot.var ? 'onIntegers' : 'equivalent');
   const opts = { ...mathOpts(item, [v, slot.answer]), var: slot.var || 'n' };
-  return checkBy(mode, v, slot.answer, opts);
+  return checkByDp(mode, v, slot.answer, opts, slot.dp);
 }
 
 function scoreSlots(item, part, pr) {

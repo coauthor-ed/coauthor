@@ -1,0 +1,15 @@
+{
+  "id": "blk-l01-01-02-s03",
+  "type": "content-block@1",
+  "markdownRef": "lessons/try-fs/blocks/L01-01-02/blk-l01-01-02-s03.md",
+  "simulation": {
+    "src": "lessons/try-fs/simulations/L01-01-02/SealedJarBurnScene-results.js",
+    "position": "right"
+  },
+  "authoring": {
+    "status": "human-approved",
+    "reviewedBy": "owner (auto-approve)",
+    "flags": [],
+    "reviewedAt": "2026-11-11"
+  }
+}

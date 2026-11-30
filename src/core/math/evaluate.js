@@ -37,6 +37,12 @@ function factorial(n) {
   return r;
 }
 
+/** nPr = n!/(n-r)!: ordered picks of r from n. */
+function permutation(n, r) {
+  const c = binomial(n, r);
+  return Number.isFinite(c) ? c * factorial(Math.round(r)) : c;
+}
+
 function binomial(n, r) {
   if (Math.abs(n - Math.round(n)) > 1e-9 || Math.abs(r - Math.round(r)) > 1e-9) return NaN;
   n = Math.round(n); r = Math.round(r);
@@ -127,6 +133,7 @@ export function compileReal(ast, opts = {}) {
       case 'Factorial': { const g = f(0); return (env) => factorial(g(env)); }
       case 'Gamma': { const g = f(0); return (env) => factorial(g(env) - 1); }
       case 'Binomial': { const p = f(0), q = f(1); return (env) => binomial(p(env), q(env)); }
+      case 'Permutation': { const p = f(0), q = f(1); return (env) => permutation(p(env), q(env)); }
       case 'Degrees': { const g = f(0); return (env) => (g(env) * Math.PI) / 180 / deg; }
       case 'Sum': case 'Product': {
         const lim = a[1];

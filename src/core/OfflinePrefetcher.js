@@ -58,7 +58,7 @@ const START_DELAY_MS = 1500;
 // After a slide change, no new prefetch request starts for this long, so
 // the slide on screen gets the connection to itself first.
 const QUIET_MS = 600;
-const MAX_MODULES = 400;
+const MAX_MODULES = 1500; // a lesson reaches ~500+ modules (kit, plugins, scenes); a cap of 400 dropped late deps such as mini-game gameNarration.js
 const COURSE_MAX_MODULES = 4000; // prefetchCourse(): a whole course, chosen by the learner
 
 const PRIO_JSON = 0;
@@ -208,6 +208,7 @@ const jobs = new Map(); // url -> { lane, started, promise, resolve, run }
 
 async function fetchOne(url, wantText, priority = undefined) {
   let hit = null;
+  // No Cache Storage (private window, Firefox): the fetch below still fills the HTTP cache.
   try { hit = await caches.match(url); } catch { /* Cache Storage off */ }
   if (hit) return wantText ? hit.text().catch(() => null) : null;
   if (!navigator.onLine) return FAILED;
@@ -273,9 +274,14 @@ const parsedModules = new Map(); // module URL -> { deps, assets, math }
 
 /** A module's imports (resolved module URLs), its new URL(..., import.meta.url) assets, and whether it is a sign of math. */
 function parseModule(url, text) {
+  // Whole-line comments dropped first: a doc comment that shows an import
+  // (import('../x.js') in an example) or the asset pattern
+  // (new URL('x.png', import.meta.url)) names no real file (D59: a stale
+  // TeachView.js comment made every warm-up 404 on TeachResults.js).
+  const code = text.replace(/^[ \t]*(?:\/\/|\/\*|\*).*$/gm, '');
   const specs = new Set();
-  for (const m of text.matchAll(STATIC_IMPORT_RE)) specs.add(m[1]);
-  for (const m of text.matchAll(DYNAMIC_IMPORT_RE)) specs.add(m[1]);
+  for (const m of code.matchAll(STATIC_IMPORT_RE)) specs.add(m[1]);
+  for (const m of code.matchAll(DYNAMIC_IMPORT_RE)) specs.add(m[1]);
   const deps = [];
   let math = false;
   for (const spec of specs) {
@@ -296,9 +302,6 @@ function parseModule(url, text) {
     deps.push(dep);
   }
   const assets = [];
-  // Whole-line comments dropped first: a doc comment that shows the pattern
-  // (new URL('x.png', import.meta.url)) names no real file.
-  const code = text.replace(/^[ \t]*(?:\/\/|\/\*|\*).*$/gm, '');
   for (const m of code.matchAll(META_URL_RE)) {
     const asset = resolveSpecifier(m[1].startsWith('.') || m[1].startsWith('/') ? m[1] : `./${m[1]}`, url);
     // new URL('./', import.meta.url) is a module's own folder (a base for later joins), not a file.
@@ -333,7 +336,7 @@ function probeUrl(url) {
   // A module not parsed yet hands its text over (read again, not kept);
   // once parsed, presence is all a probe needs.
   return p.then((r) => (r == null || parsedModules.has(url) ? r
-    : caches.match(url).then((h) => (h ? h.text() : null)).catch(() => null)));
+    : Promise.resolve().then(() => caches.match(url)).then((h) => (h ? h.text() : null)).catch(() => null)));
 }
 
 // ---- one run: a lesson or a test ----
@@ -347,6 +350,7 @@ class Run {
     this.math = false;
     this.modules = new Set();
     this.types = new Set();
+    this.roots = new Set(); // modules a JSON names directly (simulation scenes)
     this.ahead = ahead;
     this.gen = aheadGen;
     this.narrate = narrate;
@@ -370,7 +374,7 @@ class Run {
       if (!url) return;
       if (/\.json$/i.test(ref)) this.add(this.json(url, bundleId));
       else if (/\.md$/i.test(ref)) this.add(this.text(url));
-      else if (MODULE_RE.test(ref)) this.add(this.module(url));
+      else if (MODULE_RE.test(ref)) { this.roots.add(absolute(url)); this.add(this.module(url)); }
       else if (AUDIO_RE.test(ref)) this.add(this.audio(url));
       else this.add(this.w(url, PRIO_MEDIA));
       return;
@@ -493,6 +497,44 @@ const ENGINE_MODULES = [
 ];
 const ENGINE_TYPES = ['content-block@1', 'poe-predict@1', 'poe-observe-sim@1'];
 
+/**
+ * A Run fetcher for the first screen (D55), where no service worker may
+ * exist yet: fetchOne() (a cache hit first; else fetch(), which the worker
+ * stores once it controls the page) at low priority, at most poolLimit() at
+ * a time. `seen` dedupes across calls: one map before the worker controls
+ * the page, a fresh one after, so a second pass fills its caches.
+ */
+const deepSeen = new Map();
+const deepSeenSW = new Map();
+function pooledFetcher() {
+  const seen = navigator.serviceWorker?.controller ? deepSeenSW : deepSeen;
+  const waiting = [];
+  let busy = 0;
+  const next = () => {
+    while (busy < poolLimit() && waiting.length) {
+      busy++;
+      waiting.shift()().finally(() => { busy--; next(); });
+    }
+  };
+  return (url) => {
+    if (seen.has(url)) return seen.get(url);
+    const p = new Promise((resolve) => {
+      waiting.push(() => fetchOne(url, TEXT_RE.test(new URL(url).pathname), 'low')
+        .then((r) => resolve(r === FAILED ? null : r), () => resolve(null)));
+      next();
+    });
+    p.then((r) => { if (r == null && !navigator.serviceWorker?.controller) seen.delete(url); });
+    seen.set(url, p);
+    return p;
+  };
+}
+
+/** Save-Data or a 2g connection: no deep warm-up (D55). */
+export function slowConnection() {
+  const c = navigator.connection;
+  return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')));
+}
+
 let engineWarm = null; // the warm-up in progress, else null
 let engineWarmDone = false;
 
@@ -526,7 +568,7 @@ const CURRENT_MAX_WAIT_MS = 12000;
  * Only reads the cache: never fetches, so it cannot compete with the slide.
  */
 async function currentSlideLoaded(block, bundleId) {
-  if (!block || !navigator.serviceWorker?.controller) return;
+  if (!block || !navigator.serviceWorker?.controller || typeof caches === 'undefined') return;
   // Only what is drawn on arrival: the image, the scene, the prose (not
   // the dark-mode image or later beats' images, which may never load).
   const urls = [block.image?.src, block.simulation?.src, block.src, block.markdownRef, block.promptRef]
@@ -667,6 +709,40 @@ export const OfflinePrefetcher = {
   },
 
   /**
+   * First-screen deep warm-up (D55): every slide of a showcase mini-lesson
+   * (`entries` as lessonEntries.allBlockEntries() gives them), walked
+   * exactly as a lesson open walks it (block/question JSON, media, plugin
+   * and simulation modules with their imports, MathLive when needed), but
+   * through pooledFetcher(), so it works before any service worker exists.
+   * With `imports`, then imports the plugin and simulation entry modules so
+   * the first tap mounts at once. The coach model is on the DENY list, so it
+   * is never fetched. Skipped on Save-Data, 2g, offline and in a preview.
+   * Resolves { ok, urls } and never throws.
+   * @param {Array} entries
+   * @param {{imports?: boolean}} [opts]
+   */
+  async warmDeep(entries, { imports = true } = {}) {
+    try {
+      if (isPreview() || slowConnection() || !navigator.onLine || !entries?.length) return { ok: false, urls: 0 };
+      const run = new Run({ fetcher: pooledFetcher() });
+      seedEntries(run, entries);
+      await run.finish();
+      if (imports) {
+        const urls = new Set(run.roots);
+        for (const type of run.types) {
+          const path = BlockRegistry.getPath(type) || QuestionRegistry.getPath(type);
+          const url = path ? resolveSpecifier(path, document.baseURI) : null;
+          if (url) urls.add(url);
+        }
+        await Promise.allSettled([...urls].filter((u) => u && !isDenied(u)).map((u) => import(u)));
+      }
+      return { ok: true, urls: run.tasks.length };
+    } catch {
+      return { ok: false, urls: 0 };
+    }
+  },
+
+  /**
    * The open course's story cast (Q-45): every pose image and any cast
    * element module, in the background lane. Slides and scenes show poses
    * by name at run time, so no lesson walk can find them.
@@ -724,7 +800,7 @@ export const OfflinePrefetcher = {
       const gen = aheadGen;
       demoteAhead();
       quietUntil = Date.now() + QUIET_MS;
-      if (isPreview() || !navigator.onLine || typeof caches === 'undefined') { markRendered(d?.lessonId || d?.testId); return false; }
+      if (isPreview() || !navigator.onLine) { markRendered(d?.lessonId || d?.testId); return false; }
       // The slide on screen first: wait until its own media and scene are
       // in the cache (the worker stores them once fully loaded), so nothing
       // fetched ahead competes with it. Instant once a slide was prefetched.

@@ -17,6 +17,7 @@
  * }
  * Answers must be unique within a group of choices: two pairs with the same
  * answer text never appear together.
+ * Set-piece hook (a course's own world, ArcadeScene header): drawTarget(ctx, c, o) on the range skin.
  */
 import { lookOf } from './lookProfile.js';
 import { ArcadeScene, shuffle, HUD_H, isDarkTheme } from './ArcadeScene.js';
@@ -275,7 +276,7 @@ export class ArcadeMatchScene extends ArcadeScene {
 
   _drawTarget(ctx, c, s, pos, a, t) {
     const phone = this.phoneUi(), r = phone ? 30 : 40;
-    if (this.arcadeWorld()) this._drawSnowman(ctx, c, pos, a, t, phone ? 0.8 : 1);
+    if (this.arcadeWorld()) this.drawTarget(ctx, c, { x: pos.x, y: pos.y, pos, a, t, sc: phone ? 0.8 : 1, r, phone, floor: 372, shot: s });
     else this._drawRings(ctx, c, pos, a, r, phone);
     this._drawTargetLabel(ctx, c, s, pos, a, r, phone);
   }
@@ -292,6 +293,12 @@ export class ArcadeMatchScene extends ArcadeScene {
     });
     ctx.restore();
   }
+
+  /**
+   * One target in the arcade world (range skin): o = { x, y, a (fade), t, sc, r, phone, floor (y), shot }. The answer's
+   * label is drawn under it at y + r + 8 by the base. Default: a snowman on an ice pedestal.
+   */
+  drawTarget(ctx, c, o) { this._drawSnowman(ctx, c, o.pos, o.a, o.t, o.sc); }
 
   /** A snowman (a snow sculpture at the fair) on an ice pedestal: hat, scarf, stick arms, a carrot nose. */
   _drawSnowman(ctx, c, pos, a, t, sc) {

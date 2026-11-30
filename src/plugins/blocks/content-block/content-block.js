@@ -1,10 +1,14 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import '../../../ui/components/MarkdownRenderer.js';
+import { renderChoiceText } from '../../../core/components/choiceText.js';
 import { SimulationLoader } from '../../../core/SimulationLoader.js';
-import { renderExtendedControl } from '../../../core/components/simulationHost.js';
+import { SimWorldsHost } from '../../../core/components/thinking/simWorlds.js';
+import { WhatIfHost } from '../../../core/components/thinking/whatIfHost.js';
+import { renderExtendedControl, watchSimActivity, eventWithin } from '../../../core/components/simulationHost.js';
 import { controlCurrent, optValue, optLabel } from '../../../simulations/base/SimControls.js';
 import { CourseSourceManager } from '../../../core/CourseSourceManager.js';
 import { GlossaryService } from '../../../core/GlossaryService.js';
+import { EventBus } from '../../../core/EventBus.js';
 import { CollectionService } from '../../../core/CollectionService.js';
 import {
   blockImageLayoutStyles, blockImageFocusStyles,
@@ -13,6 +17,7 @@ import {
   measureRestTop, restTopChanged, sideRestExtra, fitSideImageAtRest,
 } from '../../../core/components/blockImageLayout.js';
 import { splitSteps } from '../../../core/markdown/splitSteps.js';
+import { pictureBeat, sceneTakesAskBeats } from '../../../core/metacog/askBeats.js';
 import { remapRectForCover } from '../../../core/focusRect.js';
 import { captureRect, playFlip } from '../../../core/flipAnimate.js';
 import { ProgressiveDisclosureMixin, progressiveDisclosureStyles } from '../../../core/mixins/ProgressiveDisclosureMixin.js';
@@ -27,8 +32,10 @@ import { StoryTheatre } from '../../../core/components/diorama/StoryTheatre.js';
 import { theatreStyles } from '../../../core/components/diorama/theatreStyles.js';
 import { PHONE_STAGE_MIN_ASPECT } from '../../../core/components/diorama/theatreLayout.js';
 import { CUES, emitCue } from '../../../core/cues.js';
-import { parseFocusCue, focusAt } from '../../../core/narration/narrationModel.js';
+import { parseFocusCue, focusAt, focusParts } from '../../../core/narration/narrationModel.js';
+import { lensCardLines, lensMergeParts, lensCoversAll } from '../../../core/narration/lensCover.js';
 import { NarrationCover } from '../../../core/components/narrationCover.js';
+import { CanvasFocusVeil } from '../../../core/components/canvasFocus.js';
 import { answerStageQueries } from '../../../core/components/stageAnswer.js';
 import { brandCopy } from '../../../ui/components/LookSlots.js';
 import '../../../ui/components/MediaWait.js';
@@ -37,7 +44,8 @@ import { parseSay } from '../../../core/cast/castData.js';
 import { LookMixin } from '../../../core/mixins/LookMixin.js';
 import { leadingHeading, stripLeadingHeading } from '../../../core/markdown/slideTitle.js';
 import { plainLookStyles } from './plainLook.js';
-import { comicLookStyles, comicOn, renderComicPage, renderComicStrip, comicInPlace, comicUpdated, comicDisconnected, comicLensOn, comicLensCaption, comicLiveAspect, comicCapBesideW, comicLensWinMax } from './comicLook.js';
+import { comicSideW, COMIC_SIDE_CAP_MAX } from '../../../core/comic/comicPanels.js';
+import { comicLookStyles, comicOn, renderComicPage, renderComicStrip, comicInPlace, comicUpdated, comicDisconnected, comicLensOn, comicLensCaption, comicLiveAspect, comicCapBesideW, comicLensWinMax, comicLensPhone, comicSimBeat, comicFoldHead, comicPhrases, comicSideCol, comicOwnWords, comicCtrlOut, comicStretch, comicKeepCtrlRoom } from './comicLook.js';
 
 /**
  * A basic content block that renders markdown payload data.
@@ -46,6 +54,13 @@ import { comicLookStyles, comicOn, renderComicPage, renderComicStrip, comicInPla
  * bundle-relative (or root-absolute, for an engine-bundled generic scene)
  * path to the scene's own .js module, resolved the same way `image.src` is.
  * position: "right" (default) | "left" | "above" | "below"
+ * Sim worlds (Q-135c S3), all optional: `simulation.world: "<id>"` (start world),
+ * `simulation.worlds: true | ["<id>", ...]` (the world lever), `simulation.breakIt:
+ * [{ id, goal: { en }, world?, when: { <param>: <match> }, done?: { en } }]` (goal cards).
+ * Shapes and behaviour: core/components/thinking/simWorlds.js header.
+ * What-if grid (P-085), optional: `simulation.whatIf` (truth from the scene's static
+ * outcome(params)) or a no-sim `whatIf: { levers, outputs, params, derive }`, at the last beat.
+ * Shapes and behaviour: core/components/thinking/whatIfHost.js header.
  * Optional top-level `mediaStep` (0-indexed int, mirrors `poeRecapStep`
  * below): delays the image/simulation's first appearance until that beat,
  * rendering as if there were no media at all before it. Omitted/0 keeps
@@ -148,6 +163,14 @@ const SIM_CONTROLS_RESERVE_PX = 45;
 // Re-measures of the CONTROLS bar allowed per beat before the reserve settles
 // (see _measureSimControls()'s cycle guard). A real change needs one or two.
 const SIM_CONTROLS_MAX_PASSES = 6;
+// A phone (upright, or held sideways): the world lever leaves the CONTROLS bar for
+// its own row on the scene (P-053). The viewport only, never where the bar was
+// placed: the row changes that placement. A desktop never matches.
+const LEVER_ROW_MQ = '(max-width: 600px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)';
+// That row's height with one or two label lines: a fixed reserve outside the theatre, so it cannot loop.
+const LEVER_ROW_PX = 60;
+// ...and the narrowest side panel that row reads in: past it the panel scrolls rather than shrinks.
+const LEVER_ROW_MIN_W = 280;
 // Focus mode on a portrait phone: the narrowest a stacked scene may be fitted
 // to (share of its full width) before the page scrolls instead. Q-57 found
 // 238-268 px at 390 too narrow to read or tap; 0.72 keeps 280 px or more.
@@ -415,6 +438,30 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       align-items: center;
       flex-wrap: wrap;
     }
+    /* Sim worlds (Q-135c S3): the lever takes a full row of the bar; goal cards sit under the text. */
+    .cb-sim-controls world-lever { flex: 1 1 100%; }
+    break-it-goal { margin-top: var(--space-3); }
+    /* On a phone the lever is a row of the scene's frame instead (LEVER_ROW_MQ; in the
+       theatre also .th-lever), outside the bar and so outside its tray. */
+    .cb-lever-row {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 58px;
+      padding: 4px 8px;
+      display: flex;
+      align-items: center;
+      background: var(--bg-surface);
+      border-inline: var(--rule-w) solid var(--border-color);
+      border-bottom: 2px dashed color-mix(in srgb, var(--border-color) 60%, transparent);
+    }
+    .cb-sim-wrap > .cb-lever-row { margin-bottom: -0.4rem; }
+    .cb-sim-wrap > .cb-lever-row:first-child { border-top: var(--rule-w) solid var(--border-color); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+    .cb-sim-wrap > .cb-lever-row + .sim-host-container:not(.sim-host-container--frameless) { border-top-left-radius: 0; border-top-right-radius: 0; border-top-width: 0; }
+    :host([data-lesson-mode="story"]) .cb-sim-wrap > .cb-lever-row { border-inline-width: 3px; }
+    .cb-goals-below { display: flex; flex-direction: column; gap: var(--space-2); }
+    .cb-goals-below:empty { display: none; }
+    .cb-whatif-below { margin-top: var(--space-4); }
+    .cb-whatif { display: block; margin-top: var(--space-3); }
     .cb-sim-controls.compact {
       margin-top: 0.4rem;
       padding: 0.35rem 0.5rem;
@@ -699,6 +746,10 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     .cb-poe-verdict { font-weight: var(--fw-heavy); margin-left: 4px; }
     .cb-poe-verdict.correct { color: var(--success-text); }
     .cb-poe-verdict.incorrect { color: var(--error-text); }
+    /* P-136 item 9: a deferred prediction's reason and its feedback, with the verdict. */
+    .cb-poe-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .cb-poe-reason { margin: 0; line-height: 1.45; }
+    .cb-poe-fb { margin: 0; line-height: 1.5; color: var(--text-main); }
     @keyframes cb-chip-in { from { opacity: 0; transform: scale(0.92) translateY(8px); } }
     @media (prefers-reduced-motion: reduce) { .cb-poe-recap { animation: none; } }
 
@@ -982,6 +1033,17 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     /* D58: the scene stays out of sight behind the loader, then fades in
        once it is set up (see the same rule in theatreStyles). */
     #sim-canvas-host { transition: opacity 220ms ease-out; }
+    /* A caption hidden because the scene's Lens card says it (lensCover.js, every look):
+       the scene's frame is ringed twice, softly, so the eye goes to the card (reduced motion: a still ring). */
+    :host([lens-nudge]) .sim-host-container { position: relative; }
+    :host([lens-nudge]) .th-stage::after, :host([lens-nudge]) .sim-host-container:not(.sim-host-container--cabinet)::after {
+      content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit;
+      box-shadow: inset 0 0 0 3px var(--sim-annot, var(--primary-color)); opacity: 0.55;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      :host([lens-nudge]) .th-stage::after, :host([lens-nudge]) .sim-host-container:not(.sim-host-container--cabinet)::after { opacity: 0; animation: cb-lens-nudge 1.5s ease-out 0.35s 2 both; }
+      @keyframes cb-lens-nudge { 0% { opacity: 0; } 22% { opacity: 0.85; } 100% { opacity: 0; } }
+    }
     .sim-host-container:has(> .cb-sim-wait) > #sim-canvas-host { opacity: 0; }
     @media (prefers-reduced-motion: reduce) { #sim-canvas-host { transition: none; } }
     /* A text slide read phrase by phrase: its beats keep their room, unseen. */
@@ -1037,6 +1099,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       :host([focus-mode][narrated]) [class*="cb-layout-"] > .cb-image-wrap img { border-radius: 0; }
       :host([focus-mode][narrated]) .th { width: 100vw; margin-inline: calc(50% - 50vw); }
       :host([focus-mode][narrated]) .th-win { --th-r: 0px; border-inline-width: 0; border-radius: 0; }
+      :host([focus-mode][narrated]) .cb-lever-row { border-inline-width: 0; border-radius: 0; padding-inline: 8px; }
       /* The caption reads under the scene here, so the theatre's caption band
          above it (StoryTheatre, an inline padding) is not kept: the scene and
          caption sit at the top and any spare height falls below them. */
@@ -1094,6 +1157,14 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._scene = null;
     this._sceneClass = null;
     this._sceneHost = null; // the #sim-canvas-host element _scene is currently mounted into
+    // Sim worlds (Q-135c S3): simulation.world / worlds (the lever) / breakIt. Field shapes and
+    // behaviour: core/components/thinking/simWorlds.js header.
+    this._worlds = new SimWorldsHost(this, {
+      blockId: () => this._data?.id ?? null, ctx: () => this._ctx, look: () => this.look || 'quill',
+    });
+    // What-if grid (P-085): simulation.whatIf (truth from the scene's static outcome) or whatIf
+    // (no sim: params + derive). Field shapes: core/components/thinking/whatIfHost.js header.
+    this._whatIf = new WhatIfHost(this, { blockId: () => this._data?.id ?? null, ctx: () => this._ctx, worlds: this._worlds });
     this._step = 0;
     this._steps = [];
     this._header = null;
@@ -1106,6 +1177,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._columnWidth = 0;         // this host element's own rendered width
     this._isShortLandscape = false;
     this._mqShortListener = (e) => { this._isShortLandscape = e.matches; this.requestUpdate(); };
+    this._mqLeverListener = () => this.requestUpdate();
+    this._heldLever = null; // the lever the learner's focus was on before this update (_keepLeverFocus)
     this._activeImageLayout = null; // computed once per render(), read by _renderImage()/_renderSimulation()
     this._flipFromRect = null; // .cb-image-wrap/.cb-sim-wrap's pre-update rect, set in willUpdate()
 
@@ -1152,6 +1225,14 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   connectedCallback() {
     super.connectedCallback();
+    // Focus autoplay pauses while the learner works this slide's scene or
+    // its controls (sim:activity; NarrationPacer). Only once a scene is mounted.
+    this._stopSimActivity?.();
+    this._stopSimActivity = watchSimActivity(this.renderRoot, {
+      bus: EventBus,
+      blockId: () => this._data?.id ?? null,
+      within: (e) => !!this._scene && eventWithin(e, '.cb-sim-wrap, .cb-sim-controls, .th-stage, #sim-canvas-host'),
+    });
     // The scene's stage, for a look placing something beside it (cue:stage-query).
     this._stopStageAnswers = answerStageQueries({
       stage: () => this.shadowRoot?.getElementById('sim-canvas-host'),
@@ -1184,6 +1265,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // through _mountSimulation()'s config, DomSimulation's own internal
     // portrait design-size swap — the same signal for both, so the two can
     // never disagree (docs/sprints/wip/dom-simulation-auto-layout.md §4.2).
+    this._mqLever = window.matchMedia(LEVER_ROW_MQ);
+    this._mqLever.addEventListener('change', this._mqLeverListener);
+
     this._mqPortrait = window.matchMedia('(orientation: portrait)');
     this._isPortrait = this._mqPortrait.matches;
     this._mqPortrait.addEventListener('change', this._mqPortraitListener);
@@ -1224,6 +1308,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._stopSimActivity?.(); this._stopSimActivity = null;
+    this._canvasVeil?.destroy(); this._canvasVeil = null;
     comicDisconnected(this);
     if (this._onPrint) {
       window.removeEventListener('beforeprint', this._onPrint);
@@ -1241,6 +1327,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       this._mqFit?.removeEventListener('change', this._mqFitListener);
     this._mqShort.removeEventListener('change', this._mqShortListener);
     }
+    this._mqLever?.removeEventListener('change', this._mqLeverListener);
     if (this._mqPortrait) {
       this._mqPortrait.removeEventListener('change', this._mqPortraitListener);
     }
@@ -1269,6 +1356,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       this._scene = null;
     }
     this._sceneHost = null;
+    this._worlds.detach();
     this._photoDiagramHandle?.destroy();
     this._photoDiagramHandle = null;
     this._photoDiagramHost = null;
@@ -1289,17 +1377,31 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
    * previous render — see flipAnimate.js.
    */
   willUpdate(changedProperties) {
+    const held = this.shadowRoot?.activeElement;
+    this._heldLever = held?.localName === 'world-lever' ? held : null;
     if (changedProperties.has('_step')) {
       this._flipFromRect = captureRect(this.shadowRoot?.querySelector('.cb-image-wrap, .cb-sim-wrap'));
     }
   }
 
   updated(changedProperties) {
+    this._keepLeverFocus();
     if (this.narrated) queueMicrotask(() => this._narrFocusAt(this._narrFocusMs));
     this._markRenderers();
     super.updated(changedProperties); // ProgressiveDisclosureMixin's scroll-to-current-beat
     this._cueReveal();
     comicUpdated(this); // comic look: page height, panel crops
+    // The side column came or went (an ask beat, the look, a turned phone): the lesson's nav row follows.
+    const sideCol = this.focusSideColumn();
+    if (sideCol !== this._sideColWas) {
+      this._sideColWas = sideCol;
+      queueMicrotask(() => EventBus.emit('lesson:side-column', { blockId: this._data?.id || null, on: sideCol }));
+    }
+    this._checkFocusRanges();
+    // The in-window line (comic Lens) hidden for the scene's Lens card: ring the scene.
+    this.setLensNudge(comicLensOn(this) && !!this.focusPartNow()?.covered, 'own');
+    // Focus: an ask beat is a card the learner works, shown (not hidden for a caption).
+    if (this.focusMode && changedProperties.has('_step')) this._syncFocusCard();
     // Story's bubble is one reused element; replay its entrance on each new
     // beat (Lit keeps the node, so a CSS animation would otherwise run once).
     this.toggleAttribute('fit-scene', this._fitPortrait);
@@ -1382,7 +1484,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         this._photoDiagramHost = host;
         this._photoDiagramHandle = mountPhotoDiagram(host, this._data.photoDiagram, this._ctx?.bundleId, this._step);
       } else if (host && changedProperties.has('_step')) {
-        this._photoDiagramHandle?.setStep(this._step);
+        this._photoDiagramHandle?.setStep(this._picBeat());
       }
     }
 
@@ -1398,11 +1500,11 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         const token = ++this._figureToken;
         if (this._data.graph) {
           mountStepGraph(host, this._data.graph, this._step).then((h) => {
-            if (token === this._figureToken) { this._figureHandle = h; h.setStep(this._step); } else h.destroy();
+            if (token === this._figureToken) { this._figureHandle = h; h.setStep(this._picBeat()); } else h.destroy();
           });
         } else this._figureHandle = mountStepDiagram(host, this._data.diagram, this._step);
       } else if (host && changedProperties.has('_step')) {
-        this._figureHandle?.setStep(this._step);
+        this._figureHandle?.setStep(this._picBeat());
       }
     }
 
@@ -1415,10 +1517,10 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         this._figFieldHandle?.destroy();
         this._figFieldHost = host;
         const mount = this._data.figure.renderer ? mountRenderer : mountFigure;
-        this._figFieldHandle = mount(host, this._data.figure, { step: this._step, look: this.look, bundleId: this._ctx?.bundleId, kicker });
+        this._figFieldHandle = mount(host, this._data.figure, { step: this._picBeat(), look: this.look, bundleId: this._ctx?.bundleId, kicker });
       } else if (host) {
         this._figFieldHandle?.setOptions({ look: this.look, kicker });
-        if (changedProperties.has('_step')) this._figFieldHandle?.setStep(this._step);
+        if (changedProperties.has('_step')) this._figFieldHandle?.setStep(this._picBeat());
       }
     }
 
@@ -1433,7 +1535,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // beat changes on an already-mounted scene.
     if (changedProperties.has('_step') && this._scene) {
       if (this._sceneHost) this._sceneHost.dataset.simBeat = String(this._step);
-      this._scene.onBeatChange?.(this._step, this._steps.length);
+      this._scene.onBeatChange?.(...this._sceneBeat());
       this._focusSimIfAtLastBeat();
     }
 
@@ -1477,6 +1579,25 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   }
 
   /**
+   * [beat, count] a scene hears for step i (onBeatChange, beatFocus, seek):
+   * ask beats are not picture beats, so a scene gets the content-beat index
+   * and count, and keeps the beat before an ask during it (P-094). A scene
+   * written for the old numbering (static ASK_BEATS = true, or a BEAT_MAPS
+   * entry for the count with asks) still gets the raw step and count.
+   */
+  _sceneBeat(i = this._step) {
+    const steps = this._steps || [];
+    const pb = pictureBeat(steps, i);
+    const C = this._scene?.constructor || this._simSceneClass || null;
+    return sceneTakesAskBeats(C, steps.length, pb.count) ? [i, steps.length] : [pb.beat, pb.count];
+  }
+
+  /** The content beat a figure field / graph / photo diagram shows (asks excluded). */
+  _picBeat(i = this._step) {
+    return pictureBeat(this._steps || [], i).beat;
+  }
+
+  /**
    * The part of the scene the current beat is about, for the theatre's
    * camera: a scene's own `beatFocus(step, stepCount)` wins (feature-detected,
    * like onBeatChange), else `simulation.focus`, keyed by step id (an authored
@@ -1484,7 +1605,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
    * { x, y, w, h, label? }. null: show the whole scene.
    */
   _simFocus() {
-    const fromScene = this._scene?.beatFocus?.(this._step, this._steps.length);
+    const fromScene = this._scene?.beatFocus?.(...this._sceneBeat());
     if (fromScene) return fromScene;
     const map = this._data?.simulation?.focus;
     if (!map || typeof map !== 'object') return null;
@@ -1645,7 +1766,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       if (this._ctx?.sceneState != null && typeof this._scene.setState === 'function') {
         try { this._scene.setState(this._ctx.sceneState); } catch (e) { console.warn('scene setState failed', e); }
       }
-      this._scene.onBeatChange?.(this._step, this._steps.length);
+      // simulation.world (applied once, before the first beat) + the lever / break-it listeners.
+      this._worlds.attach(this._scene, host);
+      this._scene.onBeatChange?.(...this._sceneBeat());
       this._focusSimIfAtLastBeat();
 
       if (typeof this._scene.start === 'function') this._scene.start();
@@ -1695,6 +1818,10 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     }
     this._data = data;
     this._ctx = ctx || null;
+    this._worlds.setSimulation(data.simulation);
+    this._whatIf.setData(data);
+    // Lesson and preview only: a test never mounts content blocks, and the grid is not shown there.
+    if (this._whatIf.kind) this._whatIf.load();
     this.narrated = !!ctx?.narrated;
     this._theatre.narrated = this.narrated;
 
@@ -2023,7 +2150,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       columnWidth: this._columnWidth,
       // In the fit-scene the narration above shares the viewport, so the
       // scene gets what is left after it (measured in updated()).
-      availableHeight: Math.max(160, this._availableHeight() - (this._fitPortrait ? (this._narrH || 0) : 0)),
+      availableHeight: Math.max(160, this._availableHeight() - (this._fitPortrait ? (this._narrH || 0) + this._leverRowReserve() : 0)),
       // Deliberately _isNarrowViewport only, NOT || _isShortLandscape (unlike
       // _resolveImageLayout() below, which still ORs both — that call is
       // untouched on purpose, see resolveSimLayout()'s own doc comment).
@@ -2170,7 +2297,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       const camH = cam?.clientHeight || 0;
       if (camH > 0) return Math.min(budget, camH);
     }
-    return budget - this._visibleControlsReserve() - this._sideRestExtra();
+    return budget - this._visibleControlsReserve() - this._leverRowReserve() - this._sideRestExtra();
   }
 
   /** How much lower than its sticky spot a side panel sits when the slide
@@ -2217,12 +2344,13 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   _reserveControlsSpace(result, aspect) {
     if (!result || (result.layout !== 'right' && result.layout !== 'left')) return result;
     if (result.widthPx == null) return result;
-    const reserve = this._visibleControlsReserve();
+    const reserve = this._visibleControlsReserve() + this._leverRowReserve();
     const rest = this._sideRestExtra();
     if (!reserve && !rest) return result;
     const overflow = (result.widthPx / aspect + reserve + rest) - this._availableHeight();
     if (overflow <= 0) return result;
-    return { ...result, widthPx: Math.max(0, result.widthPx - overflow * aspect) };
+    const least = this._leverOut ? Math.min(result.widthPx, LEVER_ROW_MIN_W) : 0;
+    return { ...result, widthPx: Math.max(least, result.widthPx - overflow * aspect) };
   }
 
   /** Measures the real gap between the media and the bottom of the CONTROLS
@@ -2444,9 +2572,73 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     return comicLensOn(this);
   }
 
+  /** Comic Focus on a phone, either way up: the theatre folds its strip into one button (StoryTheatre._fold). */
+  foldHead() {
+    return comicFoldHead(this);
+  }
+
+  /** Comic Focus on an upright phone: the theatre letterboxes the scene in a slot-high panel and folds its strip (StoryTheatre._lbx). */
+  lensPhone() {
+    return comicLensPhone(this);
+  }
+
   /** The in-window line as a column beside the scene, this wide (px), or 0 for a row above it (StoryTheatre._fit). */
   captionBesideW(slotW) {
     return comicCapBesideW(this, slotW);
+  }
+
+  /** The scene's controls outside its frame: 'col' | 'beside' | '' (StoryTheatre, comic Focus r11). */
+  /** The scene has controls of its own (some beat may show them): StoryTheatre keeps their room. */
+  controlsMayShow() {
+    return !!this._sceneClass?.CONTROLS?.length;
+  }
+
+  controlsOutside() {
+    const own = comicCtrlOut(this);
+    if (own || comicOn(this)) return own;
+    // Any other look in Focus on a phone held sideways (2026-11-27, as comic r11): the controls
+    // are a card at the top of the caption column, so the scene keeps the slot's width.
+    return this._theatreOn && this._theatre?._focusLandscape?.() ? 'col' : '';
+  }
+
+  /** How far the theatre may stretch the scene on one axis to fill its room (1 = never). */
+  sceneStretch() {
+    return comicStretch(this);
+  }
+
+  /** Comic Focus sideways (owner r10): this slide has a side column for its line and the lesson's nav row (LessonSession._sideNav). */
+  focusSideColumn() {
+    return comicSideCol(this);
+  }
+
+  /** Focus letters this beat's words in the block itself, step by step (LessonSession: "Full text" fills only the caption overlay). */
+  showsOwnWords() {
+    return comicOwnWords(this);
+  }
+
+  /** The lesson's own More menu offers the scene's folded tools (comic Focus sideways): the theatre draws no button of its own. */
+  toolsInNav() {
+    return comicSideCol(this);
+  }
+
+  /** The scene's folded tools for that menu: { open }, or null when this slide has none. */
+  sceneTools() {
+    if (!this._theatreOn || !this.toolsInNav() || !this._theatre.toolsFolded) return null;
+    return { open: this._theatre.toolsOpen };
+  }
+
+  toggleSceneTools(open) {
+    if (this.sceneTools()) this._theatre.toggleTools(open);
+  }
+
+  /** Focus sideways (StoryTheatre._focusSideW): the side column's width (px) the comic look keeps right of the scene, or 0 for the default. */
+  focusSideW() {
+    return comicOn(this) && typeof window !== 'undefined' ? comicSideW(window.innerWidth) : 0;
+  }
+
+  /** ...and the most of it the line fills: a wider column centres the scene and its line as one group. */
+  focusSideMax() {
+    return comicOn(this) ? COMIC_SIDE_CAP_MAX : 0;
   }
 
   /** The widest the theatre window may grow (px), or 0 for no cap (StoryTheatre._fit). */
@@ -2457,7 +2649,12 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   /** Focus mode (Q-105): an arcade game slide is a card the learner plays,
    *  shown with no caption (LessonEngine narrationPosition().card). */
   focusCard() {
-    return this._simSceneClass?.FRAME_STYLE === 'cabinet' || !!this._data?.simulation?.fullWidth;
+    return this._simSceneClass?.FRAME_STYLE === 'cabinet' || !!this._data?.simulation?.fullWidth || !!this._askAt?.();
+  }
+
+  /** Focus (E-F1): any beat of this card carries a CUE anchor in its prose. */
+  focusCardCues() {
+    return (this._steps || []).some((s) => /<!--\s*CUE:/.test(s?.md || ''));
   }
 
   /** Calm on or off (opacity only, nothing moves). */
@@ -2490,6 +2687,164 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
    * keeps its prose narrated, with no caption). Harmless where the prose is
    * hidden behind a picture. seg null clears it.
    */
+  /**
+   * Silent Focus, the comic look, a scene beat (pilot 2026-11-26): the beat's
+   * own steps (focusParts: paragraph by paragraph, a SAY as its speaker's
+   * bubble), which comicLensCaption shows one at a time. Null otherwise.
+   */
+  _focusPartsNow() {
+    // Owner r7: every comic beat in Focus (a picture or words beat too, not
+    // only a scene's), so a list or a long line never shows as a wall.
+    if (!this.focusMode || !comicOn(this) || this._steps?.[this._step]?.ask) return null;
+    const md = typeof this.stepMarkdown === 'function' ? this.stepMarkdown({ headings: false }) : '';
+    return this._lensMerged(md, this.focusPartsOf(md));
+  }
+
+  // -- The scene's Lens card and the caption that repeats it (owner r10, lensCover.js) --
+
+  /**
+   * The scene's Lens card lines while the card is up at this beat, else null.
+   * A scene tells the engine either way:
+   *   - the contract: lensCard(beat, count) -> { shown, lines: [string | { text, sub }] };
+   *   - the StoryScene convention: static LENS_STAGE (the stage that shows the
+   *     card), the beat-to-stage map (BEAT_MAPS[count] or BEAT_STEP_MAP) and
+   *     lensRows(colors) -> [{ text, sub }].
+   * A DOM scene may instead mark the card itself: [data-lens-card] (or a
+   * role="note" labelled as the Lens card), its lines in p or li elements.
+   */
+  _lensCardNow() {
+    const sc = this._scene;
+    if (!sc || this._simLoad !== 'ready' || this._steps?.[this._step]?.ask) return null;
+    if (!this.focusMode || !this.narrated) return null;
+    const [beat, count] = this._sceneBeat();
+    const memo = this._lensMemo;
+    if (memo && memo.scene === sc && memo.beat === beat && memo.count === count && !memo.dom) return memo.lines;
+    let lines = null;
+    let dom = false;
+    try {
+      const C = sc.constructor;
+      if (typeof sc.lensCard === 'function') {
+        const c = sc.lensCard(beat, count);
+        if (c && c.shown !== false) lines = lensCardLines(c.lines);
+      } else if (Number.isInteger(C?.LENS_STAGE) && C.LENS_STAGE >= 0 && typeof sc.lensRows === 'function') {
+        const map = C.BEAT_MAPS?.[count] ?? C.BEAT_STEP_MAP;
+        const at = Array.isArray(map) ? map[Math.max(0, Math.min(map.length - 1, beat))]?.[0]?.idx : sc.stage;
+        if (at === C.LENS_STAGE) lines = lensCardLines(sc.lensRows(sc.colors || {}));
+      } else {
+        // A DOM card is read live (it comes and goes with the scene's own step).
+        dom = true;
+        const el = this._sceneHost?.querySelector?.('[data-lens-card], [role="note"][aria-label*="Lens" i]');
+        if (el && el.getClientRects().length) {
+          // one row per p or li: its text, then its sub-line (a child element)
+          const rows = [...el.querySelectorAll('p, li')].map((x) => [...x.childNodes].map((n) => (n.textContent || '').trim()).filter(Boolean).join(' ; '));
+          lines = lensCardLines(rows.length ? rows : (el.textContent || '').split(/\n+/));
+        }
+      }
+    } catch (e) { console.warn('lens card', e); lines = null; }
+    if (lines && !lines.length) lines = null;
+    this._lensMemo = { scene: sc, beat, count, lines, dom };
+    return lines;
+  }
+
+  /** A comic beat's Focus steps with the card in view: covered steps flagged and merged (lensMergeParts). One covered step is still a list of one. */
+  _lensMerged(md, parts) {
+    const card = this._lensCardNow();
+    if (!card) return parts;
+    const key = `${card.join('|')}\u0001${md}\u0001${parts ? parts.length : 0}`;
+    if (this._lensPartsMemo?.key !== key) {
+      const merged = lensMergeParts(parts || [{ kind: 'cap', who: null, mood: null, shout: false, md, first: 0, last: -1 }], card);
+      this._lensPartsMemo = { key, parts: merged.some((x) => x.covered) ? merged : parts };
+    }
+    return this._lensPartsMemo.parts;
+  }
+
+  /**
+   * Is the caption step now on screen already said by the scene's Lens card?
+   * The view then hides it (NarrationCaptions, comicLensCaption): the step
+   * still counts, and the words stay for screen readers and "Full text".
+   * @param {number} first  the step's first word in the beat
+   * @param {number} last   ...and its last
+   * @param {string} text   the step's words (used where the block has no steps of its own)
+   */
+  captionCovered(first, last, text) {
+    const card = this._lensCardNow();
+    if (!card) return false;
+    const parts = this._focusPartsNow();
+    if (parts) {
+      if (parts.length === 1) return !!parts[0].covered;
+      const p = parts.find((x) => x.first === first && x.last === last);
+      return !!p?.covered;
+    }
+    return lensCoversAll(text, card);
+  }
+
+  /** The caption is hidden for the card (the view tells the block): the scene's frame gets a soft ring, so the eye goes to the card. */
+  setLensNudge(on, from = 'own') {
+    const st = (this._lensNudgeBy ||= { own: false, cap: false, step: -1 });
+    if (st.step !== this._step) { st.step = this._step; st.own = false; st.cap = false; }
+    st[from] = !!on;
+    this.toggleAttribute('lens-nudge', (st.own || st.cap) && !!this._lensCardNow());
+  }
+
+  /** A beat's Focus steps (focusParts), as the comic look shows them at this size; null for one step. */
+  focusPartsOf(md) {
+    // A phone (owner r5): phrase steps, a multi-word glossary term kept whole.
+    const gl = comicPhrases(this) ? GlossaryService.peek(this._ctx?.bundleId) : null;
+    const mode = comicPhrases(this) ? `p${gl ? 'g' : ''}` : 's';
+    const memo = (this._fpMemo ||= new Map());
+    const key = `${mode}|${md}`;
+    if (!memo.has(key)) {
+      if (memo.size > 40) memo.clear();
+      memo.set(key, focusParts(md, mode === 's' ? {} : { phrases: { keep: gl?.forms || [] } }));
+    }
+    const parts = memo.get(key);
+    return parts && parts.length > 1 ? parts : null;
+  }
+
+  /** NarrationPacer phrasing (via LessonEngine.focusRanges): this beat's steps as word ranges, or null. */
+  focusRanges(seg) {
+    const parts = this._focusPartsNow();
+    const n = seg?.words?.length || 0;
+    const out = parts && parts.length > 1 && parts[parts.length - 1].last === n - 1 ? parts.map((p) => [p.first, p.last]) : null;
+    this._fpGiven = { step: this._step, key: this._focusRangesKey(parts) };
+    return out;
+  }
+
+  /** What the pacer was told for this beat: the steps, and whether the Lens card is up (a caption may hide for it). */
+  _focusRangesKey(parts) {
+    const ranges = parts && parts.length > 1 ? JSON.stringify(parts.map((p) => [p.first, p.last])) : '';
+    return `${ranges}${this._lensCardNow() ? '|lens' : ''}`;
+  }
+
+  /** The beat's steps changed after the pacer split it (the scene came up late, a
+   *  phone turned): ask for a fresh split (LessonSession -> NarrationPacer.rephrase). */
+  _checkFocusRanges() {
+    const g = this._fpGiven;
+    if (!g || g.step !== this._step || !this.focusMode) return;
+    const key = this._focusRangesKey(this._focusPartsNow());
+    if (key === g.key) return;
+    g.key = key;
+    queueMicrotask(() => EventBus.emit('narration:rephrase', { blockId: this._data?.id || null }));
+  }
+
+  /** NarrationPacer (silent Focus): step k of the beat is shown. */
+  narrationPhrase(seg, k) {
+    const kk = seg ? k : -1;
+    if (kk === this._fPart && this._fPartStep === this._step) return;
+    this._fPart = kk;
+    this._fPartStep = this._step;
+    this.requestUpdate();
+  }
+
+  /** The step of the beat to show now (comicLensCaption), or null for the whole beat. */
+  focusPartNow() {
+    if (!this.narrated) return null;
+    const parts = this._focusPartsNow();
+    if (!parts) return null;
+    const k = this._fPartStep === this._step && this._fPart >= 0 ? this._fPart : 0;
+    return parts[Math.min(k, parts.length - 1)];
+  }
+
   narrationWord(seg, wi) {
     // The beat's segment (default voice: cue times share the scene clock).
     const fseg = seg ? (seg.defaultSeg || seg) : null;
@@ -2518,7 +2873,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   narrationSeek(beat, ms) {
     this._narrFocusAt(ms);
     const sc = this._scene;
-    if (sc?.constructor?.SEEKABLE && typeof sc.seek === 'function') sc.seek(beat, ms);
+    if (sc?.constructor?.SEEKABLE && typeof sc.seek === 'function') sc.seek(Number.isInteger(beat) ? this._sceneBeat(beat)[0] : beat, ms);
     if (!sc) this._figureSeek(beat, ms);
   }
 
@@ -2586,6 +2941,12 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     }
     this._narrFocusCss(state);
     try { this._scene?.narrationFocus?.(state); } catch (e) { console.error('narrationFocus', e); }
+    // A canvas scene with narrParts(): the engine's veil over its canvas (canvasFocus.js).
+    try {
+      const sc = typeof this._scene?.narrParts === 'function' ? this._scene : null;
+      if (this._canvasVeil && (!sc || this._canvasVeil.host !== host)) { this._canvasVeil.destroy(); this._canvasVeil = null; }
+      if (sc && host) (this._canvasVeil ||= new CanvasFocusVeil(host)).update(sc, state);
+    } catch (e) { console.error('canvas focus', e); }
     try { this._figFieldHandle?.narrationFocus?.(state); } catch (e) { console.error('figure narrationFocus', e); }
     try { this._figureHandle?.narrationFocus?.(state); } catch (e) { console.error('graph narrationFocus', e); }
     // The lit part must be on screen: a tall scene on a phone, or a figure
@@ -2664,6 +3025,15 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     if (!el) {
       const fr = root.getElementById('figure-field-host')?.shadowRoot;
       el = fr?.querySelector(ids.map((i) => `[data-id="${i}"]`).join(','));
+    }
+    // A canvas part (canvasFocus.js): bring its window into view, least scroll.
+    const win = !el ? this._canvasVeil?.litClientRect() : null;
+    if (win) {
+      const vh = window.innerHeight, smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (win.top >= 56 && win.bottom <= vh * 0.8) return;
+      const dy = win.bottom > vh * 0.8 && win.height <= vh * 0.8 - 56 ? win.bottom - vh * 0.8 : win.top - 72;
+      window.scrollBy({ top: dy, behavior: smooth ? 'smooth' : 'auto' });
+      return;
     }
     if (!el) return;
     let r = el.getBoundingClientRect();
@@ -2760,7 +3130,13 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         free.right = free.left + free.width;
         free.bottom = free.top + free.height;
       }
-      return { kind: 'scene', stage, area, free, proseHidden: true, speaker: this._narrSpeaker() };
+      // The scene's tools, opened from the lesson's More menu into the side column (comic Focus sideways): the line keeps under them.
+      // ...and under the scene's controls card at the column's top (r11).
+      const toolsBottom = Math.max(rect(root.querySelector('.th-more-row.nav'))?.bottom || 0, rect(root.querySelector('.th-win[data-ctrl-out="col"] > .th-ctrls.out'))?.bottom || 0);
+      // sideCol: the theatre keeps a column right of the scene for the line (Focus, a wide view; StoryTheatre._focusSideW).
+      const sideCol = !!(this._theatreOn && this._theatre?._focusLandscape?.());
+      return { kind: 'scene', stage, area, free, proseHidden: true, speaker: this._narrSpeaker(), toolsBottom, sideCol,
+        covered: (first, last, text) => this.captionCovered(first, last, text), nudge: (on) => this.setLensNudge(on, 'cap') };
     }
     const media = rect(root?.querySelector('.cb-image-wrap, .cb-sim-wrap'));
     if (media) return { kind: 'media', stage: media, area: rect(this), free: null, proseHidden: true, speaker: this._narrSpeaker() };
@@ -2957,7 +3333,8 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       <div class="story-bubble rv-current ${side} ${caption ? 'story-caption' : ''} ${cur?.callout ? `story-callout-${cur.callout}` : ''}" data-step-id=${cur?.id ?? ''}>
         <div class="story-bubble-inner">
           ${this._data?.poeRecapStep === this._step ? this._renderPoeRecap(true) : ''}
-          ${cur ? html`<markdown-renderer .content=${speaker ? speaker.md : cur.md} .mathColors=${mathColors} .glossaryBundle=${bundle}></markdown-renderer>` : ''}
+          ${cur?.ask ? this._renderAskBeat(cur, this._step)
+            : cur ? html`<markdown-renderer .content=${this._fillRecall(speaker ? speaker.md : cur.md)} .mathColors=${mathColors} .glossaryBundle=${bundle}></markdown-renderer>` : ''}
         </div>
       </div>
       ${past.length ? html`
@@ -2989,6 +3366,15 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       const name = typeof sp.name === 'string' ? sp.name : (sp.name?.en || '');
       return { src: CourseSourceManager.resolveRef(sp.src, this._ctx?.bundleId), name };
     }
+    // Silent comic Focus (owner r4): the step shown now is a SAY part, so its
+    // speaker's bubble, the same on a phone held sideways as upright.
+    const part = this.focusPartNow?.();
+    const cast = part ? LookManager.cast() : null;
+    if (part?.kind === 'say' && part.who && cast?.tags?.[part.who] && cast.chars?.[part.who]) {
+      const label = cast.chars[part.who].label || '';
+      return { tag: cast.tags[part.who], mood: part.mood || '', name: label && part.mood === 'think' ? `${label} thinks` : label };
+    }
+    if (part) return { none: true };
     const said = this._storySpeaker(this._steps?.[this._step]?.md);
     if (said) return { tag: said.el.localName, mood: said.el.getAttribute('mood') || '', name: said.label || '' };
     if (LookManager.cast()) return { none: true };
@@ -3025,6 +3411,16 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   }
 
   /**
+   * Optional plugin-contract method (LessonEngine.hasUnansweredQuestion,
+   * narrationPosition): false only while the current beat is an `ask` the
+   * learner has not tapped, so the shell confirms before skipping it and
+   * narration holds there like a prompt. Every ordinary slide stays true.
+   */
+  isAnswered() {
+    return !this._askAt() || this._askAnswered();
+  }
+
+  /**
    * cue:reveal for a POE recap: the verdict on the earlier prediction is on
    * screen. Once per companion element (the verdict chip's, and Story's
    * narrator on a recap slide), from updated() so it lands before first paint.
@@ -3054,35 +3450,118 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // The verdict chip (prototype v2 a/ .verdict-chip): the companion's face
     // is the look's call (cue:reveal, _cueReveal()); the verdict word carries
     // the colour.
-    return html`
-      <div class="cb-poe-recap ${payload.isCorrect ? 'good' : 'bad'}">
-        <companion-slot class="cb-poe-quill" size="mini"></companion-slot>
+    const said = html`
         <p>
-          <strong>You predicted:</strong> ${predictionText}
+          <strong>You predicted:</strong> ${renderChoiceText(predictionText)}
           <span class="cb-poe-verdict ${payload.isCorrect ? 'correct' : 'incorrect'}">
             ${payload.isCorrect ? 'Correct!' : 'Not quite.'}
           </span>
-        </p>
+        </p>`;
+    // P-136 item 9: poe-predict deferVerdict records the picked reason; its
+    // feedback is read here, with the verdict, never before it.
+    const reason = payload.reasonText
+      ? html`<div class="cb-poe-body">${said}
+          <p class="cb-poe-reason"><strong>Your reason:</strong> <markdown-renderer inline fit-math .content=${String(payload.reasonText)}></markdown-renderer></p>
+          ${payload.reasonFeedback ? html`<p class="cb-poe-fb"><markdown-renderer inline fit-math .content=${String(payload.reasonFeedback)}></markdown-renderer></p>` : ''}
+        </div>`
+      : said;
+    return html`
+      <div class="cb-poe-recap ${payload.isCorrect ? 'good' : 'bad'}">
+        <companion-slot class="cb-poe-quill" size="mini"></companion-slot>
+        ${reason}
       </div>
     `;
   }
 
-  /** The scene's CONTROLS bar (buttons, sliders, selects...), or '' when none is showing. */
+  /** simulation.breakIt goal cards, under the text once the last beat is shown and the scene is up. */
+  _renderBreakIt() {
+    if (!this._scene || this._simLoad !== 'ready' || this._step < this._steps.length - 1) return nothing;
+    const grid = this._whatIf.kind === 'sim' ? this._whatIf.render({ scene: this._scene, SceneClass: this._scene.constructor }) : nothing;
+    return html`${this._worlds.renderGoals()}${grid}`;
+  }
+
+  /** The one way a host control reaches the scene: send it, then let the worlds re-check goals. */
+  _sendControl(id, value) {
+    if (!this._scene) return;
+    this._scene.onControlChange?.(id, value);
+    this._worlds.afterSend();
+  }
+
+  /** The world lever stands in its own row on the scene (a phone), out of the bar and its tray. */
+  get _leverOut() {
+    return !!this._mqLever?.matches && !!this._worlds.lever();
+  }
+
+  /** Height the lever's row takes over a scene outside the theatre (0 without one). */
+  _leverRowReserve() {
+    return this._leverOut ? LEVER_ROW_PX : 0;
+  }
+
+  /** The lever changes parents across the breakpoint (bar <-> row): the learner's focus
+   *  goes with it. Read before each render, since any media query's update may move it. */
+  _keepLeverFocus() {
+    const was = this._heldLever;
+    this._heldLever = null;
+    if (!was || was.isConnected) return;
+    // A few frames: in the bar it may first land in a closed tray, until the theatre re-places the bar.
+    const land = (tries) => requestAnimationFrame(() => {
+      const lever = this.shadowRoot?.querySelector('world-lever');
+      if (!lever || this.shadowRoot.activeElement) return;
+      lever.focus({ preventScroll: true });
+      if (tries) land(tries - 1);
+      // Still shut in the tray: the button that opens it.
+      else if (!this.shadowRoot.activeElement) this.shadowRoot.querySelector('.th-hb.ctrl')?.focus({ preventScroll: true });
+    });
+    land(8);
+  }
+
+  /** The lever for that row, or '' (then it is in the bar, or the slide has none). */
+  _renderLeverRow() {
+    return this._simLoad === 'ready' && this._leverOut ? this._worlds.renderLever({ compact: true, strip: true }) : '';
+  }
+
+  /** The scene's CONTROLS bar (buttons, sliders, selects...), plus the world lever
+   *  (simulation.worlds) off a phone, or '' when none of them is showing. The break-it goals go with the
+   *  text instead (_renderBreakIt), so they never squeeze the scene's frame. */
   _renderSimControls(compactControls) {
     let controlsHtml = '';
     // A scene whose controls are all hidden (e.g. beat-locked — see
     // isControlHidden()'s _isBeatLocked() gate) has nothing to put in the
     // bar; skip the wrapper entirely rather than rendering an empty
-    // full-width strip with just its own padding/background showing.
+    // full-width strip with just its own padding/background showing
+    // (except where the room is kept: comicKeepCtrlRoom, below).
     const hasVisibleControl = (ctrls) => ctrls.some((ctrl) =>
       !(typeof this._scene?.isControlHidden === 'function' && this._scene.isControlHidden(ctrl.id)));
-    if (this._sceneClass && this._sceneClass.CONTROLS && hasVisibleControl(this._sceneClass.CONTROLS)) {
-      const controls = this._sceneClass.CONTROLS;
+    const lever = this._scene && !this._leverOut ? this._worlds.renderLever({ compact: compactControls }) : nothing;
+    const hasWorlds = lever !== nothing;
+    // Comic Focus on an upright phone (owner r11, "jerky Next"): a control the beat hides keeps
+    // its room, unseen and inert, so the bar (and the panel above it) never changes size.
+    const keep = comicKeepCtrlRoom(this) && !!this._sceneClass?.CONTROLS?.length;
+    const anyShown = !!(this._sceneClass && this._sceneClass.CONTROLS && hasVisibleControl(this._sceneClass.CONTROLS));
+    const showControls = anyShown || keep;
+    if (showControls || hasWorlds) {
+      const controls = showControls ? this._sceneClass.CONTROLS : [];
 
       const renderedItems = controls.map(ctrl => {
         const isHidden = typeof this._scene?.isControlHidden === 'function' ? this._scene.isControlHidden(ctrl.id) : false;
-        if (isHidden) return html``;
+        if (isHidden && !keep) return html``;
+        if (isHidden) return html`<div class="cb-ctrl-kept" inert aria-hidden="true">${this._renderSimControl(ctrl, controls, compactControls)}</div>`;
+        return this._renderSimControl(ctrl, controls, compactControls);
+      });
 
+      controlsHtml = html`
+        <div class="cb-sim-controls ${compactControls ? 'compact' : ''} ${anyShown || hasWorlds ? '' : 'all-kept'}" ?inert=${!anyShown && !hasWorlds} aria-hidden=${anyShown || hasWorlds ? nothing : 'true'}>
+          ${lever}
+          ${renderedItems}
+        </div>
+      `;
+    }
+
+    return controlsHtml;
+  }
+
+  /** One control of the scene's bar (_renderSimControls). */
+  _renderSimControl(ctrl, controls, compactControls) {
         if (ctrl.type === 'button') {
           const isActive = this._scene?.mode === ctrl.id;
           const isDisabled = typeof this._scene?.isControlDisabled === 'function' ? this._scene.isControlDisabled(ctrl.id) : false;
@@ -3095,7 +3574,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
                     ?disabled="${isDisabled}"
                     @click="${() => {
                       if (isDisabled) return;
-                      this._scene?.onControlChange(ctrl.id, true);
+                      this._sendControl(ctrl.id, true);
                       this.requestUpdate();
                       if (ctrl.id === 'reset') {
                         const sliders = this.shadowRoot.querySelectorAll('.cb-sim-range');
@@ -3129,7 +3608,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
                      @input="${(e) => {
                        const display = this.shadowRoot.getElementById(valId);
                        if (display) display.textContent = `${e.target.value}${ctrl.suffix ?? ''}`;
-                       this._scene?.onControlChange(ctrl.id, e.target.value);
+                       this._sendControl(ctrl.id, e.target.value);
                        // A scene may refuse or snap the value: the thumb and its label go where the scene went.
                        const held = this._scene?.getControlValue?.(ctrl.id);
                        if (held != null && Number(held) !== Number(e.target.value)) {
@@ -3149,7 +3628,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
             <div class="cb-sim-slider-row">
               <label class="cb-sim-slider-label">${ctrl.label || ctrl.id}</label>
               <select id="${ctrl.id}" class="cb-sim-field"
-                      @change="${(e) => this._scene?.onControlChange(ctrl.id, e.target.value)}">
+                      @change="${(e) => this._sendControl(ctrl.id, e.target.value)}">
                 ${(ctrl.options || []).map(opt => html`
                   <option value="${optValue(opt)}" .selected="${cur !== undefined && String(optValue(opt)) === String(cur)}">${optLabel(opt)}</option>
                 `)}
@@ -3166,7 +3645,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
               <input id="${ctrl.id}" type="number" min="${ctrl.min ?? ''}" max="${ctrl.max ?? ''}" step="${ctrl.step ?? 1}"
                      placeholder="${ctrl.placeholder ?? ''}" .value="${controlCurrent(this._scene, ctrl) ?? ''}"
                      class="cb-sim-field number"
-                     @change="${(e) => this._scene?.onControlChange(ctrl.id, e.target.value)}"
+                     @change="${(e) => this._sendControl(ctrl.id, e.target.value)}"
                      @keydown="${(e) => { if (e.key === 'Enter') e.target.blur(); }}">
               ${ctrl.suffix ? html`<span class="cb-sim-suffix">${ctrl.suffix}</span>` : ''}
             </div>
@@ -3174,19 +3653,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         }
         // toggle / checkbox / segmented: one shared renderer (simulationHost.js).
         return renderExtendedControl(
-          ctrl, this._scene, (id, v) => this._scene?.onControlChange(id, v), () => this.requestUpdate(),
+          ctrl, this._scene, (id, v) => this._sendControl(id, v), () => this.requestUpdate(),
           typeof this._scene?.isControlDisabled === 'function' ? this._scene.isControlDisabled(ctrl.id) : false,
           compactControls);
-      });
-
-      controlsHtml = html`
-        <div class="cb-sim-controls ${compactControls ? 'compact' : ''}">
-          ${renderedItems}
-        </div>
-      `;
-    }
-
-    return controlsHtml;
   }
 
   _renderSimulation(simulation) {
@@ -3207,6 +3676,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     const compactControls = widthPx != null && widthPx < 400;
 
     const controlsHtml = this._renderSimControls(compactControls);
+    const leverRow = this._renderLeverRow();
     // The theatre's strip buttons (Viewing options, Full view) in the
     // scrolling-page layout too, so either look can switch back to the split.
     // Classic's fullWidth games keep their plain title strip.
@@ -3225,6 +3695,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         ` : ''}
         ${thHead && this._theatre.optsOpen ? this._theatre.renderOptions() : ''}
         ${comicLensCaption(this)}
+        ${leverRow ? html`<div class="cb-lever-row">${leverRow}</div>` : ''}
         <div class="sim-host-container ${frame === 'none' ? 'sim-host-container--frameless' : this._simSceneClass?.FRAME_STYLE === 'cabinet' ? 'sim-host-container--cabinet' : ''}">
           <div id="sim-canvas-host"></div>
           ${this._simLoad === 'ready' ? '' : html`<media-wait class="cb-sim-wait" kind="simulation" retryable
@@ -3315,10 +3786,16 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // once, above the slide's content, for the whole slide (every layout).
     const top = !!this.narrated && !!this._data?.poeRole;
     this._recapInBody = !top;
-    const body = this._renderBody();
+    const body = html`${this._renderBody()}${this._renderNoSimWhatIf()}`;
     this._recapInBody = true;
     if (!top) return body;
     return html`<div class="cb-narr-recap">${this._renderPoeRecap()}</div>${body}`;
+  }
+
+  /** The no-sim what-if grid (P-085), under the block at its last beat. */
+  _renderNoSimWhatIf() {
+    if (this._whatIf.kind !== 'nosim' || this._step < this._steps.length - 1) return nothing;
+    return html`<div class="cb-whatif-below">${this._whatIf.render()}</div>`;
   }
 
   _renderBody() {
@@ -3451,13 +3928,18 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       const stageW = this._theatre.stageWidth;
       this._activeImageLayout = { layout: 'theatre', widthPx: stageW };
       const dims = this._activeSimDesignDims();
+      const goalsInText = this._theatre.orient === 'wide' || this._theatre.isMax;
       // The recap goes in the text pane: above the frame it is scrolled away
       // behind the sticky header as soon as the theatre lands.
       return html`
         ${this._theatre.render({
-          narration: html`${this._renderPoeRecap()}${this._renderSteps()}`,
+          // A tall theatre (a phone) clamps its text pane to leave the scene room,
+          // so the break-it goals go under the theatre there instead of scrolling
+          // out of sight inside that pane.
+          narration: html`${this._renderPoeRecap()}${this._renderSteps()}${goalsInText ? this._renderBreakIt() : nothing}`,
           title: simulation.title?.en || simulation.title || '',
           controls: this._simLoad === 'ready' ? this._renderSimControls(stageW != null && stageW < 400) : '',
+          lever: this._renderLeverRow(),
           // Q-100b: loader, then the not-saved card if the scene never arrives.
           wait: this._simLoad === 'ready' ? '' : html`<media-wait kind="simulation" retryable
             state=${this._simLoad === 'failed' ? 'missing' : 'loading'}
@@ -3474,6 +3956,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
           // where the height allows, never to poster size.
           maxSceneW: this._theatre.editorial && dims ? dims.w * 1.1 : 0,
         })}
+        ${goalsInText ? nothing : html`<div class="cb-goals-below">${this._renderBreakIt()}</div>`}
       `;
     }
 
@@ -3492,6 +3975,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         ${isFlow ? mediaHtml : ''}
         <div class="cb-text">
           ${this._renderSteps()}
+          ${showImage ? '' : this._renderBreakIt()}
         </div>
         ${!isFlow ? mediaHtml : ''}
       </div>

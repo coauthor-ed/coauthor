@@ -33,7 +33,9 @@
  * Quill sits in the top right corner in both layouts, reacting beside the title
  * rather than on top of the cards. His bubble shows in landscape only: on a phone
  * the objective above and the sub line already say what to do. A look with no
- * mascot draws none, and the title takes the corner back.
+ * mascot draws none, and the title takes the corner back. mountGame's
+ * `mascot: false` leaves him out the same way (the board has its own character,
+ * or the corner is needed): scene.quill is then null, so call it as this.quill?.x().
  *
  * Radius, rim, lip and press come from the look (--look-*, --sim-radius-*), colours
  * from tokens, so the frame draws under every look.
@@ -132,21 +134,22 @@ export function finishGame(scene) {
 /**
  * Writes the board, adds Quill and Check, and refits the frame whenever the content's height changes.
  * @param {DomSimulation} scene a GameBoard
- * @param {{html: string, css?: string, onResize?: Function, check?: string|false|{label?: string, in?: string}}} o
+ * @param {{html: string, css?: string, onResize?: Function, check?: string|false|{label?: string, in?: string}, mascot?: boolean}} o
  * @returns {HTMLButtonElement|null} the Check button
  */
-export function mountGame(scene, { html, css = '', onResize = null, check = 'Check my answer' }) {
+export function mountGame(scene, { html, css = '', onResize = null, check = 'Check my answer', mascot = true }) {
   // mini-game@1 binds the host's whole style attribute to --mg-sim-aspect. A scene whose
   // aspect is not 1.5 changes that value, Lit rewrites the attribute, and the look's
   // --look-* properties (set on the host by DomSimulation.setup) are lost, which empties
   // --sim-border and --sim-lift. The scale wrap is ours, so the look goes there as well.
   useLook(scene._scaleWrap);
   scene.render({ html, css: SimMascotDom.styles() + GAME_FRAME_CSS + css, ui: false });
-  if (lookOf().mascot) scene._scaleWrap?.classList.add('gm-quill');
+  const withQuill = mascot !== false && !!lookOf().mascot;
+  if (withQuill) scene._scaleWrap?.classList.add('gm-quill');
   // Chips on a series/accent fill read --sim-ink-on-N; without this they fall back to bg-deep
   // (light text on a light tile). GameBoard.refreshTheme re-runs it on a theme change.
   applyToneInks(scene.root);
-  scene.quill = SimMascotDom.mount(scene.root, { x: (scene.constructor.WIDTH ?? GAME_W) - 46, y: 88, height: 60, flip: true, bubbleSide: 'left' });
+  scene.quill = mascot === false ? null : SimMascotDom.mount(scene.root, { x: (scene.constructor.WIDTH ?? GAME_W) - 46, y: 88, height: 60, flip: true, bubbleSide: 'left' });
   const content = scene.root.firstElementChild;
   const opt = typeof check === 'string' ? { label: check } : check;
   let btn = null;
@@ -239,6 +242,7 @@ const SORT_CSS = `
  *   static CARDS  [{ id, html, chip, aria, answer }] (answer = a bin id)
  *   static BINS   [{ id, label }]
  *   static LINE   Quill's first line
+ *   static MASCOT false: no Quill (mountGame's mascot: false)
  *   static CSS    the game's own CSS
  *   wrongHint(card) -> the hint for the first misplaced card
  *
@@ -251,6 +255,7 @@ export class SortBoard extends GameBoard {
   static CARDS = [];
   static BINS = [];
   static LINE = '';
+  static MASCOT = true;
   static CSS = '';
 
   constructor(container, config) {
@@ -264,6 +269,7 @@ export class SortBoard extends GameBoard {
     await super.setup();
     const C = this.constructor;
     mountGame(this, {
+      mascot: C.MASCOT !== false,
       css: SORT_CSS + C.CSS,
       html: `
         <div class="gm sb ${C.KEY}">
@@ -289,7 +295,7 @@ export class SortBoard extends GameBoard {
     this.root.querySelectorAll('.card').forEach((el) => onTap(el, () => this._tapCard(el.dataset.id)));
     this.root.querySelectorAll('.bin').forEach((el) => onTap(el, () => this._tapBin(el.dataset.bin)));
     this._render();
-    this.quill.speak(C.LINE, 5200);
+    this.quill?.speak(C.LINE, 5200);
   }
 
   _tapCard(id) {

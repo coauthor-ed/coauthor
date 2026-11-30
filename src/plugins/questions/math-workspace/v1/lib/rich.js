@@ -6,8 +6,12 @@ import { mathSpan } from './field.js';
  * notes). Text parts go through Lit text bindings (auto-escaped); math parts
  * become MathLive math-span elements. A per-string cache keeps the same
  * element across re-renders, since a math-span renders once on connect.
+ * Pass the rendering element as `owner`: the cache is then per owner, so two
+ * items on one page with the same text never steal each other's math-span
+ * (one DOM node can sit in one place only; the other copy went blank).
  */
-const cache = new Map();
+const shared = new Map();
+const owned = new WeakMap();
 
 export function loc(v) {
   if (v == null) return '';
@@ -15,9 +19,14 @@ export function loc(v) {
   return v.en || '';
 }
 
-export function rich(value, key = '') {
+export function rich(value, key = '', owner = null) {
   const s = loc(value);
   if (!s.includes('$')) return s;
+  let cache = shared;
+  if (owner && typeof owner === 'object') {
+    cache = owned.get(owner);
+    if (!cache) { cache = new Map(); owned.set(owner, cache); }
+  }
   const parts = s.split(/(\$[^$]+\$)/g).filter(Boolean);
   return html`${parts.map((p, i) => {
     if (p.startsWith('$') && p.endsWith('$') && p.length > 2) {

@@ -40,11 +40,28 @@
  *   drawMenu(ctx, c, t, u)  a whole custom menu (u: attract progress 0..1);
  *   menuDemo(ctx, c, t, u)  or just the sample row of the default menu
  *   endDecor(ctx, c, t)  drawn over the end card (a cheering mascot)
+ *   mixupLine(m) -> string | null  one end-card line per mix-up (m: { name, said, answer, item });
+ *                   null keeps the default "name: not <said> - <answer>"
  *   mascotSpot() -> { x, y, h, flip?, lookAt? } | null  where Quill stands during play (feet at
  *                   x, y; h his height); null keeps him off the field. An archetype that needs him
  *                   at its own layer calls this.drawMascot(ctx, c, t, spot) inside drawPlay instead.
  *   static OWN_MASCOT  true when the game stands its own mascot on the stage (Quill's Catch):
  *                   the base draws none and the game sends no cues
+ *
+ * A course's own world and hosts (course hooks; with none, every game looks as below):
+ *   static OWN_WORLD  true: this class's drawWorld is a whole world the set stands on, so arcadeWorld()
+ *                   stays on and each archetype draws its set pieces through the hooks below (not the
+ *                   flat fallback). drawFloe(ctx, c, t, y) is the floor at floeY() (default the ice shelf).
+ *   set pieces, one per archetype (default: the polar ones): Sort drawBin / drawBelt, Judge drawDoor,
+ *                   Match drawTarget, Order drawRail / drawRailMount, Route drawTrack / drawSide / drawRunner
+ *                   (see each archetype's header).
+ *   castHost(where) -> null | false | host   who stands in Quill's spot: where is 'menu' (beside PLAY),
+ *                   'field' (mascotSpot), 'why' (beside the why card), 'end' (beside the end card).
+ *                   null: the kit's Quill (when the look has a mascot); false: nobody; a host is a still
+ *                   cutout the base moves (drawCast): { moods: { idle: ref, ... }, size?, ax?, ay?, top?,
+ *                   flip?, crown?, say?, front? }. Moods it may ask for, each falling back to the next
+ *                   given: walk, happy, cheer, wrong, slip, wind (field); menu; why, whySlip; won, lost
+ *                   (CAST_FALLBACK). One idle image is enough: motion carries the mood.
  *
  * Quill (SimQuill, the app's own bird) is in every game under a look with a mascot: on the menu with
  * a bubble, on the field (mascotSpot), beside the why card explaining, and on the end card cheering
@@ -62,7 +79,8 @@
  * he waddles in during the 3-2-1-GO countdown (static INTRO_S; play and input wait for it), jumps
  * and spins on every 5th in a row, covers his eyes after a wrong try, belly-flops on a slip with a
  * heart breaking over him, wears a crown in the boss round and leans into the wind when the pace
- * steps up. Signs pop over the field in the Catch sign's style (banner(): COMBO x5, SPEED UP!,
+ * steps up. Signs pop over the field in the Catch sign's style (banner(): COMBO x5 (CONFIG.streakLabel
+ * renames the word, e.g. 'STREAK' in a combinatorics course; one value in the course's deck file), SPEED UP!,
  * BONUS x2, BOSS ROUND); the score rolls up with a pop; the end card gives a verdict (CLEARED! /
  * PERFECT! / GAME OVER), the stars land one by one, the score counts up and a NEW BEST! ribbon
  * drops. In a lesson the block frames the canvas in the landing page's cabinet (static FRAME_STYLE).
@@ -80,7 +98,7 @@ import { lookOf } from './lookProfile.js';
 import { emitFind, emitSolved, canvasPoint } from './SimFind.js';
 import {
   W, H, pill, rr, font, mix, alpha, darken, lighten, drawBackdrop, drawDepth, drawVignette,
-  drawFace, star, sparkle, speechBubble, outBack, clamp, luma, mulberry32, drawShadow, COLOR_TOKEN_MAP,
+  drawFace, star, sparkle, speechBubble, outBack, clamp, luma, mulberry32, drawShadow, COLOR_TOKEN_MAP, contrast,
 } from './SimLook.js';
 import { QUILL_COLOR_MAP, drawQuill, quillBox } from './SimQuill.js';
 
@@ -95,6 +113,7 @@ const GO_S = 0.5;             // the last part of the countdown: GO! shows while
 export const ARCADE_COLOR_MAP = {
   cta:        ['--landing-cta',     '#ff7d5c'],
   ctaLip:     ['--landing-cta-lip', '#b9442b'],
+  onCta:      ['--landing-on-cta',  '#2b1020'],
   seaShallow: ['--sim-sea-shallow', '#2bb3c9'],
   seaDeep:    ['--sim-sea-deep',    '#164a86'],
   ice:        ['--sim-ice',         '#cfeaff'],
@@ -112,6 +131,8 @@ export class ArcadeScene extends SimScene {
   static ATTRACT_S = 0;
   /** The game stands its own mascot on the stage, so the look sends none. */
   static OWN_MASCOT = false;
+  /** This class's drawWorld is a whole world the archetype's set pieces stand on (see the header). */
+  static OWN_WORLD = false;
   /** Seconds of 3-2-1-GO before a run (0: none; a game with its own opening banner sets 0). */
   static INTRO_S = 2.2;
   /** The lesson block frames the canvas in the landing page's cabinet (content-block@1). */
@@ -139,11 +160,11 @@ export class ArcadeScene extends SimScene {
   }
 
   /** True when a mascot stands inside the canvas (the game's own, or the kit's Quill): no cues go out. */
-  ownsMascot() { return this.constructor.OWN_MASCOT || !!lookOf().mascot; }
+  ownsMascot() { return this.constructor.OWN_MASCOT || !!lookOf().mascot || CAST_SPOTS.some((w) => this.castHost(w)); }
   /** The kit's Quill is drawn (a look with a mascot, and the game has none of its own). */
   _kitQuill() { return !this.constructor.OWN_MASCOT && !!lookOf().mascot; }
   /** The arcade's own world is on: the base paints Quill's polar scene (not under a flat look, not for a game with its own world). */
-  arcadeWorld() { return lookOf().backdrop === 'world' && this.drawWorld === ArcadeScene.prototype.drawWorld; }
+  arcadeWorld() { return lookOf().backdrop === 'world' && (this.constructor.OWN_WORLD || this.drawWorld === ArcadeScene.prototype.drawWorld); }
   /** Where the ice shelf starts (design px): the floor the game's set and Quill stand on. An archetype sets it per skin. */
   floeY() { return 440; }
 
@@ -206,6 +227,13 @@ export class ArcadeScene extends SimScene {
     return Math.min(1, this._menuT / s);
   }
 
+  /** Milliseconds of known finite motion still to come (the menu's attract demo), for a tool that waits for rest
+   *  (shoot's settle reads it every poll, so a subclass that holds before the demo is still waited out). */
+  restMs() {
+    const s = this.constructor.ATTRACT_S;
+    return this.phase === 'menu' && s ? Math.ceil((1 - this.attractU()) * s * 1000) : 0;
+  }
+
   _reduced() { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
   // -- archetype hooks (defaults) --------------------------------------------------
@@ -220,6 +248,8 @@ export class ArcadeScene extends SimScene {
   movePlay() { return false; }
   keyPlay() { return false; }
   mascotSpot() { return null; }
+  /** Who stands in Quill's spot (see the header): null the kit's Quill, false nobody, or a cast host. */
+  castHost() { return null; }
 
   // -- run lifecycle ------------------------------------------------------------------
   startRun() {
@@ -261,7 +291,7 @@ export class ArcadeScene extends SimScene {
     q.won = r.won;
     if (r.won) {
       q.face = 'happy'; q.faceT = 0; q.joy = 1;
-      const side = !this.phoneUi() && this._kitQuill();
+      const side = !this.phoneUi() && this._hostAt('end');
       this.celebrate(side ? 78 : W / 2, side ? 400 : 60, 40);   // the pop bursts from Quill beside the end card (or over it)
       if (!this.ownsMascot()) {
         emitSolved({ companion: null, attempts: this._attempts, score: r.score, top: !r.mixups.length, host: this.container, ...canvasPoint(this, W / 2, 96) });
@@ -319,7 +349,7 @@ export class ArcadeScene extends SimScene {
       q.face = 'heart'; q.faceT = 2; q.showerT = 0;
       this.banner('BONUS x2', this.colors.s4, { sub: 'double points for a while' });
       if (!this.ownsMascot()) emitFind({ ...canvasPoint(this, W / 2, HUD_H + 70), host: this.container, thing: { vague: true }, small: true });
-    } else if (r.streak > 0 && r.streak % 5 === 0) this.banner(`COMBO x${r.streak}`, this.colors.warning);
+    } else if (r.streak > 0 && r.streak % 5 === 0) this.banner(`${this.cfg.streakLabel || 'COMBO'} x${r.streak}`, this.colors.warning);
     const gain = (10 + Math.min(r.streak, 6) * 2) * (r.bonus > 0 ? 2 : 1) * (item && this.isBoss(item) ? 2 : 1);
     r.score += gain;
     r.scoreT = this.clock;
@@ -406,7 +436,21 @@ export class ArcadeScene extends SimScene {
   _mixup(info) {
     const name = info.item ? itemName(info.item) : '';
     const key = `${name}|${info.said}`;
-    if (!this.run.mixups.some((m) => m.key === key)) this.run.mixups.push({ key, name, said: info.said, answer: info.answer });
+    if (!this.run.mixups.some((m) => m.key === key)) this.run.mixups.push({ key, name, said: info.said, answer: info.answer, item: info.item });
+  }
+
+  /**
+   * One end-card line per mix-up. m: { name, said, answer, item }. Default "name: not <said> - <answer>" (the name is
+   * not said twice when the answer starts with it). Override to word it your way ("candle flame breaks GROWS");
+   * return null or '' to keep the default for that line.
+   */
+  mixupLine(m) { return null; }
+
+  _mixupLine(m) {
+    const own = this.mixupLine(m);
+    if (own) return String(own);
+    const ans = m.name && String(m.answer || '').startsWith(m.name) ? String(m.answer).slice(m.name.length).trim() : m.answer;
+    return m.name ? `${m.name}: not ${m.said} - ${ans}` : `not ${m.said} - ${ans}`;
   }
 
   _openWhy(info) {
@@ -498,6 +542,21 @@ export class ArcadeScene extends SimScene {
   /** A size in design px, n in CSS px on this screen when that is bigger: uiPx(13) is 27 at 390. */
   uiPx(design, n = 13) { return this.phoneUi() ? Math.max(design, Math.ceil(n * this._scr)) : design; }
 
+  /** The design px that shows as n CSS px on this screen, at any scale (P-108: the 14 px floor for words a player reads). */
+  cssPx(n = 14) { return Math.ceil(n * (this._scr || 1) - 1e-6); }
+
+  /**
+   * Popups never pile up (P-108): a new chip replaces the live one in its slot (o.slot, default 'pop': the "+N"
+   * chips), so fast answers show one chip, not a stack. A chip on its own looks as before.
+   */
+  floatText(text, x, y, o = {}) {
+    const slot = o.slot ?? 'pop', k = this._k;
+    if (k?.floats) k.floats = k.floats.filter((f) => f.slot !== slot);
+    super.floatText(text, x, y, o);
+    const f = k?.floats?.[k.floats.length - 1];
+    if (f) f.slot = slot;
+  }
+
   draw(ctx, c, t) {
     this._hits = [];
     this._mascotDrawn = false;
@@ -538,8 +597,11 @@ export class ArcadeScene extends SimScene {
       return;
     }
     drawPolarSky(ctx, c, t);
-    drawIceShelf(ctx, c, t, this.floeY());
+    this.drawFloe(ctx, c, t, this.floeY());
   }
+
+  /** The floor the set and the host stand on, from y down (default: the ice shelf). */
+  drawFloe(ctx, c, t, y) { drawIceShelf(ctx, c, t, y); }
 
   /** The countdown over the field: 3, 2, 1 pop in gold, GO! in green as play begins. */
   _drawCountdown(ctx, c) {
@@ -584,12 +646,28 @@ export class ArcadeScene extends SimScene {
     const u = b.t / b.dur;
     const k = u < 0.2 ? (this._reduced() ? 1 : outBack(u / 0.2)) : u > 0.82 ? 1 - (u - 0.82) / 0.18 : 1;
     const phone = this.phoneUi();
-    const px = this.uiPx(b.sub ? 34 : 38, phone ? 20 : 24);
+    let px = this.uiPx(b.sub ? 34 : 38, phone ? 20 : 24);
+    let h = b.sub ? this.uiPx(92, 70) : this.uiPx(76, 56);
+    // An archetype may keep the sign in a band clear of its play (signZone(): { y0, y1 }, e.g. above a belt): the
+    // card shrinks to fit the band, pop included, and the words with it.
+    // A zone may also bound it sideways (x0, x1), e.g. left of a corner preview card; the words shrink to fit.
+    const zone = this.signZone?.(h);
+    let y0 = 150;
+    if (zone) {
+      const room = zone.y1 - zone.y0 - 20;
+      if (h > room) { px *= room / h; h = room; }
+      y0 = zone.y0 + (room - h) / 2;
+    }
+    const zx0 = zone?.x0 ?? 20, zx1 = zone?.x1 ?? W - 20;
+    const sk = h / (b.sub ? this.uiPx(92, 70) : this.uiPx(76, 56));
     ctx.save();
     ctx.globalAlpha = clamp(k, 0, 1);
     ctx.font = font(c, 800, px, true);
-    const w = Math.min(W - 40, Math.max(380, ctx.measureText(b.text).width + 80));
-    const h = b.sub ? this.uiPx(92, 70) : this.uiPx(76, 56), x = (W - w) / 2, y = 150 + (1 - k) * 20;
+    const tw = ctx.measureText(b.text).width;
+    if ((zone?.x0 != null || zone?.x1 != null) && tw + 48 > zx1 - zx0) px *= (zx1 - zx0 - 48) / tw;
+    ctx.font = font(c, 800, px, true);
+    const w = Math.min(zx1 - zx0, Math.max(Math.min(380, zx1 - zx0), ctx.measureText(b.text).width + 80));
+    const x = zx0 + (zx1 - zx0 - w) / 2, y = y0 + (1 - k) * 20, cx = x + w / 2;
     const L = lookOf(), r = 24 * L.radius;
     if (L.lip > 0) { ctx.fillStyle = darken(b.col, 0.4); rr(ctx, x, y + 6, w, h, r); ctx.fill(); }
     ctx.fillStyle = c.bgSurface; rr(ctx, x, y, w, h, r); ctx.fill();
@@ -597,13 +675,13 @@ export class ArcadeScene extends SimScene {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (b.sub) {
-      ctx.font = font(c, 800, this.uiPx(15, 12));
+      ctx.font = font(c, 800, this.uiPx(15, 12) * Math.max(0.8, sk));
       ctx.fillStyle = c.labelMuted;
-      ctx.fillText(b.sub.toUpperCase(), W / 2, y + 24);
+      ctx.fillText(b.sub.toUpperCase(), cx, y + 24 * sk);
     }
     ctx.font = font(c, 800, px, true);
     ctx.fillStyle = c.label;
-    ctx.fillText(b.text, W / 2, y + (b.sub ? 60 : h / 2 + 1));
+    ctx.fillText(b.text, cx, y + (b.sub ? 60 * sk : h / 2 + 1));
     ctx.restore();
     ctx.textAlign = 'left';
   }
@@ -668,25 +746,25 @@ export class ArcadeScene extends SimScene {
     const C = this.constructor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    this.drawKicker(ctx, c, C.KIND.toUpperCase(), W / 2, 44, { size: this.uiPx(13, 11) });
-    const px = this.uiPx(18), wide = W - 56;
+    this.drawKicker(ctx, c, C.KIND.toUpperCase(), W / 2, 44, { size: this.uiPx(13, 14) });
+    const px = this.uiPx(18, 15), wide = W - 56, ink = menuInk(c);
     const title = this.fitText(ctx, c, this.cfg.title, wide, this.uiPx(38, 20), this.uiPx(24, 16), 800, true);
     let y = 76 + title.size / 2;
     this.drawTitle(ctx, c, title, W / 2, y);
     y += title.lines.length * (title.size + 6);
-    const how = this.fitText(ctx, c, this.cfg.how || C.HOW, wide, px, this.uiPx(14, 12), 700, false, 3);
+    const how = this.fitText(ctx, c, this.cfg.how || C.HOW, wide, px, this.uiPx(14, 14), 700, false, 3);
     y += 2 + how.size / 2;
     ctx.font = font(c, 700, how.size);
-    ctx.fillStyle = c.labelMuted;
-    how.lines.forEach((l) => { ctx.fillText(l, W / 2, y); y += how.size + 6; });
+    ctx.fillStyle = ink.how;
+    how.lines.forEach((l) => { haloText(ctx, c, l, W / 2, y); y += how.size + 6; });
     const text = this.cfg.relaxed ? 'Practice mode: no lives. Every mix-up shows why.' : 'A wrong answer breaks your streak. Letting one slip costs a heart.';
-    const rule = this.fitText(ctx, c, text, wide, px, this.uiPx(14, 12), 700, false, 2);
+    const rule = this.fitText(ctx, c, text, wide, px, this.uiPx(14, 14), 700, false, 2);
     y += 4;
     ctx.font = font(c, 700, rule.size);
-    ctx.fillStyle = mix(c.labelMuted, c.accent, 0.4);
-    rule.lines.forEach((l) => { ctx.fillText(l, W / 2, y); y += rule.size + 6; });
+    ctx.fillStyle = ink.rule;
+    rule.lines.forEach((l) => { haloText(ctx, c, l, W / 2, y); y += rule.size + 6; });
     this._button(ctx, c, 'start', 'PLAY', W / 2 - 30, 446, 340, this.uiPx(58, 44), this.ctaColor(c), t, { arrow: true });
-    if (this.best) pill(ctx, c, `best ${this.best}`, W / 2 - 30, 500, { bg: c.warning, size: this.uiPx(14, 11) });
+    if (this.best) pill(ctx, c, `best ${this.best}`, W / 2 - 30, 500, { bg: c.warning, size: this.uiPx(14, 14) });
     this.drawMenuQuill(ctx, c, t, { x: 598, y: 494, h: 112 });
     ctx.textAlign = 'left';
   }
@@ -698,47 +776,74 @@ export class ArcadeScene extends SimScene {
     const x0 = 40, colW = 420;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    this.drawKicker(ctx, c, C.KIND.toUpperCase(), x0, 72, { align: 'left' });
+    const px14 = this.cssPx(14), ink = menuInk(c);
+    this.drawKicker(ctx, c, C.KIND.toUpperCase(), x0, 72, { align: 'left', size: Math.max(13, px14) });
     const title = this.fitText(ctx, c, this.cfg.title, colW, 42, 26, 800, true);
     let y = 102 + title.size / 2;
     this.drawTitle(ctx, c, title, x0, y, { align: 'left' });
     y += title.lines.length * (title.size + 6) + 10;
-    const how = this.fitText(ctx, c, this.cfg.how || C.HOW, colW, 17, 14, 700, false, 3);
+    const how = this.fitText(ctx, c, this.cfg.how || C.HOW, colW, Math.max(17, px14), Math.max(14, px14), 700, false, 3);
     ctx.font = font(c, 700, how.size);
-    ctx.fillStyle = c.labelMuted;
+    ctx.fillStyle = ink.how;
     ctx.textAlign = 'left';
-    how.lines.forEach((l) => { ctx.fillText(l, x0, y + how.size / 2); y += how.size + 6; });
+    how.lines.forEach((l) => { haloText(ctx, c, l, x0, y + how.size / 2); y += how.size + 6; });
     const ruleText = this.cfg.relaxed ? 'Practice mode: no lives. Every mix-up shows why.' : 'A wrong answer only breaks your streak. Letting one slip costs a heart.';
-    const rule = this.fitText(ctx, c, ruleText, colW, 15, 13, 700, false, 2);
+    const rule = this.fitText(ctx, c, ruleText, colW, Math.max(15, px14), Math.max(13, px14), 700, false, 2);
     y += 6;
     ctx.font = font(c, 700, rule.size);
-    ctx.fillStyle = mix(c.labelMuted, c.accent, 0.4);
-    rule.lines.forEach((l) => { ctx.fillText(l, x0, y + rule.size / 2); y += rule.size + 5; });
+    ctx.fillStyle = ink.rule;
+    rule.lines.forEach((l) => { haloText(ctx, c, l, x0, y + rule.size / 2); y += rule.size + 5; });
     const playY = Math.max(424, y + 48);
     this._button(ctx, c, 'start', 'PLAY', x0 + 110, playY, 220, 60, this.ctaColor(c), t, { arrow: true });
-    if (this.best) pill(ctx, c, `best ${this.best}`, x0 + 244, playY, { bg: c.warning, align: 'left', size: 14 });
-    // the cabinet's blinking invitation under the button
-    if (playY + 56 < H - 10 && (this._reduced() || (this._menuT % 1.3) < 0.85)) {
-      ctx.font = font(c, 800, 12);
-      ctx.fillStyle = alpha(c.gold, 0.9);
+    if (this.best) pill(ctx, c, `best ${this.best}`, x0 + 244, playY, { bg: c.warning, align: 'left', size: Math.max(14, px14) });
+    // the cabinet's blinking invitation under the button: gold, outlined in deep gold so it reads on any world (P-108)
+    const hintPx = Math.max(12, px14);
+    if (playY + 44 + hintPx < H - 6 && (this._reduced() || (this._menuT % 1.3) < 0.85)) {
+      ctx.font = font(c, 800, hintPx);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = darken(c.gold, 0.72);
+      ctx.lineWidth = Math.max(2.5, hintPx * 0.2);
+      spacedText(ctx, 'PRESS PLAY TO START', x0 + 2, playY + 52, 1.9, true);
+      ctx.fillStyle = c.gold;
       spacedText(ctx, 'PRESS PLAY TO START', x0 + 2, playY + 52, 1.9);
     }
     // the right column: the attract demo or three sample cards, then Quill under them
     const sample = this.menuDemo ? [] : (this.menuSample?.() || []);
     if (this.menuDemo) this.menuDemo(ctx, c, t, this.attractU());
-    sample.slice(0, 3).forEach((it, i) => {
-      const y1 = 82 + i * 58 + Math.sin(this._menuT * 2 + i) * 3;
-      this.drawToken(ctx, c, it, 560, y1, 190, 52, { t, tint: this.menuTint?.(c), tilt: (i - 1) * 0.04 });
+    // 56 tall, 60 apart, 6 px between the two lines of a two-line card: a tilted card's lines keep clear of each other.
+    // P-108: words at the 14 px floor; a name that needs 3 lines gets a taller card, and only the cards that fit show.
+    const floor = Math.max(12, px14), sw = 190 - (16 + 2 * Math.min(56 * 0.36, 26)) - 10;
+    const cards = sample.slice(0, 3).map((it) => {
+      let f = this.fitText(ctx, c, itemName(it), sw, Math.max(18, px14), floor, 800, false, 2);
+      if (f.lines.length <= 2 && f.size >= floor) return { it, f, h: 56 };
+      f = this.fitText(ctx, c, itemName(it), sw, floor, floor, 800, false, 4);
+      return { it, f, h: f.lines.length * (f.size + 6) + 10 };
     });
+    if (cards.every((k) => k.h === 56)) {
+      cards.forEach(({ it }, i) => {
+        const y1 = 80 + i * 60 + Math.sin(this._menuT * 2 + i) * 3;
+        this.drawToken(ctx, c, it, 560, y1, 190, 56, { t, tint: this.menuTint?.(c), tilt: (i - 1) * 0.04, lineGap: 6, minSize: Math.max(12, px14) });
+      });
+    } else {
+      let top = 52;
+      cards.forEach(({ it, f, h }, i) => {
+        if (top + h > 236) return;
+        const y1 = top + h / 2 + Math.sin(this._menuT * 2 + i) * 3;
+        this.drawToken(ctx, c, it, 560, y1, 190, h, { t, tint: this.menuTint?.(c), tilt: (i - 1) * 0.04, lineGap: 6, fit: f });
+        top += h + 4;
+      });
+    }
     this.drawMenuQuill(ctx, c, t, { x: 560, y: 442, h: 160, bubble: true });
     ctx.textAlign = 'left';
   }
 
   /** Quill on the menu: breathing, a wave now and then, a bubble over his head when asked. */
   drawMenuQuill(ctx, c, t, o) {
-    if (!this._kitQuill()) return;
+    const cast = this.castHost('menu');
+    if (cast) { this.drawCast(ctx, c, t, cast, { ...o, where: 'menu', mood: 'menu' }); return; }
+    if (cast === false || !this._kitQuill()) return;
     const T = this._menuT;
     const wave = (T % 7) < 1.4 && !this._reduced() ? Math.sin(((T % 7) / 1.4) * Math.PI) : 0;   // one wave every 7 s
     const br = Math.sin(t * 1.65);
@@ -751,7 +856,7 @@ export class ArcadeScene extends SimScene {
     if (o.bubble) {
       const line = this.best ? `Beat ${this.best}?` : wave > 0 ? 'Hi! Ready?' : 'Tap PLAY!';
       const top = o.y - o.h * 0.94;
-      speechBubble(ctx, c, line, o.x, top - 36, o.x, top + 4, { size: 17 });
+      speechBubble(ctx, c, line, o.x, top - 36, o.x, top + 4, { size: Math.max(17, this.cssPx(14)) });
     }
   }
 
@@ -762,9 +867,12 @@ export class ArcadeScene extends SimScene {
    * over him), the crown of the boss round, the lean into the wind when the pace steps up.
    */
   drawMascot(ctx, c, t, spot = this.mascotSpot()) {
-    if (!spot || this._mascotDrawn || !this._kitQuill()) return;
+    if (!spot || this._mascotDrawn) return;
+    const cast = this.castHost('field');
+    if (!cast && (cast === false || !this._kitQuill())) return;
     if (this.phase !== 'play' && this.phase !== 'pause') return;
     this._mascotDrawn = true;
+    if (cast) { this._drawCastField(ctx, c, t, cast, spot); return; }
     const q = this.q, still = this._reduced();
     const br = Math.sin(t * 1.65);
     const blink = (t % 4.6) > 4.45 ? 1 : 0;
@@ -865,6 +973,108 @@ export class ArcadeScene extends SimScene {
         lean: 0.05, squash: [1 + br * 0.012, 1 - br * 0.015], wingL: 1.5, wingR: -1.5, scarf: Math.sin(t * 2) * 0.08,
       });
     }
+  }
+
+  /** Someone stands at this card spot ('why' | 'end'): a cast host, or the kit's Quill. */
+  _hostAt(where) {
+    const cast = this.castHost(where);
+    return cast ? true : cast === false ? false : this._kitQuill();
+  }
+
+  _drawCardHost(ctx, c, t, x, y, h, mode) {
+    const cast = this.castHost(mode);
+    if (!cast) { this._drawCardQuill(ctx, c, t, x, y, h, mode); return; }
+    const q = this.q;
+    const mood = mode === 'why' ? (this.run?.why?.lostLife ? 'whySlip' : 'why') : q.won ? 'won' : 'lost';
+    const T = q.cheerT || 0, k = Math.max(0, 1 - T / 2.2);
+    const hop = mode === 'end' && q.won && !this._reduced() ? Math.max(0, Math.sin(T * 6)) * 12 * k : 0;
+    if (mode === 'end' && q.won) this._cheerBits(ctx, c, x, y - h * 0.55, T);
+    this.drawCast(ctx, c, t, cast, { x, y, h, where: mode, mood, dy: -hop });
+  }
+
+  /** A cast host on the field: the run's moods as motion on a still (walk in, hop, shake, sink, lean, crown). */
+  _drawCastField(ctx, c, t, cast, spot) {
+    const q = this.q, still = this._reduced();
+    const o = { x: spot.x, y: spot.y, h: spot.h, flip: spot.flip, where: 'field', mood: 'idle', dx: 0, dy: 0, rot: 0, sx: 1, sy: 1, alpha: 1 };
+    const br = still ? 0 : Math.sin(t * 1.65);
+    o.sy = 1 + br * 0.012;
+    if (q.walk > 0 && !still) {
+      const u = 1 - q.walk, e = u * u * (3 - 2 * u);
+      Object.assign(o, { mood: 'walk', dx: (-70 - spot.x - spot.h * 0.4) * (1 - e), dy: -Math.abs(Math.sin(t * 11)) * 5, rot: 0.05 * Math.sin(t * 11) });
+    } else if (q.flop > 0 && !still) {
+      const u = 1 - q.flop;
+      const down = u < 0.25 ? outBack(u / 0.25) : u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+      Object.assign(o, { mood: 'slip', dy: down * spot.h * 0.28, rot: -0.12 * down });
+    } else if (q.spin > 0 && !still) {
+      const u = 1 - q.spin;
+      Object.assign(o, { mood: 'cheer', dy: -Math.sin(u * Math.PI) * 40, rot: Math.sin(u * Math.PI * 2) * 0.12, sx: 1 + Math.sin(u * Math.PI) * 0.06, sy: 1 + Math.sin(u * Math.PI) * 0.06 });
+    } else if (q.hide > 0 && !still) {
+      Object.assign(o, { mood: 'wrong', dx: Math.sin(t * 40) * 4 * Math.min(1, q.hide * 2), rot: -0.05 });
+    } else if (q.face === 'surprised') o.mood = 'wrong';
+    else if (q.face === 'sad') o.mood = 'slip';
+    else if (q.wind > 0 && !still) Object.assign(o, { mood: 'wind', rot: Math.min(1, q.wind) * 0.12 * (spot.flip ? -1 : 1) });
+    else if (q.joy > 0.3 || q.hop > 0) Object.assign(o, { mood: 'happy', dy: still ? 0 : -Math.sin(q.hop * Math.PI) * 12 });
+    if (q.crown) o.crown = true;
+    this.drawCast(ctx, c, t, cast, o);
+    if (q.showerT < 1.25) this._cheerBits(ctx, c, spot.x, spot.y - spot.h * 0.46, q.showerT);
+  }
+
+  /**
+   * A cast host (castHost()) at feet (o.x, o.y), o.h tall as Quill would be: the image for o.mood (falling back,
+   * CAST_FALLBACK), moved only (o.dx, o.dy, o.rot about the anchor, o.sx/sy, o.alpha); never redrawn. cast:
+   *   moods  { idle: ref, ... } bundle media refs (or absolute URLs)    size  the image box per h (1)
+   *   ax, ay the anchor in the image, 0..1 (0.5, 1: bottom middle)      top   the head's top, 0..1 (0.08), for the crown
+   *   flip   mirror it                                                   crown false: no boss crown
+   *   say(where, best) -> text   the menu bubble (default Quill's lines)
+   *   front(ctx, c, x, y, w, where)   drawn after it: what hides a cut-off bust (a sill, a counter)
+   * A course may override drawCast to draw its hosts its own way.
+   */
+  drawCast(ctx, c, t, cast, o) {
+    const img = this._castImage(cast, o.mood || 'idle');
+    const size = (cast.size ?? 1) * o.h, ax = cast.ax ?? 0.5, ay = cast.ay ?? 1;
+    const flip = !!cast.flip !== !!o.flip;
+    const x = o.x + (o.dx || 0), y = o.y + (o.dy || 0);
+    if (img) {
+      const iw = size * (img.naturalWidth / img.naturalHeight || 1);
+      ctx.save();
+      ctx.globalAlpha *= o.alpha ?? 1;
+      ctx.translate(x, y);
+      ctx.rotate(o.rot || 0);
+      ctx.scale((flip ? -1 : 1) * (o.sx || 1), o.sy || 1);
+      ctx.drawImage(img, -ax * iw, -ay * size, iw, size);
+      ctx.restore();
+    }
+    const headY = y - (ay - (cast.top ?? 0.08)) * size;
+    if (o.crown && cast.crown !== false) crown(ctx, c, x, headY + 4, Math.max(9, o.h * 0.1));
+    cast.front?.(ctx, c, o.x, o.y, size, o.where);
+    if (o.bubble) {
+      const line = cast.say?.(o.where, this.best) ?? (this.best ? `Beat ${this.best}?` : 'Tap PLAY!');
+      if (line) speechBubble(ctx, c, line, o.x, headY - 40, o.x, headY, { size: 17 });
+    }
+  }
+
+  _castImage(cast, mood) {
+    for (const m of CAST_FALLBACK[mood] || [mood, 'idle']) {
+      const ref = cast.moods?.[m];
+      if (!ref) continue;
+      const img = /^(https?:|data:|blob:|\/)/.test(ref) ? this._imageUrl(ref) : this._image(ref);
+      if (img) return img;
+    }
+    const ref = cast.moods?.idle;
+    return ref ? (/^(https?:|data:|blob:|\/)/.test(ref) ? this._imageUrl(ref) : this._image(ref)) : null;
+  }
+
+  _imageUrl(url) {
+    if (typeof Image === 'undefined') return null;
+    let e = this._art.get(url);
+    if (!e) {
+      const img = new Image();
+      e = { img, ok: false };
+      img.onload = () => { e.ok = true; this.animateFor?.(300); };
+      img.src = url;
+      this._art.set(url, e);
+    }
+    return e.ok ? e.img : null;
   }
 
   /** The bits of his cheer (the rig's confetti): they fly out from behind him over the first second, then are gone. */
@@ -976,13 +1186,13 @@ export class ArcadeScene extends SimScene {
     ctx.fillRect(0, HUD_H, W, H - HUD_H);
     this.whyHint?.(ctx, c, w);
     const phone = this.phoneUi();
-    const side = !phone && this._kitQuill();
+    const side = !phone && this._hostAt('why');
     const cw = phone ? 648 : 520, ch = phone ? 396 : 250, x = side ? 128 : (W - cw) / 2, y = (phone ? 86 : 120) + (1 - outBack(k)) * 30;
     const cx = x + cw / 2;   // the card's middle: beside Quill it is not the canvas's
     ctx.save();
     ctx.globalAlpha = k;
     cardBox(ctx, c, x, y, cw, ch, w.lostLife ? c.bad : c.warning, side ? { tail: { x: x - 20, y: y + ch - 72 } } : {});
-    if (side) this._drawCardQuill(ctx, c, this.clock, 64, y + ch - 4, 116, 'why');
+    if (side) this._drawCardHost(ctx, c, this.clock, 64, y + ch - 4, 116, 'why');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     pill(ctx, c, w.lostLife ? 'MISSED' : 'MIX-UP', cx, y + (phone ? 8 : 0), { bg: w.lostLife ? c.bad : c.warning, size: this.uiPx(15, 11), display: true });
@@ -1024,13 +1234,13 @@ export class ArcadeScene extends SimScene {
     ctx.fillStyle = alpha(c.bgDeep, 0.82);
     ctx.fillRect(0, 0, W, H);
     const phone = this.phoneUi();
-    const side = !phone && this._kitQuill();
+    const side = !phone && this._hostAt('end');
     const cw = phone ? 648 : side ? 500 : 560, ch = phone ? 448 : 420, x = side ? 150 : (W - cw) / 2, y = phone ? 62 : 70;
     const cx = x + cw / 2;
     const still = this._reduced();
     const T = still ? 9 : this.q.cheerT;   // the card's own clock: the score rolls, the stars land, the ribbon drops
     cardBox(ctx, c, x, y, cw, ch, r.won ? c.good : c.bad);
-    if (side) this._drawCardQuill(ctx, c, t, 78, y + ch - 8, 108, 'end');   // beside the card, clear of it
+    if (side) this._drawCardHost(ctx, c, t, 78, y + ch - 8, 108, 'end');   // beside the card, clear of it
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const acc = r.tries ? r.right / r.tries : 0;
@@ -1079,11 +1289,8 @@ export class ArcadeScene extends SimScene {
     ctx.fillText(mx.length ? 'Look again at:' : 'No mix-ups. Clean run!', cx, listY);
     const btnH = this.uiPx(56, 44), btnY = y + ch - (phone ? 12 + btnH / 2 : 50);
     // one size for the whole list (the longest line sets it, down to a floor); a line still too long ends in an ellipsis
-    // "X: not A - X goes in B" reads as "X: not A - goes in B": the name is not said twice
-    const lines = mx.map((m) => {
-      const ans = m.name && String(m.answer || '').startsWith(m.name) ? String(m.answer).slice(m.name.length).trim() : m.answer;
-      return m.name ? `${m.name}: not ${m.said} - ${ans}` : `not ${m.said} - ${ans}`;
-    });
+    // "X: not A - X goes in B" reads as "X: not A - goes in B": the name is not said twice (mixupLine words it)
+    const lines = mx.map((m) => this._mixupLine(m));
     const maxW = cw - (phone ? 36 : 60), minSize = this.uiPx(13, 11);
     let size = this.uiPx(15, 12);
     ctx.font = font(c, 700, size);
@@ -1112,8 +1319,12 @@ export class ArcadeScene extends SimScene {
     ctx.fillStyle = col;
     rr(ctx, x, y, bw, bh, br); ctx.fill();
     const px = this.uiPx(22, 15);
+    // ink: on the CTA coral, the landing page's own dark ink when it reads better than bgDeep (by day: 7.0:1, not
+    // 2.2:1); by night bgDeep already reads (7.7:1) and stays. Every other button keeps bgDeep.
+    const cta = col === this.ctaColor(c) && c.onCta && contrast(col, c.onCta) > contrast(col, c.bgDeep);
+    const ink = o.ink ?? (cta ? c.onCta : c.bgDeep);
     ctx.font = font(c, 800, px, true);
-    ctx.fillStyle = c.bgDeep;
+    ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (o.arrow) {
@@ -1123,7 +1334,7 @@ export class ArcadeScene extends SimScene {
       ctx.textAlign = 'left';
       ctx.fillText(label, lx, cy + 2);
       const ax = lx + tw + gap + (pulse - 1) * 60, ay = cy + 1;
-      ctx.strokeStyle = c.bgDeep;
+      ctx.strokeStyle = ink;
       ctx.lineWidth = Math.max(2.5, px * 0.14);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -1187,7 +1398,8 @@ export class ArcadeScene extends SimScene {
   /**
    * An item card centred at (cx, cy): art disc on the left, name on the right.
    * The field-guide card look: flat deep fill, a tone rim and a solid tone lip.
-   * item: { name, art?, tone? } or a plain string. o: { glow, scale, alpha, t, tint, label }
+   * item: { name, art?, tone? } or a plain string. o: { glow, scale, alpha, t, tint, label, lineGap (px between two lines, default 2),
+ *   minSize (smallest text px, default 12), fit ({ lines, size } from fitText: drawn as given, no refit) }
    */
   drawToken(ctx, c, item, cx, cy, w, h, o = {}) {
     const name = o.label ?? itemName(item);
@@ -1224,13 +1436,13 @@ export class ArcadeScene extends SimScene {
     if (hasArt) this._drawArt(ctx, c, art, ax, 0, ar, col, o.t ?? 0);
     const tx = hasArt ? ax + ar + 8 : x + 12;
     const tw = w - (tx - x) - 10;
-    const f = this.fitText(ctx, c, name, tw, Math.min(18, h * 0.36), 12, 800, false, o.maxLines ?? 2);
+    const f = o.fit ?? this.fitText(ctx, c, name, tw, Math.max(Math.min(18, h * 0.36), o.minSize ?? 12), o.minSize ?? 12, 800, false, o.maxLines ?? 2);
     ctx.font = font(c, 800, f.size);
     ctx.fillStyle = c.label;
     ctx.textAlign = hasArt ? 'left' : 'center';
     ctx.textBaseline = 'middle';
     const lx = hasArt ? tx : 0;
-    f.lines.forEach((l, i) => ctx.fillText(l, lx, (i - (f.lines.length - 1) / 2) * (f.size + 2)));
+    f.lines.forEach((l, i) => ctx.fillText(l, lx, (i - (f.lines.length - 1) / 2) * (f.size + (o.lineGap ?? 2))));
     ctx.restore();
     ctx.textAlign = 'left';
   }
@@ -1350,6 +1562,15 @@ export function cardBox(ctx, c, x, y, w, h, rim, o = {}) {
   }
   ctx.restore();
 }
+
+/** The spots a host can stand in (castHost(where)). */
+export const CAST_SPOTS = ['menu', 'field', 'why', 'end'];
+/** A cast host's mood, then what stands in for it when the host has no image for it. */
+export const CAST_FALLBACK = {
+  idle: ['idle'], walk: ['walk', 'idle'], happy: ['happy', 'idle'], cheer: ['cheer', 'happy', 'idle'],
+  wrong: ['wrong', 'idle'], slip: ['slip', 'wrong', 'idle'], wind: ['wind', 'idle'], menu: ['menu', 'happy', 'idle'],
+  why: ['why', 'idle'], whySlip: ['whySlip', 'why', 'idle'], won: ['won', 'cheer', 'happy', 'idle'], lost: ['lost', 'idle'],
+};
 
 /** Quill's mood and what he is doing (see drawMascot): timers run 1 -> 0, clocks 0 -> up. */
 function quillState() {
@@ -1584,10 +1805,24 @@ function brokenHeart(ctx, x, y, r, col, u) {
 }
 
 /** Letter-spaced caps, left-aligned at x; returns the width drawn. */
-function spacedText(ctx, text, x, y, gap) {
+function spacedText(ctx, text, x, y, gap, stroke = false) {
   let cx = x;
-  for (const ch of String(text)) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + gap; }
+  for (const ch of String(text)) { if (stroke) ctx.strokeText(ch, cx, y); else ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + gap; }
   return cx - x - gap;
+}
+/** The menu copy's inks (P-108): full label ink for the how line, a touch of accent on the rule line; both 4.5:1 on the worlds. */
+function menuInk(c) {
+  return { how: c.label, rule: luma(c.bgDeep) > 0.5 ? mix(c.label, c.accent, 0.3) : c.label };
+}
+/** Text with a soft page-colour halo under it, so it reads over any sky (P-108): the menu copy. */
+function haloText(ctx, c, text, x, y) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = alpha(c.bgDeep, 0.85);
+  ctx.lineWidth = 4;
+  ctx.strokeText(text, x, y);
+  ctx.restore();
+  ctx.fillText(text, x, y);
 }
 function spacedWidth(ctx, text, gap) {
   let w = 0;

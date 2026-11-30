@@ -3,7 +3,17 @@
  * 
  * Provides basic lifecycle hooks without dictating the render loop (unlike SimulationBase).
  */
+import { EventBus } from '../../core/EventBus.js';
+import { applyWorld, controlValues } from './SceneWorlds.js';
+
 export class InteractiveSceneBase {
+  /**
+   * Counterfactual worlds (Q-135c S3): presets of parameters the scene already draws, e.g.
+   *   static WORLDS = { thomson: { label: { en: 'Thomson atom' }, params: { model: 'pudding' } }, ... }
+   * See SceneWorlds.js for the params rules, break-it goals and the audit.
+   */
+  static WORLDS = null;
+
   /**
    * @param {HTMLElement} container The stable DOM element to mount within
    * @param {object} config Opaque sim-specific configuration
@@ -11,6 +21,42 @@ export class InteractiveSceneBase {
   constructor(container, config = {}) {
     this.container = container;
     this.config = config;
+    // Worlds bookkeeping under one field (scene subclasses claim many short names).
+    this._sceneWorlds = { id: null, seen: {} };
+    const orig = this.onControlChange;
+    if (typeof orig === 'function') {
+      // Remember what the host sent, so worldValues() can answer for scenes without getControlValue().
+      this.onControlChange = (id, value, ...rest) => {
+        this._sceneWorlds.seen[id] = value;
+        return orig.call(this, id, value, ...rest);
+      };
+    }
+  }
+
+  /**
+   * Switch to world `id` from static WORLDS. Default: CONTROLS params go through onControlChange,
+   * other params to applyWorldParams(rest, id) if defined. Returns true when applied.
+   * Override for full control, then call super.setWorld(id) or this.worldChanged(id, params).
+   */
+  setWorld(id, opts = {}) { return applyWorld(this, id, opts); }
+
+  /** The world last applied, or null. */
+  currentWorld() { return this._sceneWorlds?.id ?? null; }
+
+  /** Override (optional) to add values a break-it goal may read; call super and spread it. */
+  worldValues() { return controlValues(this, this._sceneWorlds?.seen); }
+
+  /** Records the world and emits `sim:world` (EventBus + a DOM event on the container). */
+  worldChanged(id, params = {}, source = null) {
+    const from = this._sceneWorlds.id;
+    this._sceneWorlds.id = id;
+    const detail = { world: id, from, params: { ...params }, source, scene: this };
+    try { EventBus.emit('sim:world', detail); } catch { /* never breaks a scene */ }
+    try {
+      if (this.container && typeof CustomEvent === 'function') {
+        this.container.dispatchEvent(new CustomEvent('sim:world', { detail: { world: id, from, params: { ...params }, source }, bubbles: true }));
+      }
+    } catch { /* fake DOM in tests */ }
   }
 
   /** Override: create world/context/initial state once. */

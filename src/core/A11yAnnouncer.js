@@ -4,6 +4,25 @@
  * 
  * Required by accessibility-checklist.md
  */
+import { speakMath } from './speakable.js';
+/**
+ * Text for a live region: drops HTML comments (Focus cue markers such as
+ * <!-- CUE:focus.x --> and any other comment, also an unclosed one at the end)
+ * and collapses white space. Used by announce() itself, so every caller that
+ * passes content text is covered (P-094 item 1). $...$ maths is read as
+ * words (speakMath, strict: "$v^2$" -> "v squared"; P-136 item 10).
+ * @param {unknown} message
+ * @returns {string}
+ */
+export function announceText(message) {
+  const plain = String(message ?? '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<!--[\s\S]*$/, ' ');
+  return speakMath(plain, { strict: true })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 class Announcer {
   constructor() {
     this._container = null;
@@ -36,14 +55,16 @@ class Announcer {
    */
   announce(message, assertive = false) {
     if (!this._container) return;
-    
+    const text = announceText(message);
+    if (!text) return;
+
     this._container.setAttribute('aria-live', assertive ? 'assertive' : 'polite');
     // Clear and set to force voiceover to read repeated identical messages
     this._container.textContent = '';
     
     // A small delay ensures the screen reader registers the DOM change
     setTimeout(() => {
-      this._container.textContent = message;
+      this._container.textContent = text;
     }, 50);
   }
 }

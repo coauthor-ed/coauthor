@@ -1252,3 +1252,32 @@ function renderFocusCallout(rect, focus) {
     <div class="cb-callout cb-callout-${anchor}" style="left:${xPct}%; top:${yPct}%;" aria-hidden="true">${text}</div>
   `;
 }
+
+/**
+ * Opt-in for question plugins that put a companion graph / diagram / setup
+ * sim beside the text (`cb-layout-right/left` + class `q-companion`).
+ * Stacks the visual above the text when the QUESTION is narrow, whatever
+ * the viewport: the practice walk shows the question in a ~550px pane on a
+ * wide screen, where the 60% visual left the stem a ~150px column. Must sit
+ * LAST in a `static styles` array so it beats the side-by-side card rules.
+ */
+export const companionStackStyles = css`
+  :host { container: qbase / inline-size; }
+  @container qbase (max-width: 720px) {
+    .q-companion.q-companion { flex-direction: column; align-items: stretch; }
+    .q-companion.q-companion > .cb-text { flex: none; width: 100%; max-width: none; }
+    .q-companion.q-companion > .q-graph-card,
+    .q-companion.q-companion > .q-diagram-card,
+    .q-companion.q-companion > .q-sim-card {
+      order: -1;
+      flex: none;
+      width: 100%;
+      max-width: 460px;
+      /* stacked on top, it scrolls with the page: the side card's sticky rule
+         (setupSimFitStyles, viewport >600) would pin it over the text */
+      position: static;
+      margin: 0 auto 1rem;
+      box-sizing: border-box;
+    }
+  }
+`;

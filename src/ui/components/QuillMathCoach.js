@@ -29,7 +29,9 @@ import { lineClearScroll } from './coachClear.js';
  * Quill is the helper, not a spectator: he arrives with the question (on
  * lesson:beat-changed) with a short opener, keeps a "Give me a clue" chip
  * ready until the question is solved (tapping Quill does the same), and says
- * every hint the plugin opens. He answers the plugin's math:hello with
+ * every hint the plugin opens. On a phone, while choices wait for a tap
+ * (math:choices) he keeps to a peeking head with no bubble, so nothing
+ * covers them; the plugin writes the clue above them. He answers the plugin's math:hello with
  * math:coach-here, so the plugin leaves its inline hint bubble to him.
  *
  * Part of the Quill look (step E2): the math:* events are the math cue
@@ -38,6 +40,7 @@ import { lineClearScroll } from './coachClear.js';
  * look without it leaves the plugin to show its own hint bubble.
  */
 
+const PHONE_PX = 700;
 const RAIL_MIN_GUTTER = 214;   // px between the lesson column and the edge
 const LOOK_RESET_MS = 1600;
 const LINE_MS = 6500;
@@ -53,6 +56,7 @@ const LINES = {
   stuck: 'Take your time. Want a clue?',
   goalClean: 'Solved without any hints. Well done!',
   goalHelped: 'Solved! Well done. Try the next one with fewer clues.',
+  goalMissed: 'Not this time. Read why that line is the slip, then try the next one.',
   noClue: 'That was my last clue for this step. Read the note under your line, and compare it with the line above.',
   ready: 'I am here if you get stuck. Tap me for a clue.',
 };
@@ -66,6 +70,10 @@ const OPENERS = {
   'solution-set': 'Add each root one at a time. You can type your working too.',
   interval: 'Type the answer, or build it piece by piece. Tap me if you want a clue.',
 };
+
+/** Does the question open with move choices on screen (math-workspace lib/forks.js)? */
+const opensWithMoves = (item) => (item.parts || []).some((p) => (p.shape === 'step-chain' || p.shape === 'two-sided')
+  && Array.isArray(p.moves) && p.moves.some((row) => Array.isArray(row) && row.length));
 
 /** Short praise for a valid step; plain and calm, never over the top. */
 const PRAISE = ['That step works.', 'Good move.', 'Yes, that follows.', 'Neat. Keep going.'];
@@ -113,6 +121,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     _spark: { state: true },
     _idea: { state: true },
     _layout: { state: true },
+    _hushed: { state: true },
   };
 
   static styles = css`
@@ -127,7 +136,9 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     .dock {
       position: fixed;
       z-index: 29;   /* just under the action bar (30): a resting Quill peeks over it */
-      right: var(--space-4);
+      /* Phone landscape: the compact lesson rail owns the right edge
+         (--lesson-chrome-right, 0 elsewhere), Quill stands left of it. */
+      right: calc(var(--lesson-chrome-right, 0px) + var(--space-4));
       bottom: calc(var(--lesson-chrome-bottom, 0px) + var(--space-3));
       display: flex;
       pointer-events: none;
@@ -163,6 +174,10 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     :host([layout='dock'][visible][tucked]) .dock,
     :host([layout='dock'][visible][resting]) .dock { transform: translateY(calc(100% - 34px)); }
     :host([tucked]) .talk { visibility: hidden; }
+    :host([hushed]) .idea, :host([hushed]) .spark { display: none; }
+    /* Resting, he is the clue button: the pill is under the bar, and its
+       top edge must not show over the answer. It stays in the tab order. */
+    :host([resting]) .talk > .chip:not(:focus-visible) { opacity: 0; pointer-events: none; animation: none; }
 
     .talk {
       display: flex;
@@ -178,7 +193,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
       max-width: 196px;
       padding: var(--space-3) var(--space-4);
       background: var(--bubble-fill);
-      color: var(--text-main);
+      color: var(--bubble-text, var(--text-main));   /* comic at night: ink on a paper bubble */
       border: var(--rule-w, 2px) solid var(--bubble-ink);
       border-radius: var(--radius-lg) var(--radius-lg) 6px var(--radius-lg);
       box-shadow: var(--shadow-lg);
@@ -198,7 +213,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
       font-weight: 800;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: var(--text-muted);
+      color: var(--bubble-text, var(--text-muted));
     }
 
     .chip {
@@ -488,6 +503,8 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     this._valid = 0;            // valid steps on this question, for praise pacing
     this._timers = {};
     this._railBlocked = false;
+    this._choices = null;       // { questionId, up }
+    this._hushed = false;
 
     this._on = {
       'math:step-checked': (p) => this._onStep(p),
@@ -499,6 +516,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
       'math:hello': (p) => this._onHello(p),
       'math:mistake': (p) => this._onMistake(p),
       'math:keep-clear': (p) => this._onKeepClear(p),
+      'math:choices': (p) => this._onChoices(p),
       'question:graded': (p) => this._onGraded(p),
       'lesson:beat-changed': (p) => this._onBeat(p),
       'lesson:complete': () => this._reset(),
@@ -507,7 +525,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     for (const [ev, fn] of Object.entries(this._on)) {
       this._on[ev] = (p) => { if (quillStage.active) fn(p); };
     }
-    this._onResize = () => this._pickLayout();
+    this._onResize = () => { this._pickLayout(); this._syncHush(); };
   }
 
   connectedCallback() {
@@ -580,7 +598,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     const y0 = window.scrollY;
     this._later('clear', 460, () => {
       const el = this.renderRoot?.querySelector('.dock');
-      if (!el || !el.offsetWidth || this.hasAttribute('tucked') || !this._line) return;
+      if (!el || !el.offsetWidth || this.hasAttribute('tucked') || this._hushed || !this._line) return;
       const cs = getComputedStyle(document.documentElement);
       const chrome = parseFloat(cs.getPropertyValue('--lesson-chrome-bottom')) || 0;
       const head = parseFloat(cs.getPropertyValue('--lesson-sticky-header-h')) || 0;
@@ -613,13 +631,30 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     this._say('That is a common slip. Read the note under your line.');
   }
 
+  _onChoices(p) {
+    if (!p || p.mode === 'assess') return;
+    this._choices = { questionId: p.questionId, up: !!p.up };
+    this._syncHush();
+  }
+
+  /** Phones, with choices waiting: no bubble and no card (P-059). */
+  _syncHush() {
+    this._hushed = window.innerWidth < PHONE_PX && !!this._active && !!this._choices?.up
+      && this._choices.questionId === this._active.questionId;
+  }
+
+  willUpdate(changed) {
+    super.willUpdate?.(changed);
+    this.toggleAttribute('hushed', this._hushed);
+  }
+
   updated() {
     // Phones: with nothing to say he rests as a peeking head over the action
     // bar, so the dock covers the working only while it is talking.
     // The standing clue chip does not count: a resting Quill is still a clue
     // button (tap him; his "?" badge shows in the peek).
-    const quiet = !this._line && !this._toast;
-    this.toggleAttribute('resting', this._layout === 'dock' && window.innerWidth < 700 && quiet);
+    const quiet = this._hushed || (!this._line && !this._toast);
+    this.toggleAttribute('resting', this._layout === 'dock' && window.innerWidth < PHONE_PX && quiet);
     if (this._layout !== 'dock' || !this._visible) return;
     const h = this.renderRoot.querySelector('.dock')?.offsetHeight;
     if (h) this.style.setProperty('--mwc-dock-h', `${h + 16}px`);
@@ -643,6 +678,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
       this._pickLayout();
     }
     if (p.partId) this._active.partId = p.partId;
+    this._syncHush();
     if (!this._visible) {
       this._visible = true;
       this.setAttribute('visible', '');
@@ -736,8 +772,13 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     this._enter({ questionId: item.id, partId: item.parts?.[0]?.id, mode: item.mode });
     this._valid = 0;
     const shape = item.parts?.[0]?.shape;
-    // Phones: the opener would sit over the keypad, so it is brief there.
-    this._say(OPENERS[shape] || LINES.ready, { ms: window.innerWidth < 700 ? 4500 : 9000 });
+    const phone = window.innerWidth < PHONE_PX;
+    // Phones: with move choices on screen the opener would sit on them and
+    // their card already says what to do, so he arrives as a peeking head
+    // (tap him for a clue). Elsewhere on a phone it is brief: the keypad.
+    // A figure (P-059) is the thing to look at first, so the same there.
+    if (phone && (opensWithMoves(item) || item.diagram)) this._line = null;
+    else this._say(OPENERS[shape] || LINES.ready, { ms: phone ? 4500 : 9000 });
     this._offerHint();
     EventBus.emit('math:coach-here', { questionId: item.id });
   }
@@ -828,6 +869,8 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     this._goalSeen.add(p.questionId);
     this._chip = null;
     this._lean = false;
+    // P-108: a part that ended without being got right (bug-hunt wrong tap) gets no praise and no cheer.
+    if (p.missed) { this._say(LINES.goalMissed, { ms: 5000 }); return; }
     if ((p.hintsUsed ?? 0) > 0) this._say(LINES.goalHelped, { ms: 4000 });
     if ((p.hintsUsed ?? 0) === 0) {
       const ran = this._bird?.perform('cheer');   // cheer = three hops
@@ -870,6 +913,7 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
     this._visible = false;
     this.removeAttribute('visible');
     this._active = null;
+    this._hushed = false;
     this._line = null;
     this._chip = null;
     this._toast = null;
@@ -889,11 +933,11 @@ export class QuillMathCoach extends LessonModeMixin(LitElement) {
   // ---- render ---------------------------------------------------------
 
   render() {
-    const l = this._line;
+    const l = this._hushed ? null : this._line;
     return html`
       <div class="dock">
         <div class="talk">
-          ${this._toast ? html`
+          ${this._toast && !this._hushed ? html`
             <div class="card" role="status">
               <div class="kicker">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1l2 4.6 5 .5-3.8 3.3 1.1 4.9L8 11.8 3.7 14.3l1.1-4.9L1 6.1l5-.5z"/></svg>

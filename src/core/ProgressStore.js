@@ -1,6 +1,7 @@
 import { openDB } from 'idb';
 import { runMigrations } from './migrations/migrationRunner.js';
 import { EventBus } from './EventBus.js';
+import { isOpaqueOrigin } from './runtimeEnv.js';
 
 const DB_VERSION = 16; // bump on every schema change
 
@@ -8,6 +9,40 @@ const DB_VERSION = 16; // bump on every schema change
 export const TEACHER_OWNER = 'teacher';
 
 let dbPromise = null;
+let _stateless = false;
+
+function createNoopDB() {
+  const noopStore = {
+    get: async () => undefined,
+    getAll: async () => [],
+    getAllFromIndex: async () => [],
+    put: async () => undefined,
+    add: async () => undefined,
+    delete: async () => undefined,
+    clear: async () => undefined,
+    index: () => ({
+      get: async () => undefined,
+      getAll: async () => [],
+      getAllKeys: async () => [],
+      count: async () => 0,
+    }),
+  };
+  return {
+    get: async () => undefined,
+    getAll: async () => [],
+    getAllFromIndex: async () => [],
+    put: async () => undefined,
+    add: async () => undefined,
+    delete: async () => undefined,
+    clear: async () => undefined,
+    count: async () => 0,
+    transaction: () => ({
+      store: noopStore,
+      objectStore: () => noopStore,
+      done: Promise.resolve(),
+    }),
+  };
+}
 
 /**
  * Streak day keys for "now": today and yesterday as LOCAL calendar days
@@ -26,10 +61,17 @@ export function streakDays(now = new Date()) {
 }
 
 export const ProgressStore = {
+  /** Forces stateless no-op DB mode (used by tests or preview shells). */
+  setStateless(on) {
+    _stateless = Boolean(on);
+    if (_stateless) dbPromise = null;
+  },
+
   /**
    * Initializes or returns the existing IndexedDB connection.
    */
   async getDB() {
+    if (_stateless || isOpaqueOrigin()) return createNoopDB();
     if (!dbPromise) {
       dbPromise = openDB('CoAuthor', DB_VERSION, {
         // async: migration009 walks/rewrites existing rows and needs to

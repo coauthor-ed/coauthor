@@ -32,9 +32,15 @@ import { esc } from 'simulations/base/SimUi.js';
 import { fmtNum, fracHtml, supHtml } from './SimText.js';
 import { tone as T, chip, fill, stroke, shade, glossOf, cushionCircle } from './SimSvg.js';
 
-import { numberLine, probTrack, fracLabel, powersRuler, powerLabel } from './SimNumberLineSpec.js';
+import {
+  numberLine, probTrack, fracLabel, powersRuler, powerLabel,
+  intervalRaySpec, signBandsSpec, dotStackSpec,
+} from './SimNumberLineSpec.js';
 import { lookOf } from './lookProfile.js';
-export { numberLine, probTrack, fracLabel, powersRuler, powerLabel };
+export {
+  numberLine, probTrack, fracLabel, powersRuler, powerLabel,
+  intervalRaySpec, signBandsSpec, dotStackSpec,
+};
 
 const EPS = 1e-9;
 const col = (t) => (typeof t === 'number' ? T(t) : `var(--sim-${t})`);
@@ -246,3 +252,151 @@ export const POWERS_RULER_CSS = NUMBER_LINE_CSS + `
 .sv-stage .nl-fall { animation: nl-fall 0.75s cubic-bezier(0.45, 0, 0.75, 0.4) both; animation-delay: var(--d, 0s); }
 @keyframes nl-fall { from { translate: 0 calc(-1 * var(--fall, 80px)); opacity: 0.2; } 12% { opacity: 1; } 72% { translate: 0 0; } 86% { translate: 0 -7px; } to { translate: 0 0; } }
 `;
+
+// -- Senior-school extensions: interval rays, wavy-curve sign bands, dot plots -------------------
+
+const f1 = (v) => (+v).toFixed(1);
+
+/**
+ * Draw a linear-inequality interval or ray on number line nl with filled (closed) / hollow (open)
+ * endpoints and infinite ray arrowheads.
+ * @opts tone, lift (0: on the track, or px above), width (8), r (8), text (override chip; false hides), chipLift (36)
+ */
+export function intervalRaySvg(nl, specOrOpts, o = {}) {
+  const spec = specOrOpts && typeof specOrOpts.contains === 'function' ? specOrOpts : intervalRaySpec(specOrOpts);
+  const tone = o.tone ?? spec.tone ?? 1;
+  const c = col(tone);
+  const y = nl.y - (o.lift ?? 0);
+  const w = o.width ?? 8, r = o.r ?? 8;
+  const xa = spec.infLeft ? nl.x0 - 20 : nl.x(Math.max(nl.min, Math.min(nl.max, spec.from)));
+  const xb = spec.infRight ? nl.x1 + 20 : nl.x(Math.max(nl.min, Math.min(nl.max, spec.to)));
+  let svg = '', over = '';
+
+  // Drop guides when lifted above the track
+  if ((o.lift ?? 0) > 6) {
+    if (!spec.infLeft) svg += `<line x1="${f1(xa)}" y1="${f1(nl.y)}" x2="${f1(xa)}" y2="${f1(y)}" ${stroke(c, 2, 'stroke-dasharray:5 4;opacity:0.6')}/>`;
+    if (!spec.infRight) svg += `<line x1="${f1(xb)}" y1="${f1(nl.y)}" x2="${f1(xb)}" y2="${f1(y)}" ${stroke(c, 2, 'stroke-dasharray:5 4;opacity:0.6')}/>`;
+  }
+
+  // Shaded highlight band behind ray
+  svg += `<rect x="${f1(Math.min(xa, xb))}" y="${f1(y - w * 1.1)}" width="${f1(Math.max(4, Math.abs(xb - xa)))}" height="${f1(w * 2.2)}" rx="${f1(w * 1.1)}" ${fill(c, 'opacity:0.18')}/>`;
+  // Solid thick ray bar
+  svg += `<line x1="${f1(xa)}" y1="${f1(y)}" x2="${f1(xb)}" y2="${f1(y)}" ${stroke(c, w)}/>`;
+
+  // Infinite ray arrowheads
+  if (spec.infLeft) {
+    svg += `<path d="M${f1(xa - 14)} ${f1(y)}L${f1(xa + 4)} ${f1(y - 10)}L${f1(xa + 4)} ${f1(y + 10)}Z" ${fill(c)}/>`;
+  }
+  if (spec.infRight) {
+    svg += `<path d="M${f1(xb + 14)} ${f1(y)}L${f1(xb - 4)} ${f1(y - 10)}L${f1(xb - 4)} ${f1(y + 10)}Z" ${fill(c)}/>`;
+  }
+
+  // Open (hollow) or closed (filled) endpoint circles
+  const dot = (px, open) => (open
+    ? `<circle cx="${f1(px)}" cy="${f1(y)}" r="${f1(r)}" style="fill:var(--sim-bg-surface);stroke:${c};stroke-width:3.5"/>`
+    : `<circle cx="${f1(px)}" cy="${f1(y)}" r="${f1(r)}" style="fill:${c};stroke:var(--sim-bg-surface);stroke-width:2.5"/>`);
+  if (!spec.infLeft && spec.from >= nl.min - EPS && spec.from <= nl.max + EPS) svg += dot(xa, spec.openFrom);
+  if (!spec.infRight && spec.to >= nl.min - EPS && spec.to <= nl.max + EPS) svg += dot(xb, spec.openTo);
+
+  const label = o.text !== undefined ? o.text : (spec.label ?? spec.notation);
+  if (label) {
+    const mx = Math.max(nl.rect.x + 68, Math.min(nl.rect.x + nl.rect.w - 68, (xa + xb) / 2));
+    over += chip(label, mx, y - (o.chipLift ?? 34), { tone, size: 'sm' });
+  }
+  return { svg, over };
+}
+
+/**
+ * Draw a wavy-curve +/- derivative sign strip above number line nl (Class 12 monotonicity & extrema).
+ * @opts lift (52), amp (22), posTone ('good'), negTone ('bad'), showExtrema (true), showArrows (true)
+ */
+export function signBandsSvg(nl, spec, o = {}) {
+  const posCol = col(o.posTone ?? 'good');
+  const negCol = col(o.negTone ?? 'bad');
+  const baseY = nl.y - (o.lift ?? 52);
+  const amp = o.amp ?? 22;
+  let svg = '', over = '';
+
+  // Dashed zero baseline for f'(x)
+  svg += `<line x1="${f1(nl.x0 - 12)}" y1="${f1(baseY)}" x2="${f1(nl.x1 + 12)}" y2="${f1(baseY)}" ${stroke('var(--sim-label-muted)', 1.8, 'stroke-dasharray:6 5;opacity:0.6')}/>`;
+
+  // Shaded sign bands + wavy curve lobes
+  let waveD = '';
+  spec.intervals.forEach((iv, i) => {
+    const x0 = iv.from === -Infinity ? nl.x0 - 12 : nl.x(Math.max(nl.min, Math.min(nl.max, iv.from)));
+    const x1 = iv.to === Infinity ? nl.x1 + 12 : nl.x(Math.max(nl.min, Math.min(nl.max, iv.to)));
+    if (x1 - x0 < 2) return;
+    const c = iv.positive ? posCol : negCol;
+    const bandY = iv.positive ? baseY - amp - 6 : baseY;
+    svg += `<rect x="${f1(x0)}" y="${f1(bandY)}" width="${f1(x1 - x0)}" height="${f1(amp + 6)}" rx="4" ${fill(c, 'opacity:0.16')}/>`;
+    const mx = (x0 + x1) / 2;
+    const peakY = iv.positive ? baseY - amp * 1.45 : baseY + amp * 1.45;
+    // Wavy quadratic lobe through interval
+    const seg = i === 0
+      ? `M${f1(x0)} ${f1(iv.positive ? baseY - amp * 0.7 : baseY + amp * 0.7)}Q${f1(mx)} ${f1(peakY)} ${f1(x1)} ${f1(i === spec.intervals.length - 1 ? (iv.positive ? baseY - amp * 0.7 : baseY + amp * 0.7) : baseY)}`
+      : i === spec.intervals.length - 1
+        ? `Q${f1(mx)} ${f1(peakY)} ${f1(x1)} ${f1(iv.positive ? baseY - amp * 0.7 : baseY + amp * 0.7)}`
+        : `Q${f1(mx)} ${f1(peakY)} ${f1(x1)} ${f1(baseY)}`;
+    waveD += seg;
+
+    // Sign glyph (+ or -) and crisp SVG trend arrow (never Unicode arrows missing in Nunito)
+    const sy = iv.positive ? baseY - amp * 0.45 : baseY + amp * 0.78;
+    const signTxt = iv.positive ? '+' : '\u2212';
+    const axOff = o.showArrows !== false ? -7 : 0;
+    svg += `<text x="${f1(mx + axOff)}" y="${f1(sy)}" text-anchor="middle" style="fill:${c};font-size:16px;font-weight:800;font-family:var(--sim-font-display, var(--sim-font))">${esc(signTxt)}</text>`;
+    if (o.showArrows !== false) {
+      const ax0 = mx + 2, ay0 = iv.positive ? sy - 1 : sy - 9;
+      const ax1 = mx + 12, ay1 = iv.positive ? sy - 10 : sy - 1;
+      const h1 = iv.positive ? `M${f1(ax1 - 5)} ${f1(ay1)}H${f1(ax1)}V${f1(ay1 + 5)}` : `M${f1(ax1 - 5)} ${f1(ay1)}H${f1(ax1)}V${f1(ay1 - 5)}`;
+      svg += `<path d="M${f1(ax0)} ${f1(ay0)}L${f1(ax1)} ${f1(ay1)} ${h1}" ${stroke(c, 2.2)}/>`;
+    }
+  });
+
+  if (waveD) {
+    svg += `<path d="${waveD}" ${stroke('var(--sim-accent)', 3.2)}/>`;
+  }
+
+  // Critical root markers + vertical drop lines + optional max/min chips
+  for (const ex of spec.extrema) {
+    if (ex.x < nl.min - EPS || ex.x > nl.max + EPS) continue;
+    const rx = nl.x(ex.x);
+    svg += `<line x1="${f1(rx)}" y1="${f1(baseY)}" x2="${f1(rx)}" y2="${f1(nl.y)}" ${stroke('var(--sim-label-muted)', 2, 'stroke-dasharray:4 4;opacity:0.65')}/>`;
+    svg += `<circle cx="${f1(rx)}" cy="${f1(baseY)}" r="6" style="fill:var(--sim-accent);stroke:var(--sim-bg-surface);stroke-width:2.5"/>`;
+    if (o.showExtrema !== false && ex.kind !== 'inflection') {
+      const label = ex.kind === 'max' ? 'max' : 'min';
+      const tone = ex.kind === 'max' ? 'good' : 'warning';
+      over += chip(label, rx, baseY - amp - 22, { tone, size: 'sm' });
+    }
+  }
+  return { svg, over };
+}
+
+/**
+ * Draw a dot-plot stack above number line nl from dotStackSpec (or raw values array).
+ * @opts tone (1), r (6.5), gap (16), baseLift (22), showMean (false)
+ */
+export function dotStackSvg(nl, specOrValues, o = {}) {
+  const spec = Array.isArray(specOrValues) ? dotStackSpec(specOrValues) : specOrValues;
+  const c = col(o.tone ?? 1);
+  const r = o.r ?? 6.5, gap = o.gap ?? (r * 2 + 3.5), baseLift = o.baseLift ?? 22;
+  const L = lookOf();
+  let svg = '', over = '';
+
+  for (const st of spec.stacks) {
+    if (st.v < nl.min - EPS || st.v > nl.max + EPS) continue;
+    const px = nl.x(st.v);
+    for (let k = 0; k < st.count; k++) {
+      const py = nl.y - baseLift - k * gap;
+      svg += L.lip
+        ? cushionCircle(px, py, r, c)
+        : `<circle cx="${f1(px)}" cy="${f1(py)}" r="${f1(r)}" style="fill:${c};stroke:var(--sim-bg-surface);stroke-width:2"/>`;
+    }
+  }
+
+  if (o.showMean && spec.mean != null && spec.mean >= nl.min - EPS && spec.mean <= nl.max + EPS) {
+    const mx = nl.x(spec.mean), topY = nl.y - baseLift - spec.maxCount * gap - 10;
+    svg += `<line x1="${f1(mx)}" y1="${f1(topY)}" x2="${f1(mx)}" y2="${f1(nl.y)}" ${stroke('var(--sim-accent)', 2.5, 'stroke-dasharray:5 4')}/>`;
+    over += chip(`mean = ${fmtNum(spec.mean, { dp: 2 })}`, mx, topY - 12, { tone: 'accent', size: 'sm' });
+  }
+  return { svg, over, spec };
+}

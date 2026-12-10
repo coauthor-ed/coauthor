@@ -135,6 +135,13 @@ export class Router {
       params.src = urlParams.get('src');
       params.module = urlParams.get('module');
       params.lesson = urlParams.get('lesson');
+    } else if (pathPart === '/review') {
+      // Zero-install draft preview & review (#/review[?embed=1 | ?opener=1]):
+      // accepts a Canvas postMessage bundle or a dropped .zip / folder, mounts
+      // into an opaque-origin <sandbox-frame> VFS, and provides slide-pinned notes.
+      matchedRoute = 'review-view';
+      params.embed = urlParams.get('embed');
+      params.opener = urlParams.get('opener');
     } else if (pathPart === '/a') {
       // A teacher's homework link (P-141 WP2): #/a?z=<payload> opens it,
       // #/a?id=<assignmentId>[&again=1] reopens the saved row. Raw strings;

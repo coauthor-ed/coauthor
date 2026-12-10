@@ -187,6 +187,8 @@ fs.writeFileSync(path.join(opt.out, 'README.md'), [
   '## Licence',
   licenses,
   '',
+  'Third-party media (for example Wikimedia Commons photos) keep their own licence, shown in the credit next to the image; those licences take precedence for those files.',
+  '',
   '## Feedback',
   `Report problems at https://github.com/${opt.org}/${opt.series}/issues`,
   '',

@@ -4,7 +4,7 @@
  * Provides basic lifecycle hooks without dictating the render loop (unlike SimulationBase).
  */
 import { EventBus } from '../../core/EventBus.js';
-import { applyWorld, controlValues } from './SceneWorlds.js';
+import { applyWorld, controlValues, emitObservation } from './SceneWorlds.js';
 
 export class InteractiveSceneBase {
   /**
@@ -45,6 +45,22 @@ export class InteractiveSceneBase {
 
   /** Override (optional) to add values a break-it goal may read; call super and spread it. */
   worldValues() { return controlValues(this, this._sceneWorlds?.seen); }
+
+  /**
+   * Record a learner-initiated control observation (e.g. from canvas pointerDown).
+   * No-ops during programmatic `applyEpisodeState()` and blocks locked controls.
+   */
+  recordObservation(control, value) {
+    if (this._applyingEpisodeState) return false;
+    if (
+      Array.isArray(this._episodeInteractiveControls)
+      && !this._episodeInteractiveControls.includes(String(control))
+    ) {
+      return false;
+    }
+    emitObservation(this, { control, value, source: 'learner' });
+    return true;
+  }
 
   /** Records the world and emits `sim:world` (EventBus + a DOM event on the container). */
   worldChanged(id, params = {}, source = null) {

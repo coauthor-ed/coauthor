@@ -88,7 +88,7 @@ export class ArcadeSortScene extends ArcadeScene {
     if (!item) { this.play.cur = null; return; }
     this.play.cur = this.cfg.skin === 'belt'
       ? { item, x: 90, y: BELT_Y - 34, age: 0 }
-      : { item, x: 230 + Math.random() * (W - 360), y: HUD_H + 36, age: 0 };   // clear of Quill at the left
+      : { item, x: 210 + Math.random() * 160, y: HUD_H + 36, age: 0 };   // clear of Quill at the left and the next preview at the right
   }
 
   _groupOf(item) { return this.cfg.groups.find((g) => [].concat(item.is).includes(g.id)); }
@@ -98,7 +98,7 @@ export class ArcadeSortScene extends ArcadeScene {
     const pl = this.play;
     pl.belt += d * 60;
     for (const b of pl.bins) {
-      b.x += (b.tx - b.x) * Math.min(1, real * 10);
+      b.x += (b.tx - b.x) * Math.min(1, real * 16);
       b.flash = Math.max(0, b.flash - real * 1.6);
       b.sad = Math.max(0, b.sad - real);
     }
@@ -107,7 +107,7 @@ export class ArcadeSortScene extends ArcadeScene {
       if (pl.fly.t >= 1) {
         pl.fly = null;
         pl.sorted += 1;
-        if (pl.sorted % this.cfg.shuffleEvery === 0) { pl.bins = shuffle(pl.bins); this._layoutBins(false); }
+        if (this.cfg.shuffleEvery > 0 && pl.sorted % this.cfg.shuffleEvery === 0) { pl.bins = shuffle(pl.bins); this._layoutBins(false); }
         if (this.itemDone()) this._next();
       }
       return;
@@ -404,8 +404,8 @@ export class ArcadeSortScene extends ArcadeScene {
     const g = b.g;
     const ih = clamp(w * 0.75, 60, 84), base = y + BIN_H - 6, cx = x + w / 2, iw = Math.min(w - 8, 240);
     drawIgloo(ctx, c, { x: cx, base, w: iw, h: ih, col, glow: Math.min(1, b.flash), mood, t });
-    const sw = Math.min(w - 16, iw - 10);
-    const f = this.fitText(ctx, c, g.label, sw - 14, 17, 11, 800, true);
+    const sw = Math.min(w - 4, iw + 2);
+    const f = this.fitText(ctx, c, g.label, sw - 10, 17, 13, 800, true);
     const sh = f.lines.length * (f.size + 2) + 12, sy = base - ih * 0.6 + 13 - sh;
     ctx.fillStyle = darken(col, 0.45);
     rr(ctx, cx - sw / 2, sy + 3, sw, sh, 8); ctx.fill();

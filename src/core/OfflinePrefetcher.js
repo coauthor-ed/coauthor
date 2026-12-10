@@ -571,8 +571,11 @@ async function currentSlideLoaded(block, bundleId) {
   if (!block || !navigator.serviceWorker?.controller || typeof caches === 'undefined') return;
   // Only what is drawn on arrival: the image, the scene, the prose (not
   // the dark-mode image or later beats' images, which may never load).
-  const urls = [block.image?.src, block.simulation?.src, block.src, block.markdownRef, block.promptRef]
-    .filter((v) => typeof v === 'string' && PATH_RE.test(v) && !/\.json$/i.test(v))
+  const urls = [
+    ...[block.image?.src, block.simulation?.src, block.src, block.markdownRef, block.promptRef]
+      .filter((v) => typeof v === 'string' && PATH_RE.test(v) && !/\.json$/i.test(v)),
+    ...(typeof block.episodeRef === 'string' && PATH_RE.test(block.episodeRef) ? [block.episodeRef] : []),
+  ]
     .map((v) => refToUrl(v, bundleId))
     .filter(Boolean);
   if (!urls.length) return;

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CoAuthor Sandbox Stage</title>
+  <!--
+    Layer 1 static ceiling CSP for the opaque-origin sandbox (<iframe sandbox="allow-scripts">).
+    Layer 2 (runtime narrowing <meta>) is appended by sandboxBoot.js upon `init` before any
+    untrusted course content loads.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https:; connect-src 'self' blob: https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline' blob:; worker-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <link rel="stylesheet" href="./vendor/fonts/app-fonts.css">
+  <link rel="stylesheet" href="./src/ui/theme.css">
+  <link rel="stylesheet" href="./src/simulations/base/sim-theme.css">
+  <style>
+    :root {
+      --appbar-offset: 0px;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-family);
+      overscroll-behavior: contain;
+    }
+    #session-strip {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 8px 16px;
+      background: var(--bg-surface);
+      border-bottom: var(--rule-w-fixed, 1px) solid var(--border-color);
+    }
+    #session-strip.visible {
+      display: flex;
+    }
+    #session-strip button {
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill, 999px);
+      border: var(--rule-w-fixed, 1px) solid var(--border-color);
+      background: var(--bg-panel, var(--bg-base));
+      color: var(--text-main);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: var(--fw-strong, 700);
+      cursor: pointer;
+    }
+    #session-strip button[aria-pressed="true"],
+    #session-strip button.primary {
+      background: var(--primary-color);
+      border-color: var(--primary-color);
+      color: var(--on-primary, var(--bg-base));
+    }
+    #session-strip button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    #stage-root {
+      min-height: 100%;
+    }
+    body[data-mode="fragment"] #stage-root {
+      width: 100%;
+      max-width: min(1600px, 94vw);
+      margin: 0 auto;
+      padding: var(--space-4, 16px) var(--space-4, 16px) calc(var(--space-4, 16px) + var(--lesson-chrome-bottom, 0px));
+    }
+    #focus-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      display: none;
+      padding: 6px max(var(--space-3, 12px), calc((100vw - min(1600px, 94vw)) / 2 + var(--space-4, 16px))) calc(6px + env(safe-area-inset-bottom, 0px));
+      background: var(--bg-surface);
+      border-top: var(--rule-w-fixed, 1px) solid var(--border-color);
+    }
+    #focus-bar.visible {
+      display: block;
+    }
+  </style>
+  <!-- crossorigin is mandatory in an opaque null origin so dynamic import() resolves relative to APP_BASE rather than about:blank -->
+  <script crossorigin src="./src/sandbox/sandboxBoot.js"></script>
+</head>
+<body>
+  <div id="session-strip" role="toolbar" aria-label="Session controls"></div>
+  <main id="stage-root"></main>
+  <div id="focus-bar" role="region" aria-label="Focus controls"></div>
+</body>
+</html>

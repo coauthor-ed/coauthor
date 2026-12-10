@@ -24,6 +24,7 @@ function mediaUrls(data) {
   }
   if (data.markdownRef) urls.push(data.markdownRef);
   if (data.promptRef) urls.push(data.promptRef);
+  if (data.episodeRef) urls.push(data.episodeRef);
   return urls;
 }
 
@@ -70,7 +71,18 @@ async function warmEntry(entry) {
     }
   }
   if (!data) return;
-  await Promise.all([warmMedia(mediaUrls(data), entry.bundleId), warmSimulation(data.simulation?.src, entry.bundleId)]);
+  const media = mediaUrls(data);
+  if (data.episodeRef && entry.bundleId) {
+    media.push('skills.json');
+    try {
+      const ep = await ContentLoader.loadJSON(CourseSourceManager.resolveRef(data.episodeRef, entry.bundleId));
+      for (const n of Object.values(ep?.nodes || {})) {
+        if (n?.promptRef) media.push(n.promptRef);
+        if (n?.summaryRef) media.push(n.summaryRef);
+      }
+    } catch { /* best-effort prefetch */ }
+  }
+  await Promise.all([warmMedia(media, entry.bundleId), warmSimulation(data.simulation?.src, entry.bundleId)]);
 }
 
 /** Imports the next slide's scene module (its files are already cached by then). */

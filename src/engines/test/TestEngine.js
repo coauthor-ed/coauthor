@@ -1,7 +1,7 @@
 import { ContentLoader } from '../../core/ContentLoader.js';
 import { CourseSourceManager } from '../../core/CourseSourceManager.js';
 import { appUrl } from '../../core/basePath.js';
-import { ProgressStore } from '../../core/ProgressStore.js';
+import { ProgressStore, streakDays } from '../../core/ProgressStore.js';
 import { QuestionRegistry } from '../../registry/QuestionRegistry.js';
 import { mountPlugin } from '../../core/mountPlugin.js';
 import { PRNG } from '../../core/PRNG.js';
@@ -100,7 +100,7 @@ export class TestEngine {
     // filter — reused here so previewing a draft test doesn't also silently
     // create/advance a real testAttempts record for this profile. See
     // saveProgress()/submit() below.
-    this._isPreview = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
+    this._isPreview = Boolean(opts?.preview) || window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
 
     if (this.testId.startsWith('practice:')) {
       // A parent-built practice test: never published content, so there's
@@ -404,6 +404,13 @@ export class TestEngine {
           const bundleId = descriptor.bundleId || q._bundleId || this._bundleId || null;
           const questionRef = descriptor.ref ?? q.id ?? null;
           const isPractice = this.testId.startsWith('practice:');
+          const skillFields = Array.isArray(q.skills) && q.skills.length
+            ? {
+                skills: [...q.skills],
+                localDay: streakDays(new Date()).today,
+                unassisted: !(savedState?.hintsUsed > 0),
+              }
+            : {};
           await ProgressStore.recordQuestionAttempt({
             profileId: this.profileId,
             questionKey: `${bundleId}::${questionRef ?? q.id}`,
@@ -418,6 +425,7 @@ export class TestEngine {
             score: (res.score || 0) * weight,
             maxScore: weight,
             firstTry: true,
+            ...skillFields,
           });
         } catch (e) {
           ErrorReporter.reportError(e, { component: 'TestEngine', op: 'recordQuestionAttempt' });

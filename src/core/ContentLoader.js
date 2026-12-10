@@ -1,5 +1,6 @@
 import { ErrorReporter } from './ErrorReporter.js';
 import { CourseSourceManager } from './CourseSourceManager.js';
+import { isOpaqueOrigin } from './runtimeEnv.js';
 
 /**
  * @param {string} path
@@ -46,7 +47,7 @@ export const ContentLoader = {
     try {
       const isPreview = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
 
-      if (isPreview) {
+      if (isPreview && !isOpaqueOrigin()) {
         const draft = await getDraftFromIDB(path);
         if (draft) return draft;
       }
@@ -72,7 +73,7 @@ export const ContentLoader = {
       // param sidesteps the timing question entirely: Cache Storage matches
       // by exact URL, so a value that changes every call can never match
       // anything already cached, controlled SW or not.
-      const fetchUrl = isPreview
+      const fetchUrl = isPreview && !isOpaqueOrigin() && !resolvedUrl.startsWith('blob:')
         ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_previewTs=${Date.now()}`
         : resolvedUrl;
       const response = await fetch(fetchUrl, { cache: opts.fresh ? 'reload' : 'no-cache' });
@@ -115,14 +116,14 @@ export const ContentLoader = {
     try {
       const isPreview = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
 
-      if (isPreview) {
+      if (isPreview && !isOpaqueOrigin()) {
         const draft = await getDraftFromIDB(path, { text: true });
         if (draft != null) return draft;
       }
 
       await CourseSourceManager.init();
       const resolvedUrl = CourseSourceManager.resolveContentUrl(path);
-      const fetchUrl = isPreview
+      const fetchUrl = isPreview && !isOpaqueOrigin() && !resolvedUrl.startsWith('blob:')
         ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}_previewTs=${Date.now()}`
         : resolvedUrl;
       const response = await fetch(fetchUrl, { cache: 'no-cache' });

@@ -30,13 +30,21 @@ export async function generatePlan({ kind, profileId, minutes, dateLocal, store,
   ]);
   // due surprise cards (core/metacog/surprise.js) rise to high priority; the
   // misconception record (misconceptions.js, P-086) lifts one item per held /
-  // testing idea a day (it replaces museum.js theoryKeys: its due keys come first)
-  const [{ surpriseKeys }, { record, practiceLifts }] = await Promise.all([import('../metacog/surprise.js'), import('../metacog/misconceptions.js')]);
+  // testing idea a day; due Level-3 skills (skillMastery.js) lift one matching
+  // standalone item per skill to confirm Level 4 independent mastery.
+  const [{ surpriseKeys }, { record, practiceLifts }, { skillProjection, skillPracticeLifts }] = await Promise.all([
+    import('../metacog/surprise.js'),
+    import('../metacog/misconceptions.js'),
+    import('../metacog/skillMastery.js'),
+  ]);
   const day = dateLocal || localDateString();
+  const now = new Date();
+  const skillLifts = skillPracticeLifts(skillProjection(events, hist.attempts), { now });
   return buildPracticePlan({
     kind, profileId, dateLocal: day, pool, attempts: hist.attempts, seeds: hist.seeds, coverage, minutes,
     surpriseKeys: surpriseKeys(events),
-    ideaLifts: practiceLifts(record(events), new Date(), { dateLocal: day }),
+    ideaLifts: practiceLifts(record(events), now, { dateLocal: day }),
+    skillLifts,
   });
 }
 

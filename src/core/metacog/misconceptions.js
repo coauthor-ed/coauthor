@@ -234,6 +234,36 @@ export function observations(events) {
         if (str(d.misconception) && d.kind !== 'right') push({ ...base, type: 'ev', id: d.misconception, stake, source: 'path' });
         else if (d.kind === 'right') for (const id of (Array.isArray(d.tests) ? d.tests.filter(str) : [])) push({ ...base, type: 'ctr', id, stake: null, source: 'path' });
         break;
+      case 'episode-misconception': {
+        if (!str(d.id)) break;
+        const epStake = d.initialObservation === 'confident-wrong' ? 3 : 1;
+        const runKey = str(d.episodeRunId) ? `${d.episodeRunId}::${d.id}` : null;
+        if (runKey) {
+          const prev = out.find((x) => x.source === 'episode' && x.type === 'ev' && x._epRunKey === runKey);
+          if (prev) {
+            if (epStake > (prev.stake || 0)) prev.stake = epStake;
+            break;
+          }
+        }
+        push({ ...base, type: 'ev', id: d.id, stake: epStake, source: 'episode', episodeRunId: d.episodeRunId ?? null, _epRunKey: runKey });
+        break;
+      }
+      case 'episode-misconception-resolution': {
+        if (!str(d.id)) break;
+        const res = d.resolution;
+        const after = Array.isArray(res?.after) ? res.after : [];
+        if (
+          res
+          && str(res.sourceNodeId)
+          && res.performance === 'correct'
+          && !res.delayed
+          && !after.includes('direct-explanation')
+        ) {
+          push({ ...base, type: 'ctr', id: d.id, stake: null, source: 'episode', episodeResolved: true });
+        }
+        break;
+      }
+      case 'socratic-evidence':
       case 'fork':
       case 'surprise':
         break;
@@ -332,7 +362,7 @@ export function record(events, now = new Date(), { catalog = null } = {}) {
   // a right answer in the same moment as a wrong one on the same id x item is
   // the same attempt seen twice (e.g. a retry): the wrong one stands
   const evAt = obs.filter((o) => o.type === 'ev');
-  obs = obs.filter((o) => o.type === 'ev' || !evAt.some((e) => e.id === o.id && e.item === o.item && Math.abs(e.t - o.t) <= WINDOW && !o.reask));
+  obs = obs.filter((o) => o.type === 'ev' || o.episodeResolved === true || !evAt.some((e) => e.id === o.id && e.item === o.item && Math.abs(e.t - o.t) <= WINDOW && !o.reask));
 
   const delay = REASK_DAYS[0] * DAY;
   for (const o of obs) {

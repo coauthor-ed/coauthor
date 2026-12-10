@@ -29,41 +29,21 @@ if ('serviceWorker' in navigator && isPreviewSession) {
     // can't be verified from here and, in practice, left Full Preview's
     // iframe (a brand-new navigation created and controlled at the moment
     // this very script runs) unable to reliably load anything only
-    // reachable through the SW's cache (see preview.js's
-    // prewarmMediaCache() / sw.js's BRIDGE_CACHE) — the one thing
-    // Full Preview actually needs from the SW. Clearing the caches below
-    // (everything except the provider-bridge bucket) already gets the
-    // "never serve a stale locally-edited file" guarantee this block
-    // exists for — an emptied cache forces a fresh network fetch on next
-    // request regardless of which SW instance serves it, so keeping the
-    // registration intact costs nothing and removes the ambiguity.
+    // Clearing all coauthor-* caches below gets the "never serve a stale
+    // locally-edited file" guarantee this block exists for — an emptied
+    // cache forces a fresh network fetch on next request regardless of
+    // which SW instance serves it, so keeping the registration intact
+    // costs nothing and removes the ambiguity.
     if ('caches' in window) {
-      // Every coauthor-* bucket except 'coauthor-bridge-v1', not just
-      // content/assets — coauthor-shell-* (sw.js's CACHE_NAME) is
-      // cache-FIRST, not stale-while-revalidate, for /src/ and /vendor/,
-      // which also dynamically caches any lazily-import()ed module under
-      // /src/ — including a generic, engine-bundled simulation scene at
-      // /src/simulations/<subject>/Foo.js (as opposed to a course-bundle-
-      // owned one under /content/courses/.../simulations/, already covered
-      // by coauthor-content-*). Left out of the original fix for this same
-      // reason previewing was added in the first place: an agent's fix to
-      // exactly that kind of scene would still never show up.
-      //
-      // 'coauthor-bridge-v1' is the one deliberate exception: authoring-app
-      // (preview.js's prewarmMediaCache()) writes a course-bundle
-      // simulation scene there — read moments earlier via the actively
-      // connected provider (GitHub/registered-root/Local Files) — as the
-      // *only* way that content is reachable by a same-origin fetch/import()
-      // at all, since no real file exists at that same-origin path to serve
-      // it from. Full Preview's iframe navigates to a `?preview=true` URL
-      // right after that prewarm runs; wiping this bucket the same way as
-      // the others would destroy the entry before the plugin's own
-      // import() ever gets to use it, and — unlike every other bucket here —
-      // there is no "fresher" version a real network fetch could produce to
-      // replace it with, so preserving it can never serve genuinely stale
-      // content the way preserving CONTENT_CACHE would.
+      // Every coauthor-* bucket, not just content/assets — coauthor-shell-*
+      // (sw.js's CACHE_NAME) is cache-FIRST, not stale-while-revalidate,
+      // for /src/ and /vendor/, which also dynamically caches any
+      // lazily-import()ed module under /src/ (including engine-bundled
+      // simulation scenes). Draft course previews now run inside an
+      // opaque-origin <sandbox-frame> with an in-memory VFS, so no
+      // bridge cache bucket needs to be preserved.
       caches.keys().then((keys) => {
-        keys.filter((k) => k.startsWith('coauthor-') && k !== 'coauthor-bridge-v1').forEach((k) => caches.delete(k));
+        keys.filter((k) => k.startsWith('coauthor-')).forEach((k) => caches.delete(k));
       });
     }
   }

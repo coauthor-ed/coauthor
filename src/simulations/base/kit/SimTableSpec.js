@@ -12,15 +12,27 @@
  *   T.band({ row } | { col })   one row or column across data and margin, header excluded
  *   T.cellAt(p)           { r, c, kind: 'cell' | 'total' | 'grand' | 'rowHead' | 'colHead' | 'corner' } or null
  *   T.key(r, c)           'r,c' (for Sets of hidden or highlighted cells)
+ *   T.colAlign(c)         'left' | 'right' | 'center' (default 'center')
+ *   T.rowIndent(r)        0 | 1 | 2 (Schedule III sub-head indentation; default 0)
+ *   T.isDoubleRule(r)     true when row r carries an Indian accounting double underline
  * Totals are summed from numeric cells, never typed. ASCII only.
  */
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ALIGNS = new Set(['left', 'right', 'center']);
 
-/** A table laid out in rect. @opts rect, rows, cols, cells, rowTitle, colTitle, totals, totalLabel, fmt, headW, rowH */
+/**
+ * A table laid out in rect.
+ * @opts rect, rows (string[] | { label, indent?, doubleRule? }[]), cols (string[] | { label, align? }[]),
+ *       cells, rowTitle, colTitle, totals, totalLabel, fmt, headW, rowH,
+ *       align ('left' | 'right' | 'center' | string[]), colAlign, rowIndent (number[]),
+ *       doubleRule (boolean), doubleRuleRows (number[] | Set)
+ */
 export function tableSpec(o = {}) {
   const rect = o.rect ?? { x: 0, y: 0, w: 600, h: 300 };
-  const rows = o.rows ?? [], cols = o.cols ?? [], cells = o.cells ?? [];
+  const rawRows = o.rows ?? [], rawCols = o.cols ?? [], cells = o.cells ?? [];
+  const rows = rawRows.map((r) => (r && typeof r === 'object' ? String(r.label ?? '') : String(r ?? '')));
+  const cols = rawCols.map((c) => (c && typeof c === 'object' ? String(c.label ?? '') : String(c ?? '')));
   const nr = rows.length, nc = cols.length;
   if (!nr || !nc) throw new Error('tableSpec: rows and cols are required');
   for (let r = 0; r < nr; r++) if (!Array.isArray(cells[r]) || cells[r].length !== nc) throw new Error(`tableSpec: cells row ${r} needs ${nc} values`);
@@ -28,6 +40,29 @@ export function tableSpec(o = {}) {
   const hasRowTotals = tot === true || tot === 'rows', hasColTotals = tot === true || tot === 'cols';
   const totalLabel = o.totalLabel ?? 'Total';
   const fmt = o.fmt ?? ((v) => (typeof v === 'number' ? v.toLocaleString('en-IN') : String(v ?? '')));
+
+  const alignOpt = o.colAlign ?? o.align ?? null;
+  const normAlign = (a) => (ALIGNS.has(a) ? a : 'center');
+  const colAlign = (c) => {
+    const raw = rawCols[c];
+    if (raw && typeof raw === 'object' && raw.align) return normAlign(raw.align);
+    if (Array.isArray(alignOpt) && alignOpt[c]) return normAlign(alignOpt[c]);
+    if (typeof alignOpt === 'string') return normAlign(alignOpt);
+    if (c >= nc && Array.isArray(alignOpt) && alignOpt[nc]) return normAlign(alignOpt[nc]);
+    if (c >= nc && rawCols[nc - 1] && typeof rawCols[nc - 1] === 'object' && rawCols[nc - 1].align) return normAlign(rawCols[nc - 1].align);
+    return 'center';
+  };
+
+  const rowIndent = (r) => {
+    const raw = rawRows[r];
+    const v = (raw && typeof raw === 'object' && raw.indent != null) ? raw.indent : (o.rowIndent?.[r] ?? 0);
+    return clamp(Math.trunc(Number(v) || 0), 0, 2);
+  };
+
+  const drSet = new Set(o.doubleRuleRows instanceof Set ? [...o.doubleRuleRows] : (o.doubleRuleRows ?? []));
+  rawRows.forEach((raw, r) => { if (raw && typeof raw === 'object' && raw.doubleRule) drSet.add(r); });
+  if (o.doubleRule) drSet.add(hasColTotals ? nr : nr - 1);
+  const isDoubleRule = (r) => drSet.has(r);
 
   const sum = (vals) => vals.reduce((s, v) => s + (typeof v === 'number' ? v : 0), 0);
   const value = (r, c) => {
@@ -72,5 +107,6 @@ export function tableSpec(o = {}) {
     rowTitle: o.rowTitle ?? '', colTitle: o.colTitle ?? '', totalLabel, titleH, headW, headH, cellW, rowH,
     value, text, cell, band, cellAt, key: (r, c) => `${r},${c}`,
     rowLabel: (r) => (r < nr ? rows[r] : totalLabel), colLabel: (c) => (c < nc ? cols[c] : totalLabel),
+    colAlign, rowIndent, isDoubleRule, doubleRule: !!o.doubleRule,
   };
 }

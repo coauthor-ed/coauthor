@@ -718,11 +718,32 @@ export class NarrationPacer {
     // Focus: a scene that turns out to be a game card once its class loads
     // (an arcade cabinet) drops its caption on the same beat.
     const becameCard = this.focus && key === this._key && isCard(pos) && this._seg && !this._seg.quiet && !this._seg.captionless;
-    if (key === this._key && !becameCard) { this._pos = pos; return; }
+    const sameKey = key === this._key && !becameCard;
+    const samePromptBlock = !sameKey && this._promptBlock != null && this._promptBlock === blockKey(pos);
+    if (sameKey || samePromptBlock) {
+      const prevWait = this.waiting;
+      const nextNeed = !!pos.needsAnswer;
+      this._key = key;
+      this._pos = pos;
+      // Composite blocks (e.g. socratic-episode@1) step internally without emitting
+      // `question:graded`, so their `needsAnswer` state toggles between input steps,
+      // explain/ready-observe steps, and the final exit summary on the same block.
+      const isSocratic = /^socratic-episode@/.test(String(pos.blockType || ''));
+      if (this.narrated && isSocratic && this.waiting !== 'continue') {
+        if (nextNeed) {
+          this._answered = false;
+          if (this.waiting !== 'answer') this.waiting = 'answer';
+        } else {
+          this._answered = true;
+          if (this.waiting === 'answer' || this.waiting === null) {
+            this.waiting = (this.presenter || (this.focus && (!this.auto || isCard(pos)))) ? 'beat' : null;
+          }
+        }
+      }
+      if (this.waiting !== prevWait) this._emit();
+      return;
+    }
     if (becameCard) { this._key = null; this._promptBlock = null; }
-    // A question is one beat: revealing its staged stem (or an answer that
-    // changes its step) must not reload the prompt or read a stem part again.
-    if (this._promptBlock != null && this._promptBlock === blockKey(pos)) { this._key = key; this._pos = pos; return; }
     this._key = key;
     this._pos = pos;
     this._load(pos);
@@ -1099,8 +1120,9 @@ export class NarrationPacer {
     this._answered = true;
     this._promptDone = true;
     // Feedback or an explanation to read: hold until Continue (never jump on).
-    // A block may say it has nothing to read (a predict with a deferred verdict).
-    this._holdAfter = this.engine.narrationHoldAfterAnswer?.() !== false;
+    // A block may say it has nothing to read (a predict with a deferred verdict),
+    // except in learner-paced Focus (auto off) which never auto-advances slides.
+    this._holdAfter = this.engine.narrationHoldAfterAnswer?.() !== false || (this.focus && !this.auto);
     if (this.waiting !== 'answer' && this.waiting !== 'continue') return;
     this._clearAfter();
     if (this._holdAfter) {

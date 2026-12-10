@@ -1,0 +1,27 @@
+{
+  "$id": "socratic-episode@1",
+  "type": "object",
+  "required": ["id", "type", "episodeRef", "authoring"],
+  "properties": {
+    "id": { "type": "string" },
+    "type": { "const": "socratic-episode@1" },
+    "episodeRef": { "type": "string" },
+    "simulation": {
+      "type": "object",
+      "required": ["src"],
+      "properties": {
+        "src": { "type": "string" },
+        "position": { "type": "string", "enum": ["below", "above", "left", "right"] },
+        "role": { "type": "string" }
+      }
+    },
+    "authoring": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["ai-draft", "human-approved"] },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

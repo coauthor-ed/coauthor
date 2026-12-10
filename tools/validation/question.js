@@ -60,6 +60,12 @@ export async function validateQuestion(questionData, registry, curriculum = null
       (typeof questionData.estimatedTimeSec !== 'number' || questionData.estimatedTimeSec <= 0)) {
     errors.push('Invalid estimatedTimeSec: must be a positive number of seconds');
   }
+  if (questionData.skills !== undefined) {
+    const SKILL_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+    if (!Array.isArray(questionData.skills) || questionData.skills.some((s) => typeof s !== 'string' || !SKILL_RE.test(s))) {
+      errors.push('Invalid skills: must be an array of dotted skill IDs (e.g. "mixtures.visibility-limit")');
+    }
+  }
   // A short `explanation` one-liner isn't enough at this difficulty — a
   // hard/olympiad question needs a real worked solution a student can
   // actually learn from on review (see content-authoring-guide.md's

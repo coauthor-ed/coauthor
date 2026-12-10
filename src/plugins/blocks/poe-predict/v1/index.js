@@ -633,18 +633,30 @@ export class PoePredictPlugin extends ChoiceListBase {
     if (!this._submitted) this.updateComplete.then(() => this._keepInView('.option.selected', '.submit-btn-margin'));
   }
 
-  /** Narration: after the prediction, hold for Continue only when there is
-   *  feedback to read; a deferred verdict shows just "Prediction saved". */
+  /** Narration: after the prediction, hold for Continue when there is feedback,
+   *  a follow-up reason to pick, or an embedded observe sim; a bare deferred
+   *  verdict shows just "Prediction saved". */
   narrationHold() {
-    return !this._data?.deferVerdict;
+    return !this._data?.deferVerdict || this._needsReason() || !!(this._data?.simulation && !this._hasSetupSim());
+  }
+
+  /** With two-tier `reasons`, the block is answered once the reason is also locked. */
+  isAnswered() {
+    return !!this._submitted && !this._needsReason();
   }
 
   /** A pick the learner has not submitted: Next means submit it, rather than
    *  asking whether to skip a question they just answered. See LessonEngine. */
   commitPending() {
-    if (this._submitted || !this._selectedId) return false;
-    this._onSubmit();
-    return true;
+    if (!this._submitted && this._selectedId) {
+      this._onSubmit();
+      return true;
+    }
+    if (this._needsReason() && this._reasonId) {
+      this._onReasonConfirm();
+      return true;
+    }
+    return false;
   }
 
   _onSubmit() {
@@ -762,6 +774,11 @@ export class PoePredictPlugin extends ChoiceListBase {
     }
     if (this._data.deferVerdict) A11yAnnouncer.announce('Reason saved. Keep going to see what actually happens.');
     else A11yAnnouncer.announce(`Reason saved. ${isCorrect ? 'Your prediction is correct!' : 'Your prediction is incorrect.'}`);
+    EventBus.emit('poe:reason-confirmed', {
+      blockId: this._data.id,
+      blockIndex: this._ctx?.blockIndex,
+      reasonId: this._reasonId,
+    });
     this.requestUpdate();
     this.updateComplete.then(() => this._keepInView('.confirmed', '.confirmed'));
   }

@@ -61,6 +61,7 @@ export async function loadBankPool({ builder } = {}) {
       // No type on the entry: read the file anyway, so a never-walk type (decision-problem@1) cannot slip in.
       const typeMatters = !e.type || (!PRACTICE_TAGS.includes(r?.practice) && !/^(hard|olympiad)$/.test(e.difficulty || ''));
       let type = e.type;
+      let skills = Array.isArray(r?.skills) ? r.skills.filter((s) => typeof s === 'string' && s) : null;
       if ((needChapter || typeMatters) && B.loadQuestionDetail) {
         let detail = null;
         try { detail = await B.loadQuestionDetail(e.ref, e.bundleId); } catch { /* leave as is */ }
@@ -69,11 +70,14 @@ export async function loadBankPool({ builder } = {}) {
           if (e.type && detail.type !== e.type) warnTypeMismatch(e, detail.type);
           type = detail.type;
         }
+        if (!skills && Array.isArray(detail?.skills)) {
+          skills = detail.skills.filter((s) => typeof s === 'string' && s);
+        }
       }
-      return { e, r, afterLesson, chapterId, type };
+      return { e, r, afterLesson, chapterId, type, skills };
     }));
-    for (const { e, r, afterLesson, chapterId, type } of rows) {
-      out.push({
+    for (const { e, r, afterLesson, chapterId, type, skills } of rows) {
+      const entry = {
         questionKey: keyOf(e.bundleId, e.ref),
         bundleId: e.bundleId,
         ref: e.ref,
@@ -86,7 +90,9 @@ export async function loadBankPool({ builder } = {}) {
         weight: e.weight,
         afterLesson,
         practice: practiceOf({ practice: r?.practice, difficulty: e.difficulty, type }),
-      });
+      };
+      if (skills && skills.length) entry.skills = skills;
+      out.push(entry);
     }
   }
   return out;
@@ -173,6 +179,10 @@ export async function loadLessonPool(lessonRows, deps = {}) {
         lessonId: row.lessonId,
         practice: practiceOf({ difficulty: q.difficulty, type: q.type }),
       };
+      if (Array.isArray(q.skills) && q.skills.length) {
+        const cleanSkills = q.skills.filter((s) => typeof s === 'string' && s);
+        if (cleanSkills.length) entry.skills = cleanSkills;
+      }
       if (priority) entry.priority = priority;
       out.push(entry);
     };

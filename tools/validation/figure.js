@@ -32,6 +32,7 @@ export function checkFigure(fig, errors, block = {}) {
     if (s == null) { E(`${where} must be a string or { "en": "..." }`); return; }
     if (required && !s.trim()) E(`${where} is empty`);
     if (s.length > max) E(`${where} is ${s.length} characters; keep it to ${max} (the card wraps, it never shrinks)`);
+    if (/(?<!\\)\$[A-Za-z\\^_{}][^$\n]*\$/.test(s)) E(`${where} contains raw LaTeX "$...$"; figure cards render plain text without KaTeX -- use plain words or Unicode symbols`);
   };
   const stepOk = (o, where) => { if (o?.step !== undefined && !(Number.isInteger(o.step) && o.step >= 1)) E(`${where}.step must be a whole slide step, 1 or more (1 = the first beat)`); };
 

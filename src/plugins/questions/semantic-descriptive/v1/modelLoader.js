@@ -2,6 +2,7 @@ import { createEmbedder } from 'core/evaluators/semanticSimilarityEvaluator.js';
 import { ErrorReporter } from 'core/ErrorReporter.js';
 import { EventBus } from 'core/EventBus.js';
 import { appUrl } from 'core/basePath.js';
+import { isOpaqueOrigin, isAllowedMiniLmPath, requestParentVendorAsset } from 'core/runtimeEnv.js';
 
 /**
  * Lazily loads the vendored transformers.js pipeline + the on-device
@@ -182,11 +183,24 @@ function run() {
       startedAt = performance.now();
       publish({ state: 'downloading', pct: 0, loadedBytes: 0, etaSec: null, error: null });
 
+      const opaque = isOpaqueOrigin();
+      const loadWasm = async () => {
+        if (opaque) {
+          const hit = await requestParentVendorAsset(WASM_URL);
+          if (hit?.bytes) {
+            const u8 = new Uint8Array(hit.bytes);
+            track('wasm', u8.byteLength, u8.byteLength, false);
+            return u8;
+          }
+        }
+        return fetchTracked(WASM_URL, 'wasm', true).catch(() => null);
+      };
+
       // Library + ort wasm in parallel; the wasm is handed to ort directly
       // (wasmBinary) so it is counted here and fetched only once.
       const [, wasm] = await Promise.all([
         fetchTracked(LIB_URL, 'lib', false).catch(() => null),
-        fetchTracked(WASM_URL, 'wasm', true).catch(() => null),
+        loadWasm(),
       ]);
       const { pipeline, env } = await import('vendor/transformers/transformers.web.js');
 
@@ -196,6 +210,28 @@ function run() {
       env.backends.onnx.wasm.wasmPaths = appUrl('vendor/transformers/ort/');
       env.backends.onnx.wasm.numThreads = 1;
       if (wasm) env.backends.onnx.wasm.wasmBinary = wasm;
+      if (opaque) {
+        // Crash prevention only: transformers.web.js checks `typeof caches` outside try/catch.
+        env.useBrowserCache = false;
+        // Relay the 5 allowlisted MiniLM files through the parent's persistent CacheStorage.
+        const appRoot = appUrl('');
+        env.useCustomCache = true;
+        env.customCache = {
+          async match(key) {
+            const url = typeof key === 'string' ? key : (key?.url || '');
+            if (!url.startsWith(appRoot)) return undefined;
+            const relPath = url.slice(appRoot.length).split(/[?#]/)[0];
+            if (!isAllowedMiniLmPath(relPath)) return undefined;
+            const hit = await requestParentVendorAsset(relPath);
+            if (!hit?.bytes) return undefined;
+            return new Response(hit.bytes, {
+              status: 200,
+              headers: { 'Content-Type': hit.mime || 'application/octet-stream' },
+            });
+          },
+          async put() {},
+        };
+      }
 
       const extractor = await pipeline('feature-extraction', 'all-minilm-l6-v2', {
         dtype: 'q8',

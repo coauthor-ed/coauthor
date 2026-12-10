@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { validateManifest } from './manifest.js';
 
 const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const REF_KEYS = new Set(['ref', 'blockRef', 'lessonRef', 'moduleRef', 'file', 'src', 'markdownRef', 'promptRef']);
-const SCAN_DIRS = ['modules', 'lessons', 'blocks', 'questions', 'tests'];
+const REF_KEYS = new Set(['ref', 'blockRef', 'lessonRef', 'moduleRef', 'file', 'src', 'markdownRef', 'promptRef', 'episodeRef', 'summaryRef']);
+const SCAN_DIRS = ['modules', 'lessons', 'blocks', 'questions', 'tests', 'episodes', 'detours'];
 const URL_RE = /^([a-z][a-z0-9+.-]*:)?\/\//i;
 const MAX_LINES = 30;
 

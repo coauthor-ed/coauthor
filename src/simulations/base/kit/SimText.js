@@ -4,7 +4,7 @@
  *   tx(v)                          string | { en } -> string
  *   fmtNum(n, { indian, dp })      9680000000 -> '9,68,00,00,000' (indian) | '9,680,000,000'
  *   fmtIndianWords(n, { dp })      '968 crore', '4.5 lakh', '12 thousand'
- *   fmtINR(n, { words, dp })       '\u20b930,000' | '\u20b94.5 lakh'
+ *   fmtINR(n, { words, dp, acct, unit, symbol })  '\u20b930,000' | '\u20b94.5 lakh' | '(\u20b91,25,000)'
  *   fmtYear(y, { ce })             -2600 -> '2600 BCE'; 1950 -> '1950'; ce: 'auto' (CE below 1000) | true | false
  *   fmtSpan(a, b)                  -2600, 100 -> '2,699 years' (no year 0); 3e6 -> '3 million years'
  *   fracHtml(n, d) supHtml(b, e) subHtml(b, s) overbarHtml(pre, rep) rootHtml(x)   DOM (sim-frac etc. in SimUi)
@@ -52,10 +52,41 @@ export function fmtIndianWords(n, o = {}) {
   return sign + fmtNum(a, { dp: Number.isInteger(a) ? 0 : dp });
 }
 
-/** Rupees: '\u20b930,000', or with words: '\u20b94.5 lakh'. */
+const INR_UNIT = { raw: 1, thousand: 1e3, lakh: 1e5, crore: 1e7 };
+
+/**
+ * Rupees: '\u20b930,000', or with words: '\u20b94.5 lakh'.
+ * Options:
+ *   words: true -> Indian words (crore / lakh / thousand)
+ *   dp: decimal places
+ *   acct: true -> negative amounts in Indian accounting parentheses '(\u20b91,25,000)'
+ *   unit: 'raw' | 'thousand' | 'lakh' | 'crore' (fixed column unit for Schedule III tables)
+ *   symbol: false omits '\u20b9' (default true)
+ *   suffix: true appends the unit word when unit !== 'raw' (default false)
+ */
 export function fmtINR(n, o = {}) {
-  if (o.words) return '\u20b9' + fmtIndianWords(n, o);
-  return (n < 0 ? '\u2212' : '') + '\u20b9' + fmtNum(Math.abs(n), { indian: true, dp: o.dp ?? 0 });
+  const sym = o.symbol === false ? '' : '\u20b9';
+  const neg = n < 0;
+  if (o.words) {
+    if (o.acct && neg) return `(${sym}${fmtIndianWords(Math.abs(n), o)})`;
+    if (o.symbol === false) return fmtIndianWords(n, o);
+    return '\u20b9' + fmtIndianWords(n, o);
+  }
+  const unit = o.unit ?? 'raw';
+  const div = INR_UNIT[unit] ?? 1;
+  const scaled = Math.abs(n) / div;
+  let dp = o.dp;
+  if (dp == null) {
+    if (div === 1) dp = 0;
+    else {
+      const r2 = round(scaled, 2);
+      dp = Number.isInteger(r2) ? 0 : Number.isInteger(round(r2 * 10, 4)) ? 1 : 2;
+    }
+  }
+  const suffix = o.suffix && unit !== 'raw' ? ` ${unit}` : '';
+  const body = sym + fmtNum(scaled, { indian: true, dp }) + suffix;
+  if (neg) return o.acct ? `(${body})` : '\u2212' + body;
+  return body;
 }
 
 /** A year: negative = BCE. ce: 'auto' adds CE below 1000, true always, false never. */

@@ -8,6 +8,7 @@
  * AuthService.getCurrentUser() auto-creates one.
  */
 import { appUrl } from '../../core/basePath.js';
+import { safeServiceWorker, safeCaches } from '../../core/runtimeEnv.js';
 
 export const DB_NAME = 'CoAuthor';
 export const LEARNING_STARTED = 'learning_started';
@@ -267,7 +268,7 @@ function warmDeep(id, lessonP) {
     const sw = await workerControls();
     await OfflinePrefetcher.warmDeep(entries);
     // No worker yet (it took longer than the cap): a later controllerchange walks these again.
-    if (!sw && !navigator.serviceWorker?.controller) deepEntries.set(id, entries);
+    if (!sw && !safeServiceWorker()?.controller) deepEntries.set(id, entries);
   })().catch(() => { deepP.delete(id); });
   deepP.set(id, p);
   return p;
@@ -279,8 +280,8 @@ function warmDeep(id, lessonP) {
  * walk goes through the worker, so its files are fetched once and kept).
  */
 function workerControls(capMs = 20000) {
-  const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
-  if (!sw || typeof caches === 'undefined') return Promise.resolve(false);
+  const sw = safeServiceWorker();
+  if (!sw || !safeCaches()) return Promise.resolve(false);
   if (sw.controller) return Promise.resolve(true);
   return new Promise((resolve) => {
     const t = setTimeout(() => resolve(false), capMs);
@@ -289,8 +290,9 @@ function workerControls(capMs = 20000) {
 }
 
 // The worker took control after some deep warm-ups ran: walk them again through it.
-if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+const _sw = safeServiceWorker();
+if (_sw) {
+  _sw.addEventListener('controllerchange', () => {
     if (!deepEntries.size) return;
     import('../../core/OfflinePrefetcher.js').then(({ OfflinePrefetcher }) => {
       for (const entries of deepEntries.values()) OfflinePrefetcher.warmDeep(entries, { imports: false });

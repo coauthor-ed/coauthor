@@ -35,6 +35,8 @@
  *   drawCallout(ctx, c, age, o)    dot springs in, ring pulses, leader draws, label fades in; { done }
  *   slopeTriangle(ctx, c, f, A, B, o)  the book's A-C-B slope triangle on a frame, legs labelled; { A, B, C, rise, run }
  *   areaUnder(ctx, c, f, pts, o)   area between a data line and the v = 0 axis; o.split: rectangle + triangle tones
+ *   drawGuides(ctx, c, f, d, k, o) dashed coordinate guide lines from X-axis to point d and across to Y-axis (k 0..1)
+ *   drawBracket(ctx, c, f, a, b, label, o)  axis-aligned span bracket between data points a and b with optional label chip
  *   o.shade(col): optional darker shade (pass SimLook darken) for the lip under a line, bar or chip.
  *   This module never imports SimLook (its bare-specifier import breaks plain Node tests).
  *
@@ -632,4 +634,121 @@ export function areaUnder(ctx, c, f, pts, o = {}) {
   shape(rect, t1); shape(tri, t2);
   return { base, rect: { box: { x0: a.x, y0: Math.min(a.y, base), w: b.x - a.x, h: Math.abs(base - a.y) }, label: { x: (a.x + b.x) / 2, y: (a.y + base) / 2 } },
     tri: { pts: tri, label: { x: (a.x + 2 * b.x) / 3, y: (2 * a.y + b.y) / 3 } } };
+}
+
+// -- Canvas: guides and span brackets (promoted from MotionGraph.js) ----------------------
+
+/**
+ * Dashed coordinate guides for data point d ([xVal, yVal] or { x, y }):
+ * draws up from the X-axis to d, then across to the Y-axis (or reverse with o.from = 'y'),
+ * paced by progress k in 0..1 (reduced motion draws k = 1 immediately).
+ * o: { col (c.annot ?? c.accent), width (3), alpha (1), dash ([9, 7]), from ('x' | 'y') }.
+ * Returns { x, y, done }.
+ */
+export function drawGuides(ctx, c, f, d, k = 1, o = {}) {
+  const kk = reducedMotion() ? 1 : clamp01(k);
+  const pt = ptOf(f, d);
+  if (!(kk > 0)) return { x: pt.x, y: pt.y, done: false };
+  const x0 = f.plot.x, yb = f.base ?? (f.plot.y + f.plot.h);
+  const L1 = Math.abs(yb - pt.y), L2 = Math.abs(pt.x - x0);
+  const total = L1 + L2 || 1;
+  const s = kk * total;
+  const fromY = o.from === 'y';
+  ctx.save();
+  ctx.globalAlpha = o.alpha ?? 1;
+  ctx.setLineDash(o.dash ?? [9, 7]);
+  ctx.lineWidth = o.width ?? 3;
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = o.col ?? c.annot ?? c.accent;
+  ctx.beginPath();
+  if (fromY) {
+    const dirX = Math.sign(pt.x - x0) || 1;
+    ctx.moveTo(x0, pt.y);
+    ctx.lineTo(x0 + dirX * Math.min(s, L2), pt.y);
+    if (s > L2) {
+      const dirY = Math.sign(yb - pt.y) || 1;
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(pt.x, pt.y + dirY * Math.min(s - L2, L1));
+    }
+  } else {
+    const dirY = Math.sign(pt.y - yb) || -1;
+    ctx.moveTo(pt.x, yb);
+    ctx.lineTo(pt.x, yb + dirY * Math.min(s, L1));
+    if (s > L1) {
+      const dirX = Math.sign(x0 - pt.x) || -1;
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(pt.x + dirX * Math.min(s - L1, L2), pt.y);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+  return { x: pt.x, y: pt.y, done: kk >= 1 };
+}
+
+/**
+ * Axis-aligned span bracket between data points a and b ([x, y] or { x, y }) on frame f:
+ * vertical when a and b share x, horizontal otherwise, with an optional crisp label chip.
+ * o: { side (1 | -1), gap (16), tick (7), col (c.annot ?? c.accent), width (3),
+ *      size (20), alpha (1), shade(col) }.
+ * Returns the label box { x, y, w, h } or null when no label is given.
+ */
+export function drawBracket(ctx, c, f, a, b, label, o = {}) {
+  const pa = ptOf(f, a), pb = ptOf(f, b);
+  const vert = Math.abs(pa.x - pb.x) < 1e-6;
+  const side = o.side ?? 1, gap = o.gap ?? 16, tick = o.tick ?? 7;
+  const col = o.col ?? c.annot ?? c.accent;
+  ctx.save();
+  ctx.globalAlpha = o.alpha ?? 1;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = o.width ?? 3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (vert) {
+    const x = pa.x + side * gap;
+    ctx.moveTo(x - side * tick, pa.y);
+    ctx.lineTo(x, pa.y);
+    ctx.lineTo(x, pb.y);
+    ctx.lineTo(x - side * tick, pb.y);
+  } else {
+    const y = pa.y + side * gap;
+    ctx.moveTo(pa.x, y - side * tick);
+    ctx.lineTo(pa.x, y);
+    ctx.lineTo(pb.x, y);
+    ctx.lineTo(pb.x, y - side * tick);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  if (label == null || label === '') return null;
+  const text = String(label);
+  const size = Math.max(14, o.size ?? 20);
+  const fnt = fontOf(c, 800, size);
+  const w = textW(ctx, fnt, text) + 20, h = size + 12;
+  const bx = vert
+    ? (side > 0 ? pa.x + gap + 8 : pa.x - gap - 8 - w)
+    : (pa.x + pb.x) / 2 - w / 2;
+  const by = vert
+    ? (pa.y + pb.y) / 2 - h / 2
+    : pa.y + side * (gap + 10) + (side > 0 ? 0 : -h);
+  ctx.save();
+  ctx.globalAlpha = o.alpha ?? 1;
+  if (o.shade) {
+    roundRect(ctx, bx, by + 3, w, h, 10);
+    ctx.fillStyle = o.shade(col);
+    ctx.fill();
+  }
+  roundRect(ctx, bx, by, w, h, 10);
+  ctx.fillStyle = c.bgSurface;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = col;
+  ctx.stroke();
+  ctx.font = fnt;
+  ctx.fillStyle = col === c.label ? c.label : col;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
+  ctx.restore();
+  return { x: bx, y: by, w, h };
 }

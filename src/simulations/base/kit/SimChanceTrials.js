@@ -3,7 +3,8 @@
  * from running trials, instead of a number being typed in. Pure and seeded
  * (mulberry32): the same seed gives the same run on every mount, never crypto.*
  * and never Math.random inside a draw. Pair it with SimChartCanvas for the
- * running-frequency line (traceCanvas with a target) or bars for counts.
+ * running-frequency line (traceCanvas with a target) or bars for counts, and
+ * with SimChance.js for dice, coins, cards, spinners, and 2D outcome grids.
  *
  *   const run = trialRun({ seed: 7, n: 150, draw: (rnd) => (rnd() < 0.6 ? 'red' : 'blue') });
  *   run.outcomes            the n outcomes in order
@@ -12,11 +13,12 @@
  *   run.series(id, upTo)    [{ x: k, y: freq after k trials }] for k = 1..upTo (a running-frequency line)
  *   run.bins(upTo)          { id: count } over the first upTo trials
  *   trialStripCanvas(ctx, c, run, { upTo, rect, tones: { red: 's6' }, last })   the last `last` draws as dots
+ *   withoutReplacementDraw(urn, k, seed)    deterministic seeded draw of k items without replacement
  *
  * draw(rnd) returns an outcome id (string or number); rnd() is in [0, 1). Several
  * dice: draw: (rnd) => 1 + Math.floor(rnd() * 6) + 1 + Math.floor(rnd() * 6).
  */
-import { mulberry32, MIN_PX, font, alpha } from './SimLook.js';
+import { mulberry32, alpha } from './SimLook.js';
 import { toneColor } from './SimNumberLineCanvas.js';
 
 export function trialRun(o = {}) {
@@ -53,4 +55,40 @@ export function trialStripCanvas(ctx, c, run, o = {}) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
   }
   ctx.restore();
+}
+
+/**
+ * Deterministic draw of k items without replacement from an urn (seeded mulberry32, zero Math.random).
+ * urn: array of items (e.g. ['R','R','B']) OR map of counts (e.g. { R: 3, B: 2 }).
+ * Returns { drawn, remaining, counts, initialCounts, k, total }.
+ */
+export function withoutReplacementDraw(urn, k, seed = 1) {
+  const pool = [];
+  const initialCounts = {};
+  if (Array.isArray(urn)) {
+    for (const item of urn) {
+      pool.push(item);
+      initialCounts[item] = (initialCounts[item] ?? 0) + 1;
+    }
+  } else if (urn && typeof urn === 'object') {
+    for (const [key, cnt] of Object.entries(urn)) {
+      const n = Math.max(0, Math.floor(Number(cnt) || 0));
+      initialCounts[key] = n;
+      for (let i = 0; i < n; i++) pool.push(key);
+    }
+  }
+  const total = pool.length;
+  const take = Math.max(0, Math.min(total, Math.floor(k ?? 1)));
+  const rnd = mulberry32(seed >>> 0);
+  for (let i = 0; i < take; i++) {
+    const j = i + Math.floor(rnd() * (total - i));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  const drawn = pool.slice(0, take);
+  const remaining = pool.slice(take);
+  const counts = {};
+  for (const item of drawn) counts[item] = (counts[item] ?? 0) + 1;
+  return { drawn, remaining, counts, initialCounts, k: take, total };
 }

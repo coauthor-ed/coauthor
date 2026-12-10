@@ -943,3 +943,19 @@ export function checkSidecarShape(sc) {
   });
   return { errors, warnings };
 }
+
+/** True when two viewport rects intersect by more than `pad` px on both axes. */
+export function rectsOverlap(a, b, pad = 2) {
+  if (!a || !b) return false;
+  return a.left < b.right - pad && a.right > b.left + pad && a.top < b.bottom - pad && a.bottom > b.top + pad;
+}
+
+/** Clamps a floating caption box (w x h) so it stays completely inside viewport `vp`. */
+export function clampCaptionPos(x, y, w, h, vp) {
+  const maxL = Math.max(vp.left, vp.right - w);
+  const maxT = Math.max(vp.top, vp.bottom - h);
+  return {
+    left: Math.round(Math.max(vp.left, Math.min(maxL, x))),
+    top: Math.round(Math.max(vp.top, Math.min(maxT, y))),
+  };
+}

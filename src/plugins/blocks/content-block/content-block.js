@@ -1231,7 +1231,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._stopSimActivity = watchSimActivity(this.renderRoot, {
       bus: EventBus,
       blockId: () => this._data?.id ?? null,
-      within: (e) => !!this._scene && eventWithin(e, '.cb-sim-wrap, .cb-sim-controls, .th-stage, #sim-canvas-host'),
+      within: (e) => !!this._scene && eventWithin(e, '.cb-sim-wrap, .cb-sim-controls, .cb-lever-row, .th-stage, #sim-canvas-host'),
     });
     // The scene's stage, for a look placing something beside it (cue:stage-query).
     this._stopStageAnswers = answerStageQueries({

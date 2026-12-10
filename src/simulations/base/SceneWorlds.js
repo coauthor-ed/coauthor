@@ -300,3 +300,198 @@ export function stateProblems(SceneClass) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- episode states (socratic-episode@1, v0.3)
+
+function locText(v, lang = 'en') {
+  if (typeof v === 'string') return v;
+  if (isObj(v)) return typeof v[lang] === 'string' ? v[lang] : (typeof v.en === 'string' ? v.en : '');
+  return '';
+}
+
+function optVal(o) {
+  if (isObj(o)) return 'value' in o ? o.value : o.id;
+  return o;
+}
+
+/**
+ * Normalize a scene's `static EPISODE_STATES` to
+ * `{ [id]: { beat, count, world, params, interactiveControls, ariaLabel, observations } }`, or null.
+ */
+export function episodeStatesOf(sceneOrClass) {
+  const raw = clsOf(sceneOrClass)?.EPISODE_STATES;
+  if (!isObj(raw)) return null;
+  const out = {};
+  for (const [id, s] of Object.entries(raw)) {
+    if (!isObj(s)) continue;
+    out[id] = {
+      beat: Number.isInteger(s.beat) ? s.beat : null,
+      count: Number.isInteger(s.count) ? s.count : null,
+      world: typeof s.world === 'string' ? s.world : null,
+      params: isObj(s.params) ? { ...s.params } : null,
+      interactiveControls: Array.isArray(s.interactiveControls)
+        ? s.interactiveControls.map(String)
+        : [],
+      ariaLabel: s.ariaLabel ?? null,
+      observations: isObj(s.observations) ? s.observations : null,
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Emit a simulation observation event with explicit provenance (`learner` vs `programmatic`).
+ * Blocks `learner` observations for controls not listed in `scene._episodeInteractiveControls`.
+ */
+export function emitObservation(scene, { control, value, source = 'learner' } = {}) {
+  const prov = source === 'learner' ? 'learner' : 'programmatic';
+  const ctl = String(control ?? '');
+  if (!ctl) return null;
+  if (
+    prov === 'learner'
+    && Array.isArray(scene?._episodeInteractiveControls)
+    && !scene._episodeInteractiveControls.includes(ctl)
+  ) {
+    return null;
+  }
+  const detail = { control: ctl, value, source: prov };
+  try {
+    if (scene?.container && typeof CustomEvent === 'function') {
+      scene.container.dispatchEvent(new CustomEvent('sim:observation', { detail, bubbles: true, composed: true }));
+    }
+  } catch { /* fake DOM in Node tests */ }
+  try {
+    scene?._onObservation?.(detail);
+  } catch { /* never breaks a scene */ }
+  return detail;
+}
+
+/**
+ * Apply a declarative `EPISODE_STATES[stateId]` programmatically without emitting learner observations.
+ */
+export function applyEpisodeState(scene, stateId) {
+  const states = episodeStatesOf(scene);
+  const spec = states?.[stateId];
+  if (!spec) {
+    throw new Error(`SceneWorlds.applyEpisodeState: unknown state "${stateId}"`);
+  }
+  scene._applyingEpisodeState = true;
+  scene._episodeInteractiveControls = [...(spec.interactiveControls || [])];
+  try {
+    if (Number.isInteger(spec.beat) || Number.isInteger(spec.count)) {
+      scene.onBeatChange?.(spec.beat ?? 0, spec.count ?? 0);
+    }
+    if (spec.world) {
+      applyWorld(scene, spec.world, { source: 'episode' });
+    }
+    if (spec.params) {
+      const { controls, rest } = splitParams(scene, spec.params);
+      for (const [k, v] of controls) scene.onControlChange?.(k, v);
+      if (Object.keys(rest).length) scene.applyWorldParams?.(rest, stateId);
+    }
+    scene.applyEpisodeStateCustom?.(stateId, spec);
+    scene.requestUiUpdate?.();
+  } finally {
+    scene._applyingEpisodeState = false;
+  }
+  return spec;
+}
+
+/**
+ * Validate `EPISODE_STATES`, `interactiveControls`, localised `observations` parity,
+ * and (when `graph` is provided) graph state references and non-spoiled `observe` params.
+ * Returns `Array<{ level: 'FAIL'|'WARN', code: string, state?: string, detail: string }>`.
+ */
+export function episodeSceneProblems(SceneClass, graph = null) {
+  const C = clsOf(SceneClass);
+  const raw = C?.EPISODE_STATES;
+  const out = [];
+  const fail = (code, state, detail) => out.push({ level: 'FAIL', code, state, detail });
+
+  const graphUsesSim = isObj(graph?.nodes)
+    && Object.values(graph.nodes).some((n) => isObj(n) && (n.simulationState || n.requiredObservation || n.requiredObservations));
+
+  if (raw == null) {
+    if (graphUsesSim) fail('ep-scene-missing-states', '?', 'Graph references simulationState but scene declares no static EPISODE_STATES');
+    return out;
+  }
+  if (!isObj(raw)) {
+    fail('ep-scene-shape', '?', 'static EPISODE_STATES must be an object map');
+    return out;
+  }
+
+  const ctlMap = controlMap(C);
+  const worlds = worldsOf(C);
+
+  for (const [stateId, st] of Object.entries(raw)) {
+    if (!isObj(st)) {
+      fail('ep-scene-state-shape', stateId, 'EPISODE_STATES entry must be an object');
+      continue;
+    }
+    if (!locText(st.ariaLabel).trim()) {
+      fail('ep-scene-aria', stateId, `EPISODE_STATES["${stateId}"] must declare a non-empty ariaLabel.en`);
+    }
+    if (st.world != null && !(worlds && worlds[st.world])) {
+      fail('ep-scene-world', stateId, `EPISODE_STATES["${stateId}"].world "${st.world}" is not in static WORLDS`);
+    }
+    if (st.interactiveControls !== undefined && !Array.isArray(st.interactiveControls)) {
+      fail('ep-scene-ic-type', stateId, `EPISODE_STATES["${stateId}"].interactiveControls must be an array`);
+      continue;
+    }
+    const ic = Array.isArray(st.interactiveControls) ? st.interactiveControls.map(String) : [];
+    for (const ctlId of ic) {
+      const ctl = ctlMap.get(ctlId);
+      if (!ctl) {
+        fail('ep-scene-ic-unknown', stateId, `interactiveControls references unknown CONTROLS id "${ctlId}"`);
+        continue;
+      }
+      const obsEntry = st.observations?.[ctlId];
+      if (!obsEntry) {
+        fail('ep-scene-obs-missing', stateId, `interactiveControls includes "${ctlId}" but observations["${ctlId}"] is missing`);
+        continue;
+      }
+      if (Array.isArray(ctl.options) && ctl.options.length > 0) {
+        for (const opt of ctl.options) {
+          const v = String(optVal(opt));
+          if (!isObj(obsEntry) || !locText(obsEntry[v]).trim()) {
+            fail('ep-scene-obs-option', stateId, `observations["${ctlId}"]["${v}"] is missing localised text`);
+          }
+        }
+      } else if (typeof obsEntry === 'string' || (isObj(obsEntry) && typeof obsEntry.en === 'string')) {
+        if (!locText(obsEntry).trim()) {
+          fail('ep-scene-obs-empty', stateId, `observations["${ctlId}"] text is empty`);
+        }
+      } else if (!isObj(obsEntry) || Object.keys(obsEntry).length === 0) {
+        fail('ep-scene-obs-empty', stateId, `observations["${ctlId}"] must provide localised observation text`);
+      }
+    }
+  }
+
+  if (isObj(graph?.nodes)) {
+    const states = episodeStatesOf(C) || {};
+    for (const [nid, node] of Object.entries(graph.nodes)) {
+      if (!isObj(node) || !node.simulationState) continue;
+      const spec = states[node.simulationState];
+      if (!spec) {
+        fail('ep-scene-state-ref', node.simulationState, `Node "${nid}" references missing EPISODE_STATES["${node.simulationState}"]`);
+        continue;
+      }
+      if (node.kind === 'observe') {
+        const reqs = isObj(node.requiredObservation)
+          ? [node.requiredObservation]
+          : (Array.isArray(node.requiredObservations) ? node.requiredObservations.filter(isObj) : []);
+        for (const req of reqs) {
+          const ctl = String(req.control);
+          if (!spec.interactiveControls.includes(ctl)) {
+            fail('ep-scene-obs-locked', node.simulationState, `Observe node "${nid}" requires control "${ctl}" not in interactiveControls`);
+          }
+          if (isObj(spec.params) && Object.prototype.hasOwnProperty.call(spec.params, ctl) && same(spec.params[ctl], req.value)) {
+            fail('ep-scene-prespoiled', node.simulationState, `Observe node "${nid}" state "${node.simulationState}" pre-sets ${ctl}=${JSON.stringify(req.value)}, spoiling requiredObservation`);
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}

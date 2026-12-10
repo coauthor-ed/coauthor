@@ -1,11 +1,14 @@
 import { LitElement, html, css, nothing } from 'lit';
-import { captionPhrases, phraseAt, wordSpans } from '../../core/narration/narrationModel.js';
+import { captionPhrases, phraseAt, wordSpans, rectsOverlap, clampCaptionPos } from '../../core/narration/narrationModel.js';
+export { rectsOverlap, clampCaptionPos };
 import { NARRATION_RATES } from '../../engines/lesson/NarrationPacer.js';
 import { loadMathlive } from '../../core/mathliveConfig.js';
 import { hasBrandPiece } from './LookSlots.js';
 import { COMIC_SIDE_CAP_MAX } from '../../core/comic/comicPanels.js';
 import { tr } from '../../core/i18nProvider.js';
 import { iconAutoplay, iconHome } from '../icons/navIcons.js';
+import { EventBus } from '../../core/EventBus.js';
+import { SIM_ACTIVITY } from '../../core/components/simActivity.js';
 
 /** Focus mode (Q-105): the pace button's names for FOCUS_RATES. */
 const PACE_NAMES = new Map([[0.8, 'Slow'], [1, 'Medium'], [1.25, 'Fast']]);
@@ -145,6 +148,8 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     full: { type: Boolean },
     /** Compact: the slide's scene has tools of its own ({ open }), offered in the More menu; null for none. */
     tools: { attribute: false },
+    /** Hide the Flag button in contexts without feedback reporting (e.g. #/taste). */
+    noFlag: { type: Boolean },
     _idle: { state: true },
     _more: { state: true },
   };
@@ -476,6 +481,7 @@ export class NarrationStrip extends PacerFollower(LitElement) {
 
   /** Flag this slide (Q-131): the lesson pauses the pacer while the sheet is open. */
   _flagBtn() {
+    if (this.noFlag) return '';
     const label = tr('feedback.flag_label', 'Flag this slide');
     return html`<button class="flag" aria-label=${label} title=${label} @click=${() => this._act('flag')}>${ICONS.flag}</button>`;
   }
@@ -615,6 +621,8 @@ const GAP = 8;
 const TITLE_MS = 3200;
 /** Narrowest side band a title card may sit in. */
 const TITLE_MIN_W = 180;
+/** Pointer travel (px) before a press on a Focus caption starts dragging it. */
+const DRAG_THRESHOLD_PX = 4;
 
 export class NarrationCaptions extends PacerFollower(LitElement) {
   static properties = {
@@ -690,7 +698,22 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     .ft:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     @media (pointer: coarse) { .ft { min-height: 32px; top: -17px; } }
     :host([data-look="plain"]) .ft { border-radius: var(--radius-sm, 6px); }
-    .cap.over { background: var(--narr-cap-bg-over); box-shadow: var(--shadow-md); }
+    .cap.over { background: color-mix(in srgb, var(--bg-surface) 80%, transparent); box-shadow: var(--shadow-md); }
+    .cap.draggable {
+      pointer-events: auto; touch-action: none; cursor: grab;
+      user-select: none; -webkit-user-select: none;
+    }
+    .cap.draggable.dragging { cursor: grabbing; transition: none; box-shadow: var(--shadow-lg, var(--shadow-md)); }
+    .cap .grip {
+      position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+      width: 34px; height: 4px; border-radius: var(--radius-pill, 999px);
+      background: color-mix(in srgb, var(--text-muted) 42%, transparent);
+      pointer-events: none; transition: background 140ms ease-out;
+    }
+    .cap.draggable:hover .grip, .cap.draggable.dragging .grip {
+      background: color-mix(in srgb, var(--text-main) 65%, transparent);
+    }
+    .cap.reading .grip, .cap.covered .grip, .cap.empty .grip { display: none; }
     /* Story in Focus (Q-105 r3): the caption is a speech bubble and its
        speaker stands under it; the tail points down at the speaker (or left,
        when the speaker stands beside it on a short screen). */
@@ -699,11 +722,13 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       box-shadow: var(--card-shadow, var(--shadow-sm)); text-align: left; text-wrap: pretty;
       color: var(--bubble-text, var(--narr-cap-ink)); /* Q-106: a look with paper bubbles at night sets --bubble-text */
     }
+    .cap.bubble.over { background: color-mix(in srgb, var(--bubble-fill) 80%, transparent); }
     .cap.bubble .tail {
       position: absolute; left: var(--tail-x, 40px); bottom: -14px; width: 22px; height: 22px;
       background: var(--bubble-fill); border-right: 3px solid var(--bubble-ink); border-bottom: 3px solid var(--bubble-ink);
       border-radius: 0 0 5px 0; transform: rotate(45deg); pointer-events: none;
     }
+    .cap.bubble.over .tail { background: color-mix(in srgb, var(--bubble-fill) 80%, transparent); }
     .cap.bubble.no-tail .tail { display: none; }
     /* A portrait phone whose band under the scene is too short for the display face (_phoneBubble). */
     .cap.bubble.fit-face { font-family: var(--font-family, var(--font-body)); font-weight: var(--fw-semibold, 600); line-height: 1.36; }
@@ -843,6 +868,13 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     this.capOff = false;
     this.titleKey = 0;
     this._titleOn = false;
+    this._userPos = null;
+    this._drag = null;
+    this._lastTapAt = 0;
+    this._lastTapX = 0;
+    this._lastTapY = 0;
+    this._onDragMove = (e) => this._moveDrag(e);
+    this._onDragEnd = (e) => this._endDrag(e);
   }
 
   connectedCallback() {
@@ -866,6 +898,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
   }
 
   disconnectedCallback() {
+    this._abortDrag();
     window.removeEventListener('resize', this._onWin);
     window.removeEventListener('scroll', this._onWin, { capture: true });
     document.removeEventListener('visibilitychange', this._onVis);
@@ -881,6 +914,8 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     super.willUpdate?.(changed);
     if ((changed.has('titleKey') || changed.has('slideTitle')) && this._shownKey !== this.titleKey) {
       this._shownKey = this.titleKey;
+      this._userPos = null;
+      this._abortDrag();
       clearTimeout(this._titleTimer);
       this._titleOn = !!this.slideTitle;
       if (this._titleOn) this._titleTimer = setTimeout(() => { this._titleOn = false; }, TITLE_MS);
@@ -920,15 +955,40 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
   }
 
   _place() {
+    if (this._drag) return;
     const box = this.renderRoot?.querySelector('.cap, .turn');
     if (!box) return;
+    if (!this._s?.focus || !this._s?.narrated) this._userPos = null;
     const info = this.stageInfo?.(this._s?.narrated ? this._s.segment : null);
     this._info = info;
     const vp = this._viewport();
     const vw = vp.right - vp.left;
+    // Reset manual drag if the viewport resized substantially (e.g. phone rotation).
+    if (this._userPos && (Math.abs(window.innerWidth - this._userPos.vpW) > 40 || Math.abs(window.innerHeight - this._userPos.vpH) > 40)) {
+      this._userPos = null;
+    }
+    const isCap = box.classList.contains('cap') && !box.classList.contains('empty') && !box.classList.contains('covered');
+    // Keep the learner's dragged position across phrases/beats on the same slide.
+    if (this._userPos && isCap && !info?.inPlace && !info?.reading) {
+      box.classList.remove('reading', 'side', 'inbubble', 'fit-face');
+      if (box.style.maxWidth) { box.style.maxWidth = ''; box.style.minWidth = ''; }
+      box.style.fontSize = '';
+      const w = Math.min(this._userPos.w, vw);
+      box.style.width = `${Math.round(w)}px`;
+      const pos = clampCaptionPos(this._userPos.left, this._userPos.top, box.offsetWidth, box.offsetHeight, vp);
+      box.style.left = `${pos.left}px`;
+      box.style.top = `${pos.top}px`;
+      if (box.classList.contains('bubble')) box.classList.add('no-tail');
+      this.renderRoot.querySelector('.spk')?.classList.remove('placed');
+      const overlaps = !!(info?.stage && (info.kind === 'scene' || info.kind === 'media' || info.kind === 'block') && rectsOverlap(box.getBoundingClientRect(), info.stage, 2));
+      box.classList.toggle('over', overlaps);
+      box.classList.add('placed', 'draggable');
+      this._placeTitle(info, vp, box);
+      return;
+    }
     // "Your turn" is a small hint, not a caption: narrower.
     const wide = (w) => Math.min(w, box.classList.contains('turn') ? 440 : 760);
-    box.classList.remove('over', 'reading', 'side', 'inbubble', 'no-tail', 'fit-face');
+    box.classList.remove('over', 'reading', 'side', 'inbubble', 'no-tail', 'fit-face', 'draggable');
     if (box.style.maxWidth) { box.style.maxWidth = ''; box.style.minWidth = ''; }
     box.style.fontSize = '';
     let ok = false;
@@ -1077,10 +1137,100 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
       const w = wide(vw);
       ok = this._try(box, vp.left + (vw - w) / 2, vp.bottom, w, Infinity, 'bottom');
     }
+    const canDrag = !!(ok && this._s?.focus && isCap && !box.classList.contains('reading'));
+    if (ok && isCap && !box.classList.contains('reading') && info?.stage && (info.kind === 'scene' || info.kind === 'media' || info.kind === 'block')) {
+      if (rectsOverlap(box.getBoundingClientRect(), info.stage, 2)) box.classList.add('over');
+    }
+    box.classList.toggle('draggable', canDrag);
     box.classList.toggle('placed', ok);
     if (!this._bubbleOk) this.renderRoot.querySelector('.spk')?.classList.remove('placed');
     this._bubbleOk = false;
     this._placeTitle(info, vp, ok && box.classList.contains('cap') ? box : null);
+  }
+
+  /** Begin dragging a Focus caption anywhere on its box (except inner buttons/links). */
+  _startDrag(e) {
+    const box = e.currentTarget;
+    if (!box?.classList?.contains('draggable')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target?.closest?.('button, a, input, select')) return;
+    const r = box.getBoundingClientRect();
+    this._drag = {
+      id: e.pointerId,
+      box,
+      startX: e.clientX,
+      startY: e.clientY,
+      origL: r.left,
+      origT: r.top,
+      w: r.width,
+      moved: false,
+      lastAct: performance.now(),
+    };
+    try { box.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+    window.addEventListener('pointermove', this._onDragMove);
+    window.addEventListener('pointerup', this._onDragEnd);
+    window.addEventListener('pointercancel', this._onDragEnd);
+    // Pause Focus autoplay while the learner drags/moves the caption (same explore-pause contract as scenes).
+    EventBus.emit(SIM_ACTIVITY, { held: true, blockId: null });
+  }
+
+  _moveDrag(e) {
+    const d = this._drag;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      d.moved = true;
+      d.box.classList.add('dragging');
+      if (d.box.classList.contains('bubble')) d.box.classList.add('no-tail');
+      this.renderRoot?.querySelector('.spk')?.classList.remove('placed');
+    }
+    const vp = this._viewport();
+    const pos = clampCaptionPos(d.origL + dx, d.origT + dy, d.box.offsetWidth, d.box.offsetHeight, vp);
+    d.box.style.left = `${pos.left}px`;
+    d.box.style.top = `${pos.top}px`;
+    this._userPos = { left: pos.left, top: pos.top, w: d.box.offsetWidth, vpW: window.innerWidth, vpH: window.innerHeight };
+    const info = this._info;
+    const overlaps = !!(info?.stage && (info.kind === 'scene' || info.kind === 'media' || info.kind === 'block') && rectsOverlap(d.box.getBoundingClientRect(), info.stage, 2));
+    d.box.classList.toggle('over', overlaps);
+    const now = performance.now();
+    if (now - d.lastAct >= 250) {
+      d.lastAct = now;
+      EventBus.emit(SIM_ACTIVITY, { held: true, blockId: null });
+    }
+  }
+
+  _endDrag(e) {
+    const d = this._drag;
+    if (!d || (e && e.pointerId !== d.id)) return;
+    const moved = d.moved;
+    this._abortDrag();
+    // Double-tap / double-click on a moved Focus caption snaps it back to automatic placement.
+    if (!moved && e && e.type === 'pointerup' && this._userPos) {
+      const now = performance.now();
+      if (now - this._lastTapAt < 340 && Math.hypot(e.clientX - this._lastTapX, e.clientY - this._lastTapY) < 28) {
+        this._lastTapAt = 0;
+        this._userPos = null;
+        this._place();
+        return;
+      }
+      this._lastTapAt = now;
+      this._lastTapX = e.clientX;
+      this._lastTapY = e.clientY;
+    }
+  }
+
+  _abortDrag() {
+    const d = this._drag;
+    if (!d) return;
+    this._drag = null;
+    try { d.box?.releasePointerCapture?.(d.id); } catch { /* ignore */ }
+    d.box?.classList?.remove('dragging');
+    window.removeEventListener('pointermove', this._onDragMove);
+    window.removeEventListener('pointerup', this._onDragEnd);
+    window.removeEventListener('pointercancel', this._onDragEnd);
+    EventBus.emit(SIM_ACTIVITY, { held: false, blockId: null });
   }
 
   /** The side column's floor: the top of the lesson's nav row at its foot (comic Focus sideways), else the view's. */
@@ -1471,7 +1621,7 @@ export class NarrationCaptions extends PacerFollower(LitElement) {
     this._k = k;
     // The whole beat is read aloud; the box itself is not a live region (a
     // screen reader user hears the audio, and the prose is one switch away).
-    return html`${title}<div class="cap ${full ? 'full' : ''} ${kick ? 'kicked' : ''} ${sp ? 'bubble' : ''}">${sp ? html`<span class="tail" aria-hidden="true"></span>` : ''}${sp?.name ? html`<span class="who" aria-hidden="true">${sp.name}</span>` : ''}${kick ? html`<span class="kick" aria-hidden="true">${kick}</span>` : ''}<span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span>${ftBtn}</div>${sp ? html`<div class="spk" aria-hidden="true"></div>` : ''}`;
+    return html`${title}<div class="cap ${full ? 'full' : ''} ${kick ? 'kicked' : ''} ${sp ? 'bubble' : ''}" @pointerdown=${(e) => this._startDrag(e)}>${s.focus ? html`<span class="grip" aria-hidden="true"></span>` : ''}${sp ? html`<span class="tail" aria-hidden="true"></span>` : ''}${sp?.name ? html`<span class="who" aria-hidden="true">${sp.name}</span>` : ''}${kick ? html`<span class="kick" aria-hidden="true">${kick}</span>` : ''}<span class="ph ${full ? '' : k % 2 ? 'pa' : 'pb'}" aria-hidden="true">${parts.length ? parts : seg.text}</span>${ftBtn}</div>${sp ? html`<div class="spk" aria-hidden="true"></div>` : ''}`;
   }
 }
 customElements.define('narration-captions', NarrationCaptions);

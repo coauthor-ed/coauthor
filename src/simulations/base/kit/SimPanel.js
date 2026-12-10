@@ -60,7 +60,7 @@
  *   columnsHtml({ values: false })   no numbers over the columns; a bin { hidden: true } is a dashed "?" column
  *   barsHtml(rows, { base: 1, min, max, log, ticks, baseLabel, ends })   bars from a baseline both ways;
  *       setBaseBar(root, key, v, text)
- *   Text floor: chips, cards, checks and axis labels never go under 12px; table cell tags (sup) >= 12px.
+ *   Text floor: chips, cards, checks and axis labels never go under 14px; table cell tags (sup) >= 14px.
  * Root class spn-page (render rootClass): the page paper under the panel, over any course setting (with SETTING 'none').
  * SIM_PANEL_CSS goes in the scene CSS. Not a scene: no class export. Reference: docs/dom-scene-kit.md (SimPanel).
  */
@@ -128,8 +128,8 @@ export const SIM_PANEL_CSS = `
 [data-sim-look="plain"] .spn-table tbody th { line-height: 1.4; }
 [data-sim-look="plain"] .spn-table td { font-family: var(--sim-font); font-weight: 400; font-size: var(--sim-text-md); line-height: 1.4; }
 [data-sim-look="plain"] .spn-table tfoot th, [data-sim-look="plain"] .spn-table tfoot td { background: var(--sim-surface-raised); font-weight: 700; font-size: var(--sim-text-md); }
-/* A cell tag: 0.75em of the cell, never under 12px (0.7em of a 16px cell was 11.2px). */
-[data-sim-look="plain"] .spn-table sup { font-size: max(12px, 0.75em); font-weight: 400; margin-left: 2px; }
+/* A cell tag: 0.78em of the cell, never under 14px. */
+[data-sim-look="plain"] .spn-table sup { font-size: max(14px, 0.78em); font-weight: 400; margin-left: 2px; }
 [data-sim-look="plain"] .spn-table .is-sel, [data-sim-look="plain"] .spn-table .is-selh { background: var(--sim-annot-tint); color: var(--sim-label); }
 /* The edges are borders, not inset shadows: a look with flattenScenes drops a solid inset shadow as a lip. */
 [data-sim-look="plain"] .spn-table--col thead th.is-sel, [data-sim-look="plain"] .spn-table--col thead th.is-selh { border-top: 3px solid var(--sim-annot); }
@@ -325,8 +325,8 @@ export const SIM_PANEL_CSS = `
 /* -- 2026-11-05 W3: parts folded in from the epidemiology scenes' local overrides -------------------------- */
 /* Visually hidden text (a screen-reader summary of a picture part). */
 .spn-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-/* Text floor: a dense part never sets type under 12px. */
-.spn :where(.spn-act, .spn-btn, .spn-card, .spn-checks, .spn-axis__tick, .spn-axis__lab) { font-size: max(12px, var(--spn-fs, var(--sim-text-sm))); }
+/* Text floor: a dense part never sets type under 14px. */
+.spn :where(.spn-act, .spn-btn, .spn-card, .spn-checks, .spn-axis__tick, .spn-axis__lab) { font-size: max(14px, var(--spn-fs, var(--sim-text-sm))); }
 .spn .spn-btn { --spn-fs: var(--sim-text-md); }
 
 /* Narrow chips (chipsHtml o.size 'sm'): dense rows of choices; the ring and the rim stay, the box shrinks. */
@@ -373,7 +373,7 @@ export const SIM_PANEL_CSS = `
 .spn-axis__tick:last-child::before { left: auto; right: 6px; }
 .spn-axis__mark { position: absolute; top: 26px; bottom: 0; width: 0; border-left: 2px dashed var(--sim-label-muted); pointer-events: none; }
 .spn-axis__mark--scrub { border-left: 2.5px solid var(--sim-annot); transition: left 0.12s ease-out; }
-.spn-axis__pill { position: absolute; bottom: 100%; left: 0; transform: translate(-50%, -2px); padding: 2px 8px; white-space: nowrap; font-weight: 700; font-size: max(12px, var(--sim-text-sm));
+.spn-axis__pill { position: absolute; bottom: 100%; left: 0; transform: translate(-50%, -2px); padding: 2px 8px; white-space: nowrap; font-weight: 700; font-size: max(14px, var(--sim-text-sm));
   background: var(--sim-surface-raised); color: var(--sim-label); border-radius: var(--sim-radius-sm); font-variant-numeric: tabular-nums; }
 .spn-axis__mark--scrub .spn-axis__pill { background: var(--sim-annot); color: var(--sim-bg-surface); }
 .spn-axis__mark[data-edge="l"] .spn-axis__pill { transform: translate(-6px, -2px); }
@@ -400,7 +400,7 @@ export const SIM_PANEL_CSS = `
   font-weight: 400; line-height: 1.3; transition: background-color 0.15s ease, border-color 0.15s ease; }
 .spn-card:hover:not(:disabled) { border-color: var(--sim-annot); }
 .spn-card:focus-visible { outline: 2px solid var(--sim-annot); outline-offset: 2px; }
-.spn-card__t { padding-right: 3.6em; font-weight: 700; font-size: max(12px, var(--sim-text-md)); }
+.spn-card__t { padding-right: 3.6em; font-weight: 700; font-size: max(14px, var(--sim-text-md)); }
 .spn-card__f { overflow-wrap: anywhere; }
 .spn-card__f--muted { color: var(--sim-label-muted); }
 .spn-card__f--strong { font-weight: 700; }
@@ -411,10 +411,9 @@ export const SIM_PANEL_CSS = `
 .spn-card--label { border-color: var(--sim-label); background: var(--sim-surface-raised); }
 .spn-card--muted { border-color: var(--sim-track); background: transparent; color: var(--sim-label-muted); }
 .spn-card--muted .spn-card__tag { color: var(--sim-label-muted); }
-.sim-dom-root--portrait .spn-card { padding: 4px 6px; line-height: 1.2; }
-.sim-dom-root--portrait .spn-card__t { --spn-fs: 13px; font-size: 13px; padding-right: 3em; }
+.sim-dom-root--portrait .spn-card { padding: 5px 7px; line-height: 1.25; --spn-fs: 14px; }
+.sim-dom-root--portrait .spn-card__t { --spn-fs: 14px; font-size: 14px; padding-right: 3em; }
 .sim-dom-root--portrait .spn-card__tag { right: 5px; top: 4px; }
-.sim-dom-root--portrait .spn-card { --spn-fs: 12px; }
 .spn-port { display: none; }
 .sim-dom-root--portrait .spn-port { display: inline; }
 .sim-dom-root--portrait .spn-land { display: none; }
@@ -431,7 +430,7 @@ export const SIM_PANEL_CSS = `
   padding: 2px 6px; border: 0; text-align: right; }
 .sim-dom-root--portrait .spn-table--stack th[scope="row"], .spn-table--stack-all th[scope="row"] { justify-content: flex-start; padding-bottom: 4px; text-align: left; }
 .sim-dom-root--portrait .spn-table--stack td::before, .spn-table--stack-all td::before { content: attr(data-col); flex: 1 1 auto; text-align: left; font-family: var(--sim-font); font-weight: 400;
-  font-size: max(12px, var(--sim-text-sm)); color: var(--sim-label-muted); }
+  font-size: max(14px, var(--sim-text-sm)); color: var(--sim-label-muted); }
 [data-sim-look="plain"] .sim-dom-root--portrait .spn-table--stack :is(th, td), [data-sim-look="plain"] .spn-table--stack-all :is(th, td) { border: 0; padding: 2px 6px; }
 [data-sim-look="plain"] .sim-dom-root--portrait .spn-table--stack tfoot :is(th, td), [data-sim-look="plain"] .spn-table--stack-all tfoot :is(th, td) { border: 0; }
 
@@ -439,7 +438,7 @@ export const SIM_PANEL_CSS = `
 .spn-colchart--novals .spn-col__n { display: none; }
 .spn-col.is-hidden .spn-col__bar { height: 100%; background: transparent; border: 1.5px dashed var(--sim-track); border-bottom: 0; }
 .spn-col.is-hidden .spn-col__n { display: block; bottom: auto; top: 45%; color: var(--sim-label-muted); }
-@media (prefers-reduced-motion: reduce) { .spn * { transition: none !important; animation: none !important; } }
+
 `;
 
 const cellV = (x) => (x && typeof x === 'object' ? x : { v: x });
@@ -691,7 +690,7 @@ export function promptHtml(text, o = {}) {
 }
 
 /** Chips the learner acts on: [{ label, action, value, pressed, disabled, bare, n }] (bare: no select ring; n: a
- *  count after the label, muted). o.size 'sm': narrow chips for dense rows (32px, 30px in portrait, text >= 12px). */
+ *  count after the label, muted). o.size 'sm': narrow chips for dense rows (32px, 30px in portrait, text >= 14px). */
 export function chipsHtml(list = [], o = {}) {
   return `<div class="spn-btns${o.size === 'sm' ? ' spn-btns--sm' : ''}"${o.label ? ` role="group" aria-label="${esc(o.label)}"` : ''}>${list.map((c) => `<button type="button" class="spn-act${c.bare ? ' spn-act--bare' : ''}" data-sflow-action="${esc(c.action)}"`
     + `${c.value != null ? ` data-sflow-value="${esc(c.value)}"` : ''}${c.pressed != null ? ` aria-pressed="${!!c.pressed}"` : ''}${c.disabled ? ' disabled' : ''}>${esc(c.label)}${c.n != null ? ` <span class="spn-act__n">(${esc(c.n)})</span>` : ''}</button>`).join('')}</div>`;
@@ -861,7 +860,13 @@ export function setText(root, key, text) {
   if (el) el.textContent = text;
 }
 
-const INPUTS = new WeakMap();
+// -- Commerce & Statutory Panel Extensions (E5) -----------------------------------------------------------
+
+const spnToneCss = (t) => {
+  if (t == null) return 'var(--sim-accent)';
+  if (typeof t === 'number') return `var(--sim-series-${((Math.max(1, t | 0) - 1) % 8) + 1})`;
+  return `var(--sim-${t})`;
+};
 
 /** Clicks through bindFlow (data-sflow-action), plus input events on [data-spn-input] and Enter in an entry field. */
 export function bindPanel(root, handlers = {}) {

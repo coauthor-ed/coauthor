@@ -817,6 +817,7 @@ export class SemanticDescriptiveV2 extends LookMixin(LitElement) {
     } finally {
       this._grading = false;
     }
+    if (this._evaluated) EventBus.emit('question:check-state', { questionId: this._data?.id ?? null });
   }
 
   _touchRubricAnalytics(rubricId) {

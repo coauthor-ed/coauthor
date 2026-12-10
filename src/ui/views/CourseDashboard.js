@@ -14,7 +14,9 @@ import { moduleLessonRefs, courseProgress } from '../../core/lessonProgressRules
 import { iconCheck, iconArrowRight } from '../icons/uiIcons.js';
 import { MuseumService } from '../../core/MuseumService.js';
 import { IdeaService } from '../../core/IdeaService.js';
+import { SkillService } from '../../core/SkillService.js';
 import { daysUntil } from '../../core/metacog/misconceptions.js';
+import '../components/SkillSheet.js';
 
 /**
  * <course-dashboard>: the page of a course bundle with several modules
@@ -309,6 +311,7 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     _error: { type: String, state: true },
     _museum: { type: Object, state: true },
     _ideas: { type: Object, state: true },
+    _skills: { type: Object, state: true },
   };
 
   constructor() {
@@ -319,10 +322,15 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this._byRef = {};
     this._error = null;
     this._museum = null;
+    this._ideas = null;
+    this._skills = null;
   }
 
   updated(changed) {
-    if (changed.has('bundleId') || changed.has('profileId')) { this._museum = null; this._ideas = null; this._loadMuseum(); this._loadIdeas(); }
+    if (changed.has('bundleId') || changed.has('profileId')) {
+      this._museum = null; this._ideas = null; this._skills = null;
+      this._loadMuseum(); this._loadIdeas(); this._loadSkills();
+    }
     if (changed.has('bundleId')) this._load();
   }
 
@@ -381,12 +389,27 @@ export class CourseDashboard extends LookMixin(GamificationMixin(LitElement)) {
     </div>`;
   }
 
-  /** The museum card and the ideas card, side by side when both show. */
+  /** The skills mastery card's data (core/SkillService.js); null hides the card. */
+  async _loadSkills() {
+    const seq = (this._skillsSeq = (this._skillsSeq || 0) + 1);
+    let s = null;
+    try { s = this.bundleId ? await SkillService.summaryForBundle(this.profileId, this.bundleId) : null; } catch { s = null; }
+    if (seq === this._skillsSeq) this._skills = s && s.show ? s : null;
+  }
+
+  _skillsCard() {
+    if (!this._skills?.show) return '';
+    const title = this._course?.manifest?.title?.en || this._course?.manifest?.title || '';
+    return html`<skill-summary-card .summary=${this._skills} .courseTitle=${title}></skill-summary-card>`;
+  }
+
+  /** The museum, ideas, and skills cards side by side when any show. */
   _shelfRow() {
     const m = this._museumCard();
     const i = this._ideasCard();
-    if (!m && !i) return '';
-    return html`<div class="shelf-row">${m}${i}</div>`;
+    const s = this._skillsCard();
+    if (!m && !i && !s) return '';
+    return html`<div class="shelf-row">${m}${i}${s}</div>`;
   }
 
   async _openMuseum(e) {

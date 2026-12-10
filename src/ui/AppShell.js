@@ -680,7 +680,7 @@ export class AppShell extends LitElement {
     // from WhatsApp on any device, and only says what to do on most of them.
     // assignment-view (#/a, a teacher's homework link) and slip-intake (#/slip,
     // a slip QR) too: both open from WhatsApp or a camera with no profile (P-141 WP2).
-    const SITE_ROUTES = ['landing-view', 'guides-index', 'guide-view', 'onboarding-flow', 'add-course', 'approve-link', 'assignment-view', 'slip-intake', 'taste-view'];
+    const SITE_ROUTES = ['landing-view', 'guides-index', 'guide-view', 'onboarding-flow', 'add-course', 'approve-link', 'assignment-view', 'slip-intake', 'taste-view', 'review-view'];
     const onboardingComplete = await ProgressStore.get('meta', 'onboarding_complete');
     // A console was set up by its own onboarding path (or the Settings switch).
     const onboarded = isConsole || !!onboardingComplete?.value;
@@ -769,6 +769,9 @@ export class AppShell extends LitElement {
       } else if (view === 'taste-view') {
         await import('./views/TasteView.js');
         this.currentView = html`<taste-view .src=${params.src || ''} .moduleId=${params.module || ''} .lessonId=${params.lesson || ''} .onboarded=${onboarded}></taste-view>`;
+      } else if (view === 'review-view') {
+        await import('./views/ReviewView.js');
+        this.currentView = html`<review-view .embed=${params.embed === '1'} .opener=${params.opener === '1'}></review-view>`;
       } else if (view === 'add-course') {
         await import('./views/AddCourseView.js');
         this.currentView = html`<add-course-view .src=${params.src || ''} .moduleId=${params.module || ''} .onboarded=${onboarded}></add-course-view>`;

@@ -48,6 +48,12 @@
         "objective.en",
         "src"
       ]
+    },
+    "socratic-episode@1": {
+      "path": "blocks/socratic-episode/v1/index.js",
+      "summaryKeys": [
+        "episodeRef"
+      ]
     }
   }
 }

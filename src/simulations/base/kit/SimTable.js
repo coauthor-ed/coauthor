@@ -36,6 +36,10 @@ export const TABLE_CSS = `
   font: var(--look-text-weight, 800) var(--sim-text-md, 17px)/1.15 var(--sim-font); font-variant-numeric: tabular-nums; transition: opacity 0.25s ease; }
 .tb-h { font-family: var(--sim-font-display, var(--sim-font)); }
 .tb-l { transform: translate(0, -50%); text-align: left; }
+.tb-r { transform: translate(-100%, -50%); text-align: right; }
+.tb-i1 { font-weight: 700; }
+.tb-i2 { font-weight: 600; color: var(--sim-label-muted); }
+.tb-tot { font-weight: 900; }
 .tb-m { color: var(--sim-label-muted); }
 .tb-s { font-size: var(--sim-text-sm, 15px); color: var(--sim-label-muted); }
 .tb-q { color: var(--sim-label-muted); font-size: 22px; }
@@ -74,14 +78,22 @@ export function tableSvg(Tb, o = {}) {
     svg += `<rect x="${f1(a.x)}" y="${f1(a.y)}" width="${f1(a.w)}" height="${f1(a.h)}" ${fill(`color-mix(in oklab, ${c} 14%, transparent)`)}/>`;
   }
 
-  // Row rules (hairlines), then the print rules.
+  // Row rules (hairlines), then the print rules (and Indian accounting double underline on marked rows).
+  const isDR = (r) => (Tb.isDoubleRule ? Tb.isDoubleRule(r) : false) || (o.doubleRule && r === (Tb.hasColTotals ? Tb.nr : Tb.R - 1));
   for (let r = 1; r < Tb.R; r++) {
     const y = Tb.cell(r, 0).y;
-    svg += Tb.hasColTotals && r === Tb.nr ? hr(y, 1.6 * rim) : hr(y, 1, x0, x1, 'color-mix(in oklab, var(--sim-stroke) 55%, transparent)');
+    svg += (Tb.hasColTotals && r === Tb.nr) || isDR(r) ? hr(y, 1.6 * rim) : hr(y, 1, x0, x1, 'color-mix(in oklab, var(--sim-stroke) 55%, transparent)');
   }
   svg += vr(x0 + Tb.headW, yHead, yEnd, 1.4 * rim);
   if (Tb.hasRowTotals) svg += vr(Tb.cell(0, Tb.nc).x, yHead, yEnd, 1.4 * rim);
-  svg += hr(yHead, 3 * rim) + hr(yBody, 1.6 * rim) + hr(yEnd, 3 * rim);
+  const lastDR = isDR(Tb.R - 1);
+  svg += hr(yHead, 3 * rim) + hr(yBody, 1.6 * rim) + hr(yEnd, lastDR ? 1.8 * rim : 3 * rim);
+  for (let r = 0; r < Tb.R; r++) {
+    if (!isDR(r)) continue;
+    const ry = Tb.cell(r, 0).y + Tb.rowH;
+    if (r < Tb.R - 1) svg += hr(ry - 2.4, 1.5 * rim, x0 + Tb.headW, x1) + hr(ry + 1.4, 1.5 * rim, x0 + Tb.headW, x1);
+    else svg += hr(ry + 4, 1.8 * rim, x0, x1);
+  }
   if (Tb.colTitle) {
     const a = Tb.cell(-1, 0), z = Tb.cell(-1, Tb.nc - 1);
     svg += hr(yHead - 6, 1.4 * rim, a.x + 8, z.x + z.w - 8, 'var(--sim-stroke)');
@@ -103,25 +115,34 @@ export function tableSvg(Tb, o = {}) {
 
   // Text.
   const dimOf = (r, c) => (o.dim && (hi.length || bands.length) && !marked(r, c) ? ' tb-dim' : '');
-  const at = (q, cls, html, style = '') => `<span class="tb-t ${cls}" style="left:${f1(q.cx)}px;top:${f1(q.cy)}px;${style}">${html}</span>`;
+  const alignOf = (c) => (Tb.colAlign ? Tb.colAlign(c) : 'center');
+  const at = (q, cls, html, style = '', align = 'center') => {
+    const x = align === 'left' ? q.x + 12 : align === 'right' ? q.x + q.w - 12 : q.cx;
+    const ac = align === 'left' ? ' tb-l' : align === 'right' ? ' tb-r' : '';
+    return `<span class="tb-t ${cls}${ac}" style="left:${f1(x)}px;top:${f1(q.cy)}px;${style}">${html}</span>`;
+  };
   const corner = Tb.cell(-1, -1);
   if (Tb.rowTitle) over += `<span class="tb-t tb-h tb-s tb-l" style="left:${f1(corner.x + 12)}px;top:${f1(corner.cy)}px">${esc(Tb.rowTitle)}</span>`;
   for (let c = 0; c < Tb.C; c++) {
     const bt = toneOfBand(bands.find((b) => b.col === c)), q = Tb.cell(-1, c);
-    over += at(q, `tb-h${c >= Tb.nc ? ' tb-m' : ''}`, esc(Tb.colLabel(c)), bt ? `color:${ink(bt)}` : '');
+    over += at(q, `tb-h${c >= Tb.nc ? ' tb-m' : ''}`, esc(Tb.colLabel(c)), bt ? `color:${ink(bt)}` : '', alignOf(c));
   }
   for (let r = 0; r < Tb.R; r++) {
     const bt = toneOfBand(bands.find((b) => b.row === r));
     const q = Tb.cell(r, -1);
-    over += `<span class="tb-t tb-h tb-l${r >= Tb.nr ? ' tb-m' : ''}" style="left:${f1(q.x + 12)}px;top:${f1(q.cy)}px;${bt ? `color:${ink(bt)}` : ''}">${esc(Tb.rowLabel(r))}</span>`;
+    const ind = Tb.rowIndent ? Tb.rowIndent(r) : 0;
+    const dr = isDR(r);
+    const rCls = `tb-h tb-l${r >= Tb.nr ? ' tb-m' : ''}${ind === 1 ? ' tb-i1' : ind === 2 ? ' tb-i2' : ''}${dr ? ' tb-tot' : ''}`;
+    over += `<span class="tb-t ${rCls}" style="left:${f1(q.x + 12 + ind * 16)}px;top:${f1(q.cy)}px;${bt ? `color:${ink(bt)}` : ''}">${esc(Tb.rowLabel(r))}</span>`;
     for (let c = 0; c < Tb.C; c++) {
       const k = Tb.key(r, c), cq = Tb.cell(r, c), h = hi.find((x) => x.r === r && x.c === c);
       const pop = fresh.has(k) ? ' tb-pop' : '';
+      const al = alignOf(c);
       if (hidden.has(k)) {
-        over += guess[k] != null ? at(cq, `tb-g${pop}`, esc(String(guess[k])), `color:${ink(o.guessTone ?? 'warning')}`) : at(cq, 'tb-q', '?');
+        over += guess[k] != null ? at(cq, `tb-g${pop}`, esc(String(guess[k])), `color:${ink(o.guessTone ?? 'warning')}`, al) : at(cq, 'tb-q', '?', '', al);
         continue;
       }
-      over += at(cq, `${r >= Tb.nr || c >= Tb.nc ? 'tb-m' : ''}${dimOf(r, c)}${pop}`, esc(Tb.text(r, c)), h ? `color:${ink(h.tone ?? 2)}` : '');
+      over += at(cq, `${r >= Tb.nr || c >= Tb.nc ? 'tb-m' : ''}${dr ? ' tb-tot' : ''}${dimOf(r, c)}${pop}`, esc(Tb.text(r, c)), h ? `color:${ink(h.tone ?? 2)}` : '', al);
     }
   }
   if (o.caption) over += `<span class="tb-t tb-s tb-l" style="left:${f1(x0)}px;top:${f1(yEnd + 22)}px">${esc(o.caption)}</span>`;

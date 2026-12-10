@@ -623,10 +623,10 @@ export class ArcadeScene extends SimScene {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = font(c, 800, px, true);
-    const col = go ? c.good : c.gold;
+    const col = go ? (isDarkTheme(c) ? c.good : darken(c.good, 0.28)) : c.gold;
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = darken(col, 0.7);
-    ctx.lineWidth = px * 0.11;
+    ctx.strokeStyle = darken(col, 0.75);
+    ctx.lineWidth = px * 0.13;
     ctx.strokeText(text, W / 2, H * 0.47 + 4);
     ctx.fillStyle = col;
     ctx.fillText(text, W / 2, H * 0.47);
@@ -803,10 +803,18 @@ export class ArcadeScene extends SimScene {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = darken(c.gold, 0.72);
-      ctx.lineWidth = Math.max(2.5, hintPx * 0.2);
+      const dark = isDarkTheme(c);
+      if (dark) {
+        const label = 'PRESS PLAY TO START';
+        const tw = [...label].reduce((s, ch) => s + ctx.measureText(ch).width + 1.9, 0);
+        ctx.fillStyle = alpha(c.bgDeep, 0.84);
+        rr(ctx, x0 - 6, playY + 52 - hintPx * 0.85, tw + 14, hintPx * 1.7, 7);
+        ctx.fill();
+      }
+      ctx.strokeStyle = dark ? darken(c.gold, 0.8) : alpha(c.bgSurface, 0.92);
+      ctx.lineWidth = Math.max(3.5, hintPx * 0.26);
       spacedText(ctx, 'PRESS PLAY TO START', x0 + 2, playY + 52, 1.9, true);
-      ctx.fillStyle = c.gold;
+      ctx.fillStyle = dark ? c.gold : darken(c.gold, 0.58);
       spacedText(ctx, 'PRESS PLAY TO START', x0 + 2, playY + 52, 1.9);
     }
     // the right column: the attract demo or three sample cards, then Quill under them
@@ -1621,11 +1629,11 @@ export function drawPolarSky(ctx, c, t) {
   for (let x = 0; x <= W; x += 34) ctx.lineTo(x, 132 + Math.sin(x / 90 + ph) * 18 + Math.sin(x / 37 - ph * 1.7) * 6);
   for (let x = W; x >= 0; x -= 34) ctx.lineTo(x, 176 + Math.sin(x / 80 + ph * 1.3) * 22);
   ctx.closePath(); ctx.fill();
-  // a moon with a lit rim
+  // a moon with a lit rim (positioned in the open sky clear of the menu title and right sample cards)
   ctx.fillStyle = alpha(lighten(c.ice, 0.3), dark ? 0.95 : 0.8);
-  ctx.beginPath(); ctx.arc(408, 104, 22, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(424, 52, 18, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = alpha(c.seaDeep, 0.18);
-  ctx.beginPath(); ctx.arc(402, 98, 5, 0, Math.PI * 2); ctx.arc(416, 112, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(419, 47, 4.2, 0, Math.PI * 2); ctx.arc(431, 58, 3, 0, Math.PI * 2); ctx.fill();
   // far icebergs on the horizon: two-tone facets, light from the left
   const bergs = [[40, 64, 46], [150, 36, 30], [430, 82, 54], [560, 50, 38], [650, 40, 28]];
   for (const [x, hgt, w] of bergs) {

@@ -11,7 +11,7 @@
 // authoring-app's browser-side modules/validate.js).
 import { checkFigure } from './figure.js';
 
-const VALID_BLOCK_TYPES = ['text-block@1', 'content-block@1', 'poe-predict@1', 'poe-observe-sim@1', 'poe-explain@1', 'diagram-explore@1', 'reflection@1'];
+const VALID_BLOCK_TYPES = ['text-block@1', 'content-block@1', 'poe-predict@1', 'poe-observe-sim@1', 'poe-explain@1', 'diagram-explore@1', 'reflection@1', 'mini-game@1', 'socratic-episode@1'];
 
 /**
  * A `markdown`/`prompt` field and its `*Ref` alternative (docs/sprints/wip/
@@ -163,6 +163,16 @@ export function validateBlock(blockData) {
     if (!Array.isArray(blockData.options) || !blockData.options.length) errors.push('poe-predict@1 needs a non-empty options array');
     if (!blockData.correctOptionId) errors.push('poe-predict@1 needs correctOptionId');
     checkOptionMath(blockData.options, warnings);
+  }
+  if (blockData.type === 'socratic-episode@1') {
+    const ref = blockData.episodeRef;
+    const validRef = typeof ref === 'string' && ref.trim().endsWith('.json')
+      && !ref.startsWith('/') && !ref.includes('://') && !ref.split('/').includes('..');
+    if (!validRef) errors.push('socratic-episode@1 needs a bundle-relative .json "episodeRef"');
+    if (!blockData.authoring || typeof blockData.authoring !== 'object' || Array.isArray(blockData.authoring)) {
+      errors.push('socratic-episode@1 needs an "authoring" object');
+    }
+    checkSimulationText(blockData, errors);
   }
 
   return { valid: errors.length === 0, errors, warnings };

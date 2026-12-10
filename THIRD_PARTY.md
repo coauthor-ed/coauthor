@@ -132,3 +132,9 @@ Source: vendor/geo/SOURCES.md.
 ## India boundary data
 
 vendor/geo/india-soi.json is the Survey of India boundary layer. It is not covered by this repository's MIT licence. Its use is limited by the Survey of India terms: no commercial use. Credit: Survey of India.
+
+## Acorn (`vendor/acorn.js`)
+
+| Library | File | Copyright & Source | Licence |
+|---|---|---|---|
+| acorn | `vendor/acorn.js` | Copyright (C) 2012-2024 by various contributors (https://github.com/acornjs/acorn) | MIT |

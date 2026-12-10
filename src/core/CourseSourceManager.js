@@ -21,6 +21,7 @@ let _cache = null;
  *  source. Module-level and intentionally never persisted: gone on reload,
  *  by design (see registerEphemeral()'s own doc comment). */
 let _ephemeralCache = new Map();
+const _customResolvers = new Map(); // bundleId -> (relPath: string) => string | null
 
 /** Forget the removal marks for a course or aggregator the parent adds again
  *  by hand (D61): a deliberate add undoes a deliberate removal. Never called
@@ -605,7 +606,7 @@ export const CourseSourceManager = {
    * engine-bundled `/src/simulations/...` scene, always local).
    */
   deriveBundleId(path) {
-    const m = String(path || '').match(/courses\/(.+?)\/(lessons|blocks|questions|modules|tests|media|simulations|explanations|banks)\//);
+    const m = String(path || '').match(/courses\/(.+?)\/(lessons|blocks|questions|modules|tests|media|simulations|explanations|banks|episodes|detours)\//);
     return m ? m[1] : null;
   },
 
@@ -620,8 +621,26 @@ export const CourseSourceManager = {
    * isn't registered as remote, is returned unchanged — this function can
    * never make a working local reference stop working.
    */
+  registerResolver(bundleId, resolverFn) {
+    if (bundleId && typeof resolverFn === 'function') {
+      _customResolvers.set(bundleId, resolverFn);
+    }
+  },
+
+  unregisterResolver(bundleId) {
+    if (bundleId) _customResolvers.delete(bundleId);
+  },
+
   resolveContentUrl(path) {
     if (!path) return path;
+    // Check custom resolvers BEFORE deriveBundleId(), because deriveBundleId()
+    // only matches 11 folder names and misses narration/, story/, renderers/,
+    // and root files (manifest.json, glossary.json, field-guide.json).
+    const customMatch = String(path).match(/(?:^|\/)courses\/([^/]+)\/(.+)$/);
+    if (customMatch && _customResolvers.has(customMatch[1])) {
+      const hit = _customResolvers.get(customMatch[1])(customMatch[2]);
+      if (hit) return hit;
+    }
     // Every "unchanged" branch below used to return the literal root-
     // absolute `path` string — correct at the origin root, but broken at a
     // subdirectory deployment (cross-device-sync sprint, Stage 2: "the
@@ -673,6 +692,10 @@ export const CourseSourceManager = {
     if (/^([a-z][a-z0-9+.-]*:)?\/\//i.test(ref)) return ref;
     if (ref.startsWith('/')) return CourseSourceManager.resolveContentUrl(ref);
     if (!bundleId) return ref;
+    if (_customResolvers.has(bundleId)) {
+      const hit = _customResolvers.get(bundleId)(ref);
+      if (hit) return hit;
+    }
     const remoteBase = CourseSourceManager.resolveBaseUrlSync(bundleId);
     return remoteBase ? new URL(ref, remoteBase).href : appUrl(`content/courses/${bundleId}/${ref}`);
   },

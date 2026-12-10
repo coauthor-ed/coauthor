@@ -12,7 +12,7 @@
 import { ContentLoader } from '../../core/ContentLoader.js';
 import { CourseSourceManager } from '../../core/CourseSourceManager.js';
 import { hydrateProseRefs } from '../../core/hydrateProseRefs.js';
-import { ProgressStore } from '../../core/ProgressStore.js';
+import { ProgressStore, streakDays } from '../../core/ProgressStore.js';
 import { mountPlugin } from '../../core/mountPlugin.js';
 import { BlockRegistry } from '../../registry/BlockRegistry.js';
 import { QuestionRegistry } from '../../registry/QuestionRegistry.js';
@@ -184,7 +184,7 @@ export class LessonEngine {
     // draft content that was never meant to count) doesn't also silently
     // advance/complete this profile's real lessonProgress record. See
     // _saveProgress()/_complete() below, the only two places this matters.
-    this._isPreview = window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
+    this._isPreview = Boolean(opts?.preview) || window.location.search.includes('preview=true') || window.location.hash.includes('preview=true');
     await Promise.all([BlockRegistry.init(), QuestionRegistry.init()]);
     try {
       const basePath = this.lessonId.replace(':', '/');
@@ -388,6 +388,11 @@ export class LessonEngine {
 
     this._advancing = true;
     try {
+      // If leaving an unanswered composite block (e.g. confirmed shell skip on socratic-episode@1),
+      // let it flush its skip/misconception records before unmount.
+      if (typeof this._mountedEl?.onSkip === 'function' && typeof this._mountedEl?.isAnswered === 'function' && !this._mountedEl.isAnswered()) {
+        try { await this._mountedEl.onSkip(); } catch { /* never block navigation */ }
+      }
       if (this._mode === 'linear' && this._detour) {
         await this._advanceDetour();
       } else if (this._mode === 'linear' && this._pendingExpand != null) {
@@ -619,6 +624,7 @@ export class LessonEngine {
     const el = this._mountedEl;
     if (!el) return false;
     if (typeof el.evaluate === 'function') return false;
+    if (typeof el.isAnswered === 'function' && !el.isAnswered()) return false;
     // Deliberately NOT gated on `prefers-reduced-motion`. It was, and the
     // result was a toggle that did nothing at all for anyone with the OS
     // setting on — no timer, no animation, no explanation. The preference is
@@ -701,15 +707,18 @@ export class LessonEngine {
   narrationPosition() {
     if (!this.lessonData) return null;
     const el = this._mountedEl;
-    const { step, steps } = this.stepState();
+    const { step, steps, done } = this.stepState();
     const entry = this._currentEntry();
     const ref = entry?.blockRef || '';
     const blockId = this._blockData?.id ?? entry?.id ?? (ref ? String(ref).split('/').pop().replace(/\.json$/i, '') : null);
-    const needsAnswer = typeof el?.isAnswered === 'function' ? !el.isAnswered() : typeof el?.evaluate === 'function';
+    const isSocratic = /^socratic-episode@/.test(String(this._blockData?.type || ''));
+    const needsAnswer = isSocratic
+      ? (done !== false && typeof el?.isAnswered === 'function' && !el.isAnswered())
+      : (typeof el?.isAnswered === 'function' ? !el.isAnswered() : typeof el?.evaluate === 'function');
     // Focus: a card the learner works, or one only shown (a full-width scene,
     // an arcade cabinet: content-block focusCard), whose prose cues still run (E-F1).
     const workCard = needsAnswer || typeof el?.evaluate === 'function'
-      || /^(poe-predict|mini-game|reflection)@/.test(String(this._blockData?.type || ''));
+      || /^(poe-predict|mini-game|reflection|socratic-episode)@/.test(String(this._blockData?.type || ''));
     const showCard = !workCard && el?.focusCard?.() === true;
     return {
       // A detour block has no spine index: a pacer keys on blockId, and a
@@ -1232,6 +1241,9 @@ export class LessonEngine {
         // ProgressStore.saveNote()/getNote() per learner.
         profileId: this.profileId,
         lessonId: this.lessonId,
+        // Never set `previewOnly` here: question plugins reserve `ctx.previewOnly` for
+        // bank-picker stem-only thumbnails (mountOrphanPreview). Use `isPreview` instead.
+        isPreview: !!this._isPreview,
         // Blocks emit metacognitive acts (an `ask` tap, a stake); core writes
         // them (core/metacog/calibration.js). Never in a preview session.
         logCalibration: (kind, fields) => (mount.muted ? null : this._logCalibration(kind, fields)),
@@ -1268,6 +1280,7 @@ export class LessonEngine {
       if (this._mountedEl) {
         const el = this._mountedEl;
         el.onFocusCardChange = () => { if (this._focusMode && this._mountedEl === el) this._notifyPosition(); };
+        el.onStepChange = () => { if (this._mountedEl === el) { this._notifyProgress(); this._notifyPosition(); } };
       }
       if (this._narrated && this._narrCalm) this._mountedEl?.setNarrationCalm?.(true);
       if (this._narrated && this._narrReading) this._mountedEl?.setNarrationReading?.(true);
@@ -1596,6 +1609,15 @@ export class LessonEngine {
       const questionRef = this._challengeFor != null ? (d.blocks || [])[this._currentIndex]?.challenge
         : block?.blockRef ?? block?.ref ?? q.id ?? null;
       const bundleId = this._bundleId ?? null;
+      const skillFields = Array.isArray(q.skills) && q.skills.length
+        ? {
+            skills: [...q.skills],
+            localDay: streakDays(new Date()).today,
+            unassisted: typeof this._mountedEl?.wasUnassisted === 'function'
+              ? !!this._mountedEl.wasUnassisted()
+              : !(this._mountedEl?._hintsShown > 0 || this._mountedEl?._probeShown),
+          }
+        : {};
       await ProgressStore.recordQuestionAttempt({
         profileId: this.profileId,
         questionKey: `${bundleId}::${questionRef ?? q.id ?? 'unknown'}`,
@@ -1610,6 +1632,7 @@ export class LessonEngine {
         score: typeof score === 'number' ? score : (correct ? 1 : 0),
         maxScore: 1,
         firstTry,
+        ...skillFields,
       });
     } catch (e) {
       ErrorReporter.reportError(e, { component: 'LessonEngine', op: 'recordQuestionAttempt' });

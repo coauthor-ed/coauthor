@@ -19,6 +19,8 @@ import { moduleLessonRefs, nextLessonIndex } from '../../core/lessonProgressRule
 import { iconCheck, iconStar, iconArrowRight, iconOfflineReady, iconCloudOff } from '../icons/uiIcons.js';
 import { EventBus } from '../../core/EventBus.js';
 import { OfflineAvailability } from '../../core/OfflineAvailability.js';
+import { SkillService } from '../../core/SkillService.js';
+import '../components/SkillSheet.js';
 
 /** A lesson entry's optional keyNumbers ([{ value, label: {en} }], at most
  *  three) as { value, label } strings; [] when absent or malformed. */
@@ -42,6 +44,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
       padding: var(--space-4) var(--space-4) var(--space-7);
     }
     module-hero-card { margin-bottom: var(--space-6); }
+    .module-skills-wrap { margin: 0 0 var(--space-6); }
 
     /* Back to the course page, when this module is one part of a
        several-module bundle (CourseDashboard.js). */
@@ -557,6 +560,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
     _crumb: { type: Object, state: true },
     _offline: { type: Object, state: true },
     _online: { type: Boolean, state: true },
+    _skills: { type: Object, state: true },
   };
 
   constructor() {
@@ -568,6 +572,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
     this._progressMap = {};
     this._error = null;
     this._offline = {};
+    this._skills = null;
     this._online = OfflineAvailability.online();
     this._onAvail = ({ lessonId, status }) => {
       if (this._offlineIds?.has(lessonId)) this._offline = { ...this._offline, [lessonId]: status };
@@ -634,6 +639,19 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
   // load runs on every moduleId change, not once in firstUpdated().
   updated(changed) {
     if (changed.has('moduleId')) this._load();
+    else if (changed.has('profileId') && this._bundleId) this._loadSkills();
+  }
+
+  async _loadSkills() {
+    const seq = (this._skillsSeq = (this._skillsSeq || 0) + 1);
+    let s = null;
+    try { s = this._bundleId ? await SkillService.summaryForBundle(this.profileId, this._bundleId) : null; } catch { s = null; }
+    if (seq === this._skillsSeq) this._skills = s && s.show ? s : null;
+  }
+
+  _renderSkills(displayTitle) {
+    if (!this._skills?.show) return '';
+    return html`<div class="module-skills-wrap"><skill-summary-card .summary=${this._skills} .courseTitle=${displayTitle}></skill-summary-card></div>`;
   }
 
   async _load() {
@@ -645,6 +663,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
     this._error = null;
     this._needsUpdate = false;
     this._crumb = null;
+    this._skills = null;
     try {
       if (!this.moduleId) throw new Error("No module ID provided.");
       const path = '/' + this.moduleId.replace(/^\//, '');
@@ -664,6 +683,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
       LookManager.followBundle(this._bundleId, loadCourseManifest);
       LessonModeManager.setForced(this._moduleData.lessonMode === 'story' ? 'story' : null);
       this._loadCrumb(seq);
+      this._loadSkills();
 
       if (this.profileId) {
         const records = await ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', this.profileId);
@@ -785,7 +805,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
     const figsLabel = this._moduleData.keyNumbersLabel?.en || '';
 
     if (this.isStoryMode) {
-      return html`${this._renderCrumb()}${this._renderCheck()}${this._renderChapterCheck()}${this._renderMap({ displayTitle, kicker, list, refs, nextIndex, routeFor, titleFor })}`;
+      return html`${this._renderCrumb()}${this._renderSkills(displayTitle)}${this._renderCheck()}${this._renderChapterCheck()}${this._renderMap({ displayTitle, kicker, list, refs, nextIndex, routeFor, titleFor })}`;
     }
 
     return html`
@@ -804,6 +824,7 @@ export class ModuleDashboard extends LookMixin(GamificationMixin(LessonModeMixin
         .coverSubject=${subjectLabel}
       ></module-hero-card>
 
+      ${this._renderSkills(displayTitle)}
       ${this._renderCheck()}
       ${this._renderChapterCheck()}
       <h2 class="section-title">${plain ? html`Contents${mapped && figsLabel ? html`<span class="section-figs">${figsLabel}</span>` : ''}<span class="section-count">${list.length} ${list.length === 1 ? 'lesson' : 'lessons'}</span>` : 'Lessons'}</h2>

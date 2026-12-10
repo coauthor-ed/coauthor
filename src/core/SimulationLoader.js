@@ -1,4 +1,5 @@
 import { CourseSourceManager } from './CourseSourceManager.js';
+import { isOpaqueOrigin } from './runtimeEnv.js';
 
 /**
  * SimulationLoader — resolves a simulation scene's own authored `src` (bundle-
@@ -86,9 +87,10 @@ export const SimulationLoader = {
       // An earlier import() of the plain URL may have failed elsewhere (a
       // warm-up while offline), so an online failure of the plain URL is
       // retried once at once under a fresh query.
+      const bustPreview = isPreview && !isOpaqueOrigin() && !resolvedPath.startsWith('blob:');
       const sep = resolvedPath.includes('?') ? '&' : '?';
       const attempt = (n) => {
-        if (isPreview) return import(/* webpackIgnore: true */ `${resolvedPath}${sep}_previewTs=${Date.now()}`);
+        if (bustPreview) return import(/* webpackIgnore: true */ `${resolvedPath}${sep}_previewTs=${Date.now()}`);
         if (!n) return import(/* webpackIgnore: true */ resolvedPath);
         return fetch(resolvedPath).catch(() => null)
           .then(() => import(/* webpackIgnore: true */ `${resolvedPath}${sep}_retry=${n}`));

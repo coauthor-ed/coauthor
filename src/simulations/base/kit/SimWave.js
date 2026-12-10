@@ -55,7 +55,7 @@
  * authors is the module's kit-api-K1.md.
  * ASCII only. No faces on anything.
  */
-import { W, H, alpha, mix, lighten, darken, luma, font, pill, chipSize, vectorArrow, inOutSine, clamp } from './SimLook.js';
+import { W, H, alpha, mix, lighten, darken, luma, font, pill, chipSize, vectorArrow, inOutSine, clamp, rr } from './SimLook.js';
 
 const TAU = Math.PI * 2;
 const SIZE = 26;
@@ -739,4 +739,207 @@ function labelBy(ctx, c, o, x2, y2, len, ang, col) {
   if (side === 'end') { px = x2 + Math.cos(ang) * (sz.w / 2 + 14); py = y2 + Math.sin(ang) * (sz.h / 2 + 14); }
   if (o.labelX != null) px = o.labelX;
   return tag(ctx, c, o.label, px, py, { bg: col });
+}
+
+// -- Waves extensions: standing wave harmonics & beats envelope ---------------------------------
+
+/**
+ * Pure standing-wave normal-mode math for strings & organ pipes.
+ * n: mode index >= 1; L: physical length > 0;
+ * boundary: 'fixed-fixed' (string) | 'open-open' (open pipe) | 'closed-open' (closed organ pipe, odd harmonics only).
+ */
+export function standingWaveMode(n = 1, L = 1, boundary = 'fixed-fixed') {
+  const modeN = Math.max(1, Math.round(n));
+  const len = Math.max(1e-6, Number(L) || 1);
+  const bnd = boundary === 'open-open' || boundary === 'closed-open' ? boundary : 'fixed-fixed';
+  let k, wavelength, harmonic, shape, nodes = [], antinodes = [];
+
+  if (bnd === 'fixed-fixed') {
+    harmonic = modeN;
+    k = (modeN * Math.PI) / len;
+    wavelength = (2 * len) / modeN;
+    shape = (x) => Math.sin(k * x);
+    for (let m = 0; m <= modeN; m++) nodes.push((m * len) / modeN);
+    for (let m = 0; m < modeN; m++) antinodes.push(((m + 0.5) * len) / modeN);
+  } else if (bnd === 'open-open') {
+    harmonic = modeN;
+    k = (modeN * Math.PI) / len;
+    wavelength = (2 * len) / modeN;
+    shape = (x) => Math.cos(k * x);
+    for (let m = 0; m < modeN; m++) nodes.push(((m + 0.5) * len) / modeN);
+    for (let m = 0; m <= modeN; m++) antinodes.push((m * len) / modeN);
+  } else {
+    // closed at x = 0 (node), open at x = L (antinode): odd harmonics 2n - 1
+    harmonic = 2 * modeN - 1;
+    k = (harmonic * Math.PI) / (2 * len);
+    wavelength = (4 * len) / harmonic;
+    shape = (x) => Math.sin(k * x);
+    for (let j = 0; j < modeN; j++) nodes.push((2 * j * len) / harmonic);
+    for (let j = 0; j < modeN; j++) antinodes.push(((2 * j + 1) * len) / harmonic);
+  }
+
+  const y = (x, t = 0, amp = 1, freq = 1) => amp * shape(x) * Math.cos(TAU * freq * t);
+  return { n: modeN, harmonic, L: len, boundary: bnd, k, wavelength, shape, y, nodes, antinodes };
+}
+
+/**
+ * Draw a vibrating standing wave with dashed envelope, fixed/open boundary end caps,
+ * live oscillating profile at time t, and Node (N) / Antinode (A) markers.
+ * o: { freq (1), amp (rect.h * 0.34), tone (1), envTone (5), showLabels (true) }
+ */
+export function drawStandingWave(ctx, c, rect, mode, t = 0, o = {}) {
+  const col = toneOf(c, o.tone ?? 1);
+  const envCol = toneOf(c, o.envTone ?? 5);
+  const padX = o.padX ?? 26;
+  const x0 = rect.x + padX, x1 = rect.x + rect.w - padX, spanW = Math.max(40, x1 - x0);
+  const midY = rect.y + rect.h / 2;
+  const amp = o.amp ?? Math.min(rect.h * 0.34, 62);
+  const freq = o.freq ?? 1;
+  const xOf = (u) => x0 + (u / mode.L) * spanW;
+
+  ctx.save();
+  // Pipe/string background band
+  rr(ctx, x0, midY - amp - 10, spanW, (amp + 10) * 2, 8);
+  ctx.fillStyle = alpha(c.bgSurface, 0.7); ctx.fill();
+  ctx.strokeStyle = alpha(c.stroke, 0.45); ctx.lineWidth = 2; ctx.stroke();
+
+  // Equilibrium centerline
+  ctx.strokeStyle = alpha(c.labelMuted, 0.55); ctx.lineWidth = 1.8; ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(x0, midY); ctx.lineTo(x1, midY); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Boundary walls (solid wall for fixed/closed end, open bracket for open end)
+  const met = metalOf(c);
+  const leftClosed = mode.boundary !== 'open-open';
+  const rightClosed = mode.boundary === 'fixed-fixed';
+  const drawEnd = (ex, closed) => {
+    if (closed) {
+      rr(ctx, ex - 5, midY - amp - 12, 10, (amp + 12) * 2, 4);
+      ctx.fillStyle = met; ctx.fill();
+      ctx.strokeStyle = darken(met, 0.35); ctx.lineWidth = 2; ctx.stroke();
+    } else {
+      ctx.strokeStyle = alpha(met, 0.7); ctx.lineWidth = 3; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.moveTo(ex, midY - amp - 12); ctx.lineTo(ex, midY + amp + 12); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  };
+  drawEnd(x0, leftClosed);
+  drawEnd(x1, rightClosed);
+
+  // Dashed upper and lower standing-wave envelopes
+  const N = 120;
+  ctx.save();
+  ctx.strokeStyle = alpha(envCol, 0.65); ctx.lineWidth = 2.2; ctx.setLineDash([7, 6]);
+  for (const sgn of [1, -1]) {
+    ctx.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const u = (mode.L * i) / N;
+      const px = xOf(u), py = midY - sgn * amp * mode.shape(u);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Live vibrating standing-wave curve
+  ctx.beginPath();
+  for (let i = 0; i <= N; i++) {
+    const u = (mode.L * i) / N;
+    const px = xOf(u), py = midY - mode.y(u, t, amp, freq);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  stroke2(ctx, col, 4.5);
+
+  // Node (N) and Antinode (A) markers
+  const nodePts = mode.nodes.map((u) => ({ x: xOf(u), y: midY }));
+  const antiPts = mode.antinodes.map((u) => ({ x: xOf(u), y: midY - amp * Math.abs(mode.shape(u)) }));
+  for (const p of nodePts) {
+    ball(ctx, p.x, p.y, 6, c.s6);
+    if (o.showLabels !== false) {
+      text(ctx, c, 'N', p.x, midY + 20, { size: 15, col: c.s6 });
+    }
+  }
+  for (const p of antiPts) {
+    ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, TAU);
+    ctx.fillStyle = toneOf(c, 3); ctx.fill();
+    ctx.strokeStyle = c.bgSurface; ctx.lineWidth = 2; ctx.stroke();
+    if (o.showLabels !== false) {
+      text(ctx, c, 'A', p.x, p.y - 16, { size: 15, col: toneOf(c, 3) });
+    }
+  }
+  ctx.restore();
+  return { box: rect, nodes: nodePts, antinodes: antiPts };
+}
+
+/**
+ * Pure acoustic beats superposition of two harmonic waves f1 and f2.
+ * Returns normalized carrier y in [-1, 1], slow beat envelope env in [-1, 1], fBeat = |f1 - f2|, fCarrier = (f1 + f2) / 2.
+ */
+export function beatWave(f1, f2, t = 0, x = 0, o = {}) {
+  const v = o.v ?? 1;
+  const u = x === 0 ? t : (t - x / v);
+  const y1 = Math.cos(TAU * f1 * u);
+  const y2 = Math.cos(TAU * f2 * u);
+  const y = 0.5 * (y1 + y2);
+  const env = Math.cos(TAU * ((f1 - f2) / 2) * u);
+  const fBeat = Math.abs(f1 - f2);
+  const fCarrier = 0.5 * (f1 + f2);
+  return { y, y1, y2, env, fBeat, fCarrier, f1, f2 };
+}
+
+/**
+ * Draw a live acoustic beats waveform: fast superposed carrier inside slow dashed beat envelope.
+ * o: { span (2.0 s window), tone (1), envTone (2), showBadge (true) }
+ */
+export function drawBeatWave(ctx, c, rect, f1, f2, t = 0, o = {}) {
+  const col = toneOf(c, o.tone ?? 1);
+  const envCol = toneOf(c, o.envTone ?? 2);
+  const span = o.span ?? 2.0;
+  const padX = 14, x0 = rect.x + padX, x1 = rect.x + rect.w - padX, w = Math.max(40, x1 - x0);
+  const midY = rect.y + rect.h / 2;
+  const amp = o.amp ?? Math.min(rect.h * 0.36, 56);
+  const fBeat = Math.abs(f1 - f2), fCarrier = 0.5 * (f1 + f2);
+
+  ctx.save();
+  rr(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+  ctx.fillStyle = alpha(c.bgSurface, 0.72); ctx.fill();
+  ctx.strokeStyle = alpha(c.stroke, 0.45); ctx.lineWidth = 2; ctx.stroke();
+
+  // Zero axis
+  ctx.strokeStyle = alpha(c.labelMuted, 0.5); ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, midY); ctx.lineTo(x1, midY); ctx.stroke();
+
+  // Fast carrier waveform
+  const samples = Math.max(180, Math.round(w * 0.8));
+  ctx.beginPath();
+  for (let i = 0; i <= samples; i++) {
+    const u = (i / samples) * span;
+    const bw = beatWave(f1, f2, t + u, 0);
+    const px = x0 + (i / samples) * w;
+    const py = midY - bw.y * amp;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // Slow beat envelope (+/- |cos(pi * (f1 - f2) * tau)|)
+  ctx.strokeStyle = envCol; ctx.lineWidth = 2.8; ctx.setLineDash([7, 6]);
+  for (const sgn of [1, -1]) {
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const u = (i / samples) * span;
+      const bw = beatWave(f1, f2, t + u, 0);
+      const px = x0 + (i / samples) * w;
+      const py = midY - sgn * Math.abs(bw.env) * amp;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  if (o.showBadge !== false) {
+    const bTxt = `f_beat = |${f1.toFixed(1)} \u2212 ${f2.toFixed(1)}| = ${fBeat.toFixed(1)} Hz`;
+    pill(ctx, c, bTxt, rect.x + rect.w - 12, rect.y + 20, { align: 'right', variant: 'tint', tone: envCol, size: 15, display: true });
+  }
+  ctx.restore();
+  return { box: rect, fBeat, fCarrier };
 }

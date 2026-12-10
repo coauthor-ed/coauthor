@@ -74,10 +74,14 @@ function fill(ranked, budgetSec, perChapterMax) {
  *   ideaLifts: misconception record lifts (core/metacog/misconceptions.js
  *   practiceLifts): per idea, the FIRST of its keys that is in the eligible
  *   pool gets that priority ('high' | 'normal+'); at most one item per idea.
+ *   skillLifts (optional): Level-3 due skill lifts (core/metacog/skillMastery.js
+ *   skillPracticeLifts): per due skill, the first eligible pool item tagged with
+ *   that skill (preferring items not answered today, bank over lesson) gets
+ *   'normal+' priority; at most one item per due skill.
  * @returns {{kind, dateLocal, items:object[], estMinutes:number, chapters:string[]}
  *   | {empty:true, reason:string}}
  */
-export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, coverage, minutes, surpriseKeys, ideaLifts, seeds }) {
+export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, coverage, minutes, surpriseKeys, ideaLifts, skillLifts, seeds }) {
   if (!BUDGETS[kind]) throw new Error(`Unknown practice kind "${kind}"`);
   const budgetSec = clampMinutes(kind, minutes) * 60;
 
@@ -117,6 +121,27 @@ export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, 
     const k = (l && Array.isArray(l.keys) ? l.keys : []).find((x) => seen.has(x) && !lift.has(x));
     if (k) lift.set(k, l);
   }
+  // one item per due Level-3 skill (preferring items not attempted on dateLocal, bank over lesson)
+  const skillLift = new Map();
+  if (Array.isArray(skillLifts) && skillLifts.length) {
+    const poolByKey = [...seen.values()].sort((a, b) =>
+      ((a.source === 'bank' ? 0 : 1) - (b.source === 'bank' ? 0 : 1))
+      || (a.questionKey < b.questionKey ? -1 : 1));
+    const answeredToday = (qKey) => (byKey.get(qKey) || []).some((a) => {
+      if (a?.localDay) return a.localDay === dateLocal;
+      if (typeof a?.at === 'string') return a.at.slice(0, 10) === dateLocal;
+      return false;
+    });
+    for (const sl of skillLifts) {
+      if (!sl || typeof sl.skillId !== 'string' || !sl.skillId) continue;
+      const matching = poolByKey.filter((q) =>
+        Array.isArray(q.skills) && q.skills.includes(sl.skillId) && !skillLift.has(q.questionKey)
+      );
+      if (!matching.length) continue;
+      const pick = matching.find((q) => !answeredToday(q.questionKey)) || matching[0];
+      skillLift.set(pick.questionKey, sl);
+    }
+  }
   const prng = new PRNG(hashSeed(`${profileId}|${dateLocal}|${kind}`));
   const cands = [...seen.values()].map((q0) => {
     let q = q0;
@@ -125,6 +150,8 @@ export function buildPracticePlan({ kind, profileId, dateLocal, pool, attempts, 
     if (surpriseKeys && surpriseKeys.has(q.questionKey)) q = { ...q, priority: 'high' };
     const l = lift.get(q.questionKey);
     if (l && PRIORITY[l.priority] > (PRIORITY[q.priority] || 0)) q = { ...q, priority: l.priority, idea: l.id };
+    const sl = skillLift.get(q.questionKey);
+    if (sl && (PRIORITY[sl.priority] || 0) > (PRIORITY[q.priority] || 0)) q = { ...q, priority: sl.priority, skill: sl.skillId };
     return { q, tier: r.tier, score: r.score, tie: 0 };
   });
   // Pre-shuffle in key order so the tie-break is stable regardless of pool order.

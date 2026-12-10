@@ -49,7 +49,7 @@
 // run under plain node in unit tests.
 const store = async () => (await import('../ProgressStore.js')).ProgressStore;
 
-export const KINDS = ['poe', 'mcq', 'ask', 'fork', 'confidence', 'self-mark', 'chain', 'plan', 'check', 'mistake', 'math-move', 'reason', 'recall', 'rate', 'probe', 'examiner', 'world', 'break-it', 'grid', 'evidence', 'vote', 'theory', 'tested', 'reask', 'whatif', 'stepplan', 'complete', 'path'];
+export const KINDS = ['poe', 'mcq', 'ask', 'fork', 'confidence', 'self-mark', 'chain', 'plan', 'check', 'mistake', 'math-move', 'reason', 'recall', 'rate', 'probe', 'examiner', 'world', 'break-it', 'grid', 'evidence', 'vote', 'theory', 'tested', 'reask', 'whatif', 'stepplan', 'complete', 'path', 'episode-misconception', 'episode-misconception-resolution', 'socratic-evidence'];
 
 const STORE = 'calibrationEvents';
 const TOP = ['bundleId', 'lessonId', 'subject', 'chapterId', 'ref'];

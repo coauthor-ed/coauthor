@@ -12,6 +12,162 @@
  */
 
 import { appUrl } from './basePath.js';
+import { isOpaqueOrigin } from './runtimeEnv.js';
+
+const MAX_FORMULA_LEN = 240;
+const MAX_AST_NODES = 64;
+
+const ALLOWED_OPS = new Set([
+  '+', '-', '*', '/', '^', '%',
+  '<', '<=', '>', '>=', '==', '!=',
+  'and', 'or', 'not', 'xor',
+]);
+
+const ALLOWED_REL_CONDS = new Set([
+  'smaller', 'smallerEq', 'larger', 'largerEq', 'equal', 'unequal',
+]);
+
+const ALLOWED_SCALAR_FNS = new Set([
+  'sin', 'cos', 'tan', 'sec', 'csc', 'cot',
+  'asin', 'acos', 'atan', 'atan2',
+  'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh',
+  'sqrt', 'cbrt', 'nthRoot', 'abs', 'sign',
+  'exp', 'expm1', 'log', 'log10', 'log2', 'log1p',
+  'floor', 'ceil', 'round', 'fix',
+  'min', 'max', 'mod', 'pow', 'hypot', 'square', 'cube',
+]);
+
+const SAFE_CONSTS = new Map([
+  ['pi', Math.PI],
+  ['PI', Math.PI],
+  ['e', Math.E],
+  ['E', Math.E],
+  ['tau', Math.PI * 2],
+  ['phi', (1 + Math.sqrt(5)) / 2],
+  ['LN2', Math.LN2],
+  ['LN10', Math.LN10],
+  ['true', true],
+  ['false', false],
+]);
+
+let _inSandboxMath = null;
+
+async function getInSandboxMath() {
+  if (!_inSandboxMath) {
+    _inSandboxMath = import(MATHJS_URL).then(({ create, all }) => create(all));
+  }
+  return _inSandboxMath;
+}
+
+/**
+ * Validates and compiles a mathjs formula against the opaque-sandbox AST allowlist.
+ * Exported for direct unit testing.
+ */
+export function validateAndCompileFormula(math, formula, allowedVars = new Set()) {
+  if (typeof formula !== 'string') throw new Error('Formula must be a string');
+  if (formula.length > MAX_FORMULA_LEN) throw new Error('Formula exceeds max length');
+  const root = math.parse(formula);
+  let count = 0;
+  root.traverse((node, path, parent) => {
+    if (++count > MAX_AST_NODES) throw new Error('Formula exceeds max AST nodes');
+    switch (node.type) {
+      case 'ConstantNode':
+        if (typeof node.value !== 'number' && typeof node.value !== 'boolean') {
+          throw new Error(`Disallowed constant type: ${typeof node.value}`);
+        }
+        break;
+      case 'ParenthesisNode':
+      case 'ConditionalNode':
+        break;
+      case 'RelationalNode':
+        if (!Array.isArray(node.conditionals) || !node.conditionals.every((c) => ALLOWED_REL_CONDS.has(c))) {
+          throw new Error('Disallowed relational operator');
+        }
+        break;
+      case 'OperatorNode':
+        if (!ALLOWED_OPS.has(node.op)) {
+          throw new Error(`Disallowed operator: ${node.op}`);
+        }
+        break;
+      case 'FunctionNode':
+        if (node.fn?.type !== 'SymbolNode' || !ALLOWED_SCALAR_FNS.has(node.fn.name)) {
+          throw new Error(`Disallowed function: ${node.fn?.name || node.fn?.type}`);
+        }
+        break;
+      case 'SymbolNode':
+        if (parent?.type === 'FunctionNode' && path === 'fn') break;
+        if (!SAFE_CONSTS.has(node.name) && !allowedVars.has(node.name)) {
+          throw new Error(`Disallowed symbol: ${node.name}`);
+        }
+        break;
+      default:
+        throw new Error(`Disallowed AST node: ${node.type}`);
+    }
+  });
+  return root.compile();
+}
+
+function buildSafeScopeMap(scope) {
+  const map = new Map(SAFE_CONSTS);
+  if (scope && typeof scope === 'object') {
+    for (const [k, v] of Object.entries(scope)) {
+      if (typeof v === 'number' && Number.isFinite(v) && !ALLOWED_SCALAR_FNS.has(k)) {
+        map.set(k, v);
+      }
+    }
+  }
+  return map;
+}
+
+function collectAllowedVars(scopes) {
+  const vars = new Set();
+  for (const s of scopes) {
+    if (s && typeof s === 'object') {
+      for (const [k, v] of Object.entries(s)) {
+        if (typeof v === 'number' && Number.isFinite(v) && !ALLOWED_SCALAR_FNS.has(k)) {
+          vars.add(k);
+        }
+      }
+    }
+  }
+  return vars;
+}
+
+async function evalInSandboxSingle(formula, scope) {
+  try {
+    const math = await getInSandboxMath();
+    const scopeMap = buildSafeScopeMap(scope);
+    const allowedVars = new Set(scopeMap.keys());
+    const compiled = validateAndCompileFormula(math, formula, allowedVars);
+    return { ok: true, value: Number(compiled.evaluate(scopeMap)) };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+}
+
+async function evalInSandboxMany(formula, scopes, timeoutMs = 1000) {
+  try {
+    const math = await getInSandboxMath();
+    const list = Array.isArray(scopes) ? scopes : [];
+    const allowedVars = collectAllowedVars(list);
+    const compiled = validateAndCompileFormula(math, formula, allowedVars);
+    const t0 = performance.now();
+    const values = new Array(list.length);
+    for (let i = 0; i < list.length; i++) {
+      if ((i & 15) === 15 && performance.now() - t0 > timeoutMs) {
+        return { ok: false, error: 'timeout' };
+      }
+      try {
+        values[i] = Number(compiled.evaluate(buildSafeScopeMap(list[i])));
+      } catch {
+        values[i] = null;
+      }
+    }
+    return { ok: true, values };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+}
 
 // Resolved once, in real module scope (this file, unlike the blob: worker
 // below, has a real import.meta.url basePath.js can anchor against) — a
@@ -132,6 +288,7 @@ function callWorker(message, timeoutMs) {
  * @returns {Promise<{ok: boolean, value?: number, error?: string}>}
  */
 export function evaluateWithTimeout(formula, scope, timeoutMs = 1000) {
+  if (isOpaqueOrigin()) return evalInSandboxSingle(formula, scope);
   return callWorker({ formula, scope }, timeoutMs);
 }
 
@@ -148,6 +305,7 @@ export function evaluateWithTimeout(formula, scope, timeoutMs = 1000) {
  * @returns {Promise<{ok: boolean, values?: (number|null)[], error?: string}>}
  */
 export function evaluateManyWithTimeout(formula, scopes, timeoutMs = 1000) {
+  if (isOpaqueOrigin()) return evalInSandboxMany(formula, scopes, timeoutMs);
   return callWorker({ formula, scopes }, timeoutMs);
 }
 
@@ -164,5 +322,9 @@ export function evaluateManyWithTimeout(formula, scopes, timeoutMs = 1000) {
  * call pays the cold-start cost itself instead.
  */
 export function warmup() {
+  if (isOpaqueOrigin()) {
+    getInSandboxMath().catch(() => {});
+    return;
+  }
   callWorker({ formula: '1', scope: {} }, 8000).catch(() => {});
 }

@@ -62,14 +62,24 @@ export class SequenceOrder extends QuestionBase {
       .seq-wrap { flex: 1 1 100%; min-width: 0; }
       .sequence-list { max-width: 40rem; list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
       .seq-item {
+        position: relative;
         display: flex; align-items: center; gap: 10px;
         padding: 10px 10px 10px 14px;
         border: 2px solid var(--border-color);
         border-radius: var(--radius-xs);
         background: var(--bg-surface);
         cursor: grab;
-        transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+        transition: background 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.15s;
         user-select: none;
+      }
+      .seq-item.is-just-moved {
+        border-color: var(--primary-color);
+        background: var(--primary-light);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 18%, transparent);
+        z-index: 2;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .seq-item { transition: none; }
       }
       .seq-item:focus { outline: 3px solid var(--primary-color); }
       .seq-item[aria-grabbed="true"] { opacity: 0.5; border-color: var(--primary-color); }
@@ -246,6 +256,7 @@ export class SequenceOrder extends QuestionBase {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._moveHighlightTimer);
     super.disconnectedCallback?.();
     EventBus.off(HOLD_EVENT, this._onHold);
   }
@@ -368,14 +379,50 @@ export class SequenceOrder extends QuestionBase {
 
   _moveItem(fromIdx, toIdx) {
     if (fromIdx === null || fromIdx === undefined || fromIdx === toIdx) return;
+
+    // FLIP: measure current row tops by data-item-id before updating order.
+    const firstTops = new Map();
+    for (const el of this.renderRoot?.querySelectorAll('.seq-item[data-item-id]') || []) {
+      const id = el.getAttribute('data-item-id');
+      if (id) firstTops.set(id, el.getBoundingClientRect().top);
+    }
+
     const newOrder = [...this._order];
     const [moved] = newOrder.splice(fromIdx, 1);
     newOrder.splice(toIdx, 0, moved);
     this._order = newOrder;
+    this._justMovedId = moved?.id ?? null;
+    clearTimeout(this._moveHighlightTimer);
+    this._moveHighlightTimer = setTimeout(() => {
+      this._justMovedId = null;
+      this.requestUpdate();
+    }, 620);
+
     this.requestUpdate();
     this._seek(moved?.id);
     // P-142 S2-2: a move by key, button or drag tells the host (Check enables).
     EventBus.emit('question:interaction', { id: this._data?.id });
+
+    // Animate rows from their previous positions after Lit commits.
+    this.updateComplete.then(() => {
+      const reduced = typeof window !== 'undefined'
+        && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) return;
+      for (const el of this.renderRoot?.querySelectorAll('.seq-item[data-item-id]') || []) {
+        const id = el.getAttribute('data-item-id');
+        const oldTop = id ? firstTops.get(id) : undefined;
+        if (oldTop === undefined || typeof el.animate !== 'function') continue;
+        const dy = oldTop - el.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) continue;
+        const isMoved = id === moved?.id;
+        el.animate(
+          isMoved
+            ? [{ transform: `translateY(${dy}px) scale(1.015)` }, { transform: 'translateY(0) scale(1)' }]
+            : [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
+          { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        );
+      }
+    });
   }
 
   /** The Move up / Move down buttons: same _moveItem as drag and keyboard. */
@@ -595,7 +642,8 @@ export class SequenceOrder extends QuestionBase {
             : '';
           return html`
           <li
-            class="seq-item ${verdict}"
+            class="seq-item ${verdict} ${!this._isRevealed && this._justMovedId === item.id ? 'is-just-moved' : ''}"
+            data-item-id="${item.id}"
             draggable="${!this._isRevealed}"
             tabindex="0"
             role="listitem"

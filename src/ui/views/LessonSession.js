@@ -1245,9 +1245,9 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._slideDeck = '';
     this._narrowMq = typeof window !== 'undefined' ? window.matchMedia('(max-width: 600px)') : null;
     this._narrow = !!this._narrowMq?.matches;
-    this._onNarrow = (e) => { this._narrow = e.matches; };
+    this._onNarrow = (e) => { this._narrow = e.matches; if (this._narr?.focus) this._narr.rephrase?.(); };
     this._phoneMq = typeof window !== 'undefined' ? window.matchMedia?.(PHONE_ANY_MQ) : null;
-    this._onPhone = () => this._comicPhoneSync();
+    this._onPhone = () => { this._comicPhoneSync(); if (this._narr?.focus) this._narr.rephrase?.(); };
     this.moduleId = null;
 
     this._engine = null;
@@ -1300,8 +1300,22 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     });
     // Cancels this view's open confirm dialogs on disconnect (see showConfirm).
     this._dialogAbort = new AbortController();
-    this._poeListener = (p) => emitCue(CUES.PREDICT, { correct: !!p?.isCorrect, host: this._engine?._mountedEl || null });
+    this._poeListener = (p) => {
+      emitCue(CUES.PREDICT, { correct: !!p?.isCorrect, host: this._engine?._mountedEl || null });
+      this.requestUpdate();
+      this.updateComplete.then(() => this._publishSideNav?.());
+    };
     EventBus.on('poe:prediction-submitted', this._poeListener);
+    // Self-answering blocks/questions that flip isAnswered() outside _handleCheck()
+    // need the action bar to re-evaluate compositeUnanswered (Skip -> Next).
+    this._blockAnsweredListener = () => {
+      this.requestUpdate();
+      this.updateComplete.then(() => this._publishSideNav?.());
+    };
+    EventBus.on('poe:reason-confirmed', this._blockAnsweredListener);
+    EventBus.on('minigame:solved', this._blockAnsweredListener);
+    EventBus.on('ask:answered', this._blockAnsweredListener);
+    EventBus.on('semantic-descriptive:tier3-complete', this._blockAnsweredListener);
 
     // AppShell's merged header bar → this session. Back/Autoplay/Previous/
     // Next render in AppShell.js now (see .lesson-nav-group there), reached
@@ -1373,6 +1387,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       const el = this._engine?._mountedEl;
       if (!el || (questionId && el._data?.id !== questionId)) return;
       this.requestUpdate();
+      this.updateComplete.then(() => this._publishSideNav?.());
     };
     EventBus.on('question:check-state', this._checkStateListener);
 
@@ -1410,6 +1425,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     super.disconnectedCallback();
     this._stopPageAnswers?.();
     EventBus.off('poe:prediction-submitted', this._poeListener);
+    EventBus.off('poe:reason-confirmed', this._blockAnsweredListener);
+    EventBus.off('minigame:solved', this._blockAnsweredListener);
+    EventBus.off('ask:answered', this._blockAnsweredListener);
+    EventBus.off('semantic-descriptive:tier3-complete', this._blockAnsweredListener);
     this._dialogAbort?.abort();
     EventBus.off('lesson:header-action', this._headerActionListener);
     EventBus.off('lesson:beat-changed', this._beatChangedListener);
@@ -1917,6 +1936,14 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
         this._flagPos = pos;
         this._syncUrl(pos);
         this._narr?.onPosition(this._engine?.narrationPosition());
+        EventBus.emit('session:position-changed', {
+          kind: 'lesson',
+          id: this.lessonId,
+          slideIndex: pos?.blockIndex ?? 0,
+          beatIndex: pos?.step ?? 0,
+          nodeId: pos?.nodeId ?? null,
+          detour: Boolean(pos?.detour),
+        });
       };
 
       // Focus on a phone (Q-105) replaces the story layout: set before the
@@ -2030,11 +2057,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this._lastSyncedBlockKey = key;
       return;
     }
-    if (this._lastSyncedBlockKey !== undefined && key !== this._lastSyncedBlockKey) {
-      history.pushState(null, '', url);
-    } else {
-      history.replaceState(null, '', url);
-    }
+    try {
+      if (this._lastSyncedBlockKey !== undefined && key !== this._lastSyncedBlockKey) {
+        history.pushState(null, '', url);
+      } else {
+        history.replaceState(null, '', url);
+      }
+    } catch { /* opaque-origin or restricted history API */ }
     this._lastSyncedBlockKey = key;
   }
 
@@ -2918,7 +2947,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const ranges = this._engine?.focusRanges?.(seg);
     if (ranges) return { ranges };
     if (this._comicPhone()) return { whole: true };
-    return null; // sentence steps (NarrationPacer focusSentences defaults)
+    // Never more than one sentence at a time in Focus mode (even on desktop),
+    // with tighter long-sentence clause splitting on phones.
+    const phone = !!(this._narrow || this._phoneMq?.matches);
+    return { shortBeat: 0, longSentence: phone ? 18 : 25, tail: 0 };
   }
 
   // ── presenter mode (Q-90): mute, hold per beat, remote keys, blank ──────
@@ -3434,6 +3466,8 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // plain: a question class with PLAIN_PANEL draws its own Check in its
     // answer panel (core/components/answerPanel.js), so the bar drops its own.
     const panelCheck = this._offerPanelCheck() && canCheck;
+    const compositeUnanswered = !canCheck && !!(this._stepState?.done && this._engine?.hasUnansweredQuestion?.());
+    const willSkip = canCheck || compositeUnanswered;
     const last = this._isLastStop();
     if (this._narrOn && this._narr) return this._renderNarrBar(canCheck, panelCheck);
     if (this.isStoryMode) return this._renderTurnNav(canCheck, last);
@@ -3451,18 +3485,20 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           ${this._renderFlagBtn()}
           ${this._renderNarrateBtn()}
           ${this._renderFocusBtn('bar-focus')}
-          <p class="kbd-hint"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> arrow keys step through the beats</p>
+          ${compositeUnanswered
+            ? html`<p class="kbd-hint">Complete this step above to continue</p>`
+            : html`<p class="kbd-hint"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> arrow keys step through the beats</p>`}
           ${canCheck && !panelCheck ? html`
             <button class="btn-3d btn-success btn-lg nav-check" aria-label="Check answer" @click="${this._handleCheck}"><span>Check<span class="nav-check-more"> answer</span></span></button>
           ` : ''}
           <button
-            class="btn-3d ${canCheck ? 'btn-secondary' : (last ? 'btn-success' : 'btn-primary')} btn-lg nav-next"
+            class="btn-3d ${willSkip ? 'btn-secondary' : (last ? 'btn-success' : 'btn-primary')} btn-lg nav-next"
             @click="${this._handleNext}"
             ?disabled="${this._stepState?.canGoForward === false}"
-            aria-label="${last ? 'Finish lesson' : 'Next'}"
+            aria-label="${last ? 'Finish lesson' : (willSkip ? 'Skip' : 'Next')}"
           >${last
             ? html`<span class="nav-label">Finish lesson</span>${this.look === 'plain' ? iconCheck : iconStar(true)}`
-            : html`<span class="nav-label">${canCheck ? 'Skip' : 'Next'}</span><span class="arrow">${iconArrowRight}</span>`}</button>
+            : html`<span class="nav-label">${willSkip ? 'Skip' : 'Next'}</span><span class="arrow">${iconArrowRight}</span>`}</button>
         </div>
       </div>
     `;

@@ -247,9 +247,17 @@ export class SimScene extends CanvasSimulation {
   }
   onControlChange() {}
 
-  /** Guard for subclasses' onControlChange: false for a hidden or disabled control. */
+  /** Guard for subclasses' onControlChange: false for hidden, disabled, or episode-locked controls. */
   _guard(id) {
-    return !(this.isControlHidden(id) || this.isControlDisabled(id));
+    if (this.isControlHidden(id) || this.isControlDisabled(id)) return false;
+    if (
+      !this._applyingEpisodeState
+      && Array.isArray(this._episodeInteractiveControls)
+      && !this._episodeInteractiveControls.includes(id)
+    ) {
+      return false;
+    }
+    return true;
   }
 
   // -- Frame ------------------------------------------------------------------------

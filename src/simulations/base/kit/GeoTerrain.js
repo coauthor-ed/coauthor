@@ -410,3 +410,232 @@ export function glowSprite(s, key, size = 1) {
   sp.scale.setScalar(size);
   return sp;
 }
+
+// -- Seismic Shadow Zones (E3) ---------------------------------------------------
+
+function trimPolyline(pts, frac) {
+  if (frac >= 0.999 || pts.length < 2) return pts;
+  if (frac <= 0.001) return [pts[0]];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  const target = cum[cum.length - 1] * frac;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (cum[i] <= target) {
+      out.push(pts[i]);
+    } else {
+      const seg = cum[i] - cum[i - 1];
+      const u = seg > 1e-9 ? (target - cum[i - 1]) / seg : 0;
+      out.push([
+        pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u,
+        pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u,
+      ]);
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Pure seismic ray-path generator for Earth's P-wave (105 deg - 145 deg) and S-wave (> 105 deg)
+ * shadow zones. Zero DOM/Three.js dependency; works in Node tests, Canvas2D, and Three.js.
+ * o: { radius = 1, coreRadius = 0.546, innerCoreRadius = 0.192, epicenterDeg = 90,
+ *      samples = 32, progress = 1 }
+ * Returns { radius, coreRadius, innerCoreRadius, epicenterDeg, shadowP: [105, 145],
+ *           shadowS: [105, 180], pMantle, pCore, sMantle, sBlocked }.
+ */
+export function seismicShadowPaths(o = {}) {
+  const R = o.radius ?? 1;
+  const Rc = (o.coreRadius ?? 0.546) * R;
+  const Ri = (o.innerCoreRadius ?? 0.192) * R;
+  const epDeg = o.epicenterDeg ?? 90;
+  const ep = (epDeg * Math.PI) / 180;
+  const samples = Math.max(12, o.samples ?? 32);
+  const progress = Math.max(0, Math.min(1, o.progress ?? 1));
+  const deg = Math.PI / 180;
+
+  const polar = (r, ang) => [r * Math.cos(ang), r * Math.sin(ang)];
+
+  const mantleArc = (side, deltaDeg, rMinFrac) => {
+    const pts = [];
+    const rMin = Math.max(Rc + 0.025 * R, rMinFrac * R);
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const a = ep + side * (deltaDeg * deg) * u;
+      // Smooth ray bending upward in the mantle (velocity increases with depth)
+      const dip = Math.sin(u * Math.PI);
+      const r = R - (R - rMin) * Math.pow(dip, 0.85);
+      pts.push(polar(r, a));
+    }
+    return trimPolyline(pts, progress);
+  };
+
+  const coreRefractedArc = (side, inDeg, outDeg, exitDeg, coreDipFrac) => {
+    const n1 = Math.max(6, Math.round(samples * 0.28));
+    const n2 = Math.max(8, Math.round(samples * 0.44));
+    const n3 = Math.max(6, Math.round(samples * 0.28));
+    const pts = [];
+    // Leg 1: epicenter -> outer core entry
+    for (let i = 0; i <= n1; i++) {
+      const u = i / n1;
+      const a = ep + side * (inDeg * deg) * u;
+      const r = R + (Rc - R) * Math.pow(u, 0.88);
+      pts.push(polar(r, a));
+    }
+    // Leg 2: refracted chord inside liquid outer core / inner core
+    const aIn = ep + side * inDeg * deg;
+    const aOut = ep + side * outDeg * deg;
+    const rCoreMid = Math.max(0.06 * R, coreDipFrac * Rc);
+    for (let i = 1; i <= n2; i++) {
+      const u = i / n2;
+      const a = aIn + (aOut - aIn) * u;
+      const dip = Math.sin(u * Math.PI);
+      const r = Rc - (Rc - rCoreMid) * dip;
+      pts.push(polar(r, a));
+    }
+    // Leg 3: core exit -> antipodal surface emergence (>= 145 deg)
+    for (let i = 1; i <= n3; i++) {
+      const u = i / n3;
+      const a = ep + side * (outDeg + (exitDeg - outDeg) * u) * deg;
+      const r = Rc + (R - Rc) * Math.pow(u, 1.12);
+      pts.push(polar(r, a));
+    }
+    return trimPolyline(pts, progress);
+  };
+
+  const blockedSArc = (side, hitDeg) => {
+    const n1 = Math.max(10, Math.round(samples * 0.55));
+    const pts = [];
+    for (let i = 0; i <= n1; i++) {
+      const u = i / n1;
+      const a = ep + side * (hitDeg * deg) * u;
+      const r = R + (Rc - R) * Math.pow(u, 0.88);
+      pts.push(polar(r, a));
+    }
+    return trimPolyline(pts, progress);
+  };
+
+  const pMantle = [];
+  const pCore = [];
+  const sMantle = [];
+  const sBlocked = [];
+
+  const pMantleSpecs = [
+    [22, 0.94], [44, 0.85], [66, 0.74], [86, 0.64], [104, 0.575],
+  ];
+  const pCoreSpecs = [
+    [52, 114, 146, 0.74],
+    [40, 128, 158, 0.52],
+    [26, 144, 170, 0.28],
+    [12, 162, 178, 0.12],
+  ];
+  const sMantleSpecs = [
+    [28, 0.91], [54, 0.80], [80, 0.68], [103, 0.58],
+  ];
+  const sBlockedAngles = [54, 72, 90];
+
+  for (const side of [-1, 1]) {
+    for (const [d, rMin] of pMantleSpecs) {
+      pMantle.push({ side, deltaDeg: d, pts: mantleArc(side, d, rMin) });
+    }
+    for (const [inD, outD, exD, dip] of pCoreSpecs) {
+      pCore.push({ side, deltaDeg: exD, pts: coreRefractedArc(side, inD, outD, exD, dip) });
+    }
+    for (const [d, rMin] of sMantleSpecs) {
+      sMantle.push({ side, deltaDeg: d, pts: mantleArc(side, d, rMin) });
+    }
+    for (const hitD of sBlockedAngles) {
+      sBlocked.push({ side, hitDeg: hitD, pts: blockedSArc(side, hitD) });
+    }
+  }
+
+  return {
+    radius: R,
+    coreRadius: Rc,
+    innerCoreRadius: Ri,
+    epicenterDeg: epDeg,
+    shadowP: [105, 145],
+    shadowS: [105, 180],
+    pMantle,
+    pCore,
+    sMantle,
+    sBlocked,
+  };
+}
+
+/**
+ * 3D cutaway seismic shadow-zone globe helper for GeoScene.
+ * Renders crust/mantle/liquid outer core/solid inner core, epicenter beacon,
+ * refracted P-waves (105-145 deg shadow) and blocked S-waves (>105 deg shadow).
+ * Exposes group.userData.setProgress(0..1) for live wavefront animation.
+ */
+export function seismicShadowGlobe(s, o = {}) {
+  const T = s.THREE;
+  const R = o.radius ?? 2;
+  const group = new T.Group();
+  const seg = s.lowEnd ? 32 : 64;
+
+  // Back hemisphere shell (cutaway open on the front z = 0 plane)
+  const shell = o.data
+    ? globe(s, { data: o.data, radius: R, india: true, cut: [Math.PI, Math.PI] })
+    : new T.Mesh(sphereGeo(T, R, seg, [Math.PI, Math.PI]), s.mat('strata4', { roughness: 0.9, side: T.DoubleSide }));
+  group.add(shell);
+
+  // Cutaway interior cross-section discs on z = 0
+  const Rc = 0.546 * R;
+  const Ri = 0.192 * R;
+  const addDisc = (r0, r1, key, zOff, glow = 0) => {
+    const geo = r0 <= 0
+      ? new T.CircleGeometry(r1, seg)
+      : new T.RingGeometry(r0, r1, seg);
+    const mat = s.mat(key, { side: T.DoubleSide, emissive: glow ? key : undefined, emissiveIntensity: glow });
+    const mesh = new T.Mesh(geo, mat);
+    mesh.position.z = zOff;
+    group.add(mesh);
+  };
+  addDisc(Rc, R * 0.97, 'strata3', 0.004, 0.12);
+  addDisc(R * 0.97, R, 'strata5', 0.006, 0);
+  addDisc(Ri, Rc, 'magma', 0.008, 0.45);
+  addDisc(0, Ri, 'warning', 0.012, 0.65);
+
+  // Epicenter marker at top [0, R, 0.03]
+  const epi = new T.Mesh(new T.SphereGeometry(R * 0.045, 16, 12), s.mat('bad', { emissive: 'bad', emissiveIntensity: 0.6 }));
+  epi.position.set(0, R, 0.03);
+  group.add(epi);
+  const halo = glowSprite(s, 'bad', R * 0.32);
+  halo.position.set(0, R, 0.05);
+  group.add(halo);
+
+  // Seismic ray lines group (rebuilt smoothly on setProgress)
+  const rayGroup = new T.Group();
+  rayGroup.position.z = 0.025;
+  group.add(rayGroup);
+
+  const pMat = s.mat('s1', { transparent: true, opacity: 0.95 }, 'basic');
+  const sMat = s.mat('s6', { transparent: true, opacity: 0.9 }, 'basic');
+
+  const rebuildRays = (progress) => {
+    while (rayGroup.children.length) {
+      const ch = rayGroup.children.pop();
+      ch.geometry?.dispose?.();
+    }
+    const spec = seismicShadowPaths({ radius: R, progress });
+    const addRays = (list, mat) => {
+      for (const ray of list) {
+        if (ray.pts.length < 2) continue;
+        const vecs = ray.pts.map(([x, y]) => new T.Vector3(x, y, 0));
+        const geo = new T.BufferGeometry().setFromPoints(vecs);
+        rayGroup.add(new T.Line(geo, mat));
+      }
+    };
+    if (o.showP !== false) { addRays(spec.pMantle, pMat); addRays(spec.pCore, pMat); }
+    if (o.showS !== false) { addRays(spec.sMantle, sMat); addRays(spec.sBlocked, sMat); }
+  };
+
+  rebuildRays(o.progress ?? 1);
+  group.userData.setProgress = rebuildRays;
+  group.userData.radius = R;
+  return group;
+}

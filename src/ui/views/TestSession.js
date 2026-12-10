@@ -624,6 +624,14 @@ export class TestSession extends LookMixin(LitElement) {
       this._engine.onPositionChange = (pos) => {
         this._currentMarks = pos?.marks ?? null;
         this._syncUrl(pos);
+        EventBus.emit('session:position-changed', {
+          kind: 'test',
+          id: this.testId,
+          slideIndex: pos?.itemIndex ?? 0,
+          beatIndex: 0,
+          nodeId: null,
+          detour: false,
+        });
       };
 
       this._engine.onComplete = (results) => {
@@ -816,11 +824,13 @@ export class TestSession extends LookMixin(LitElement) {
       this._lastSyncedItemKey = key;
       return;
     }
-    if (this._lastSyncedItemKey !== undefined) {
-      history.pushState(null, '', url);
-    } else {
-      history.replaceState(null, '', url);
-    }
+    try {
+      if (this._lastSyncedItemKey !== undefined) {
+        history.pushState(null, '', url);
+      } else {
+        history.replaceState(null, '', url);
+      }
+    } catch { /* opaque-origin or restricted history API */ }
     this._lastSyncedItemKey = key;
   }
 

@@ -3,6 +3,7 @@ import { CourseSourceManager } from './CourseSourceManager.js';
 import { OfflinePrefetcher, LESSON_VIEW } from './OfflinePrefetcher.js';
 import { lessonJsonPath, normalizeLessonData, isFlowLesson, linearEntry, allBlockEntries } from './lessonEntries.js';
 import { getNarratePref } from './narration/voicePref.js';
+import { safeCaches, safeServiceWorker } from './runtimeEnv.js';
 
 /**
  * OfflineAvailability (Q-100a): which lessons, and which slides of a lesson,
@@ -49,7 +50,9 @@ let timer = null;
 let started = false;
 
 function supported() {
-  return typeof caches !== 'undefined' && 'serviceWorker' in navigator && !!navigator.serviceWorker.controller;
+  const c = safeCaches();
+  const sw = safeServiceWorker();
+  return !!c && !!sw?.controller;
 }
 
 function isPreview() {
@@ -70,7 +73,9 @@ function publish(lessonId, status) {
 
 async function cachedJson(url) {
   try {
-    const hit = await caches.match(url);
+    const c = safeCaches();
+    if (!c) return null;
+    const hit = await c.match(url);
     return hit ? await hit.json() : null;
   } catch {
     return null;
@@ -143,7 +148,7 @@ function start() {
   window.addEventListener('online', () => { net(); schedule(); });
   window.addEventListener('offline', net);
   // A worker that takes control after first paint makes checking possible.
-  navigator.serviceWorker?.addEventListener?.('controllerchange', () => {
+  safeServiceWorker()?.addEventListener?.('controllerchange', () => {
     for (const [id, s] of statuses) if (s.state === 'unknown') statuses.delete(id);
     schedule(200);
   });

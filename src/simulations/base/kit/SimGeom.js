@@ -45,8 +45,14 @@ const TAU = Math.PI * 2, RAD = Math.PI / 180;
 const NAMED = { primary: 'var(--sim-series-1)', success: 'var(--sim-good)', error: 'var(--sim-bad)', muted: 'var(--sim-label-muted)' };
 const col = (t, d) => (t == null ? d : typeof t === 'number' ? T(t) : NAMED[t] ?? `var(--sim-${t})`);
 
-import { geomFigure, angleAt, dist, geomHandles, areaModel, footOf, distToLine, distToSeg, lineCircle } from './SimGeomSpec.js';
-export { geomFigure, angleAt, dist, geomHandles, areaModel, footOf, distToLine, distToSeg, lineCircle };
+import {
+  geomFigure, angleAt, dist, geomHandles, areaModel, footOf, distToLine, distToSeg, lineCircle,
+  sectorSpec, tangentFromPoint, parallelTransversalSpec, sightRaySpec,
+} from './SimGeomSpec.js';
+export {
+  geomFigure, angleAt, dist, geomHandles, areaModel, footOf, distToLine, distToSeg, lineCircle,
+  sectorSpec, tangentFromPoint, parallelTransversalSpec, sightRaySpec,
+};
 
 const norm = (x, y, d = { x: 1, y: 0 }) => { const L = Math.hypot(x, y); return L < 1e-6 ? d : { x: x / L, y: y / L }; };
 const f1 = (v) => v.toFixed(1);
@@ -291,4 +297,267 @@ export function arcTextSvg(c, aDeg, bDeg, text, o = {}) {
     at += dir * (widths[i] / R) / RAD;
   });
   return out;
+}
+
+// -- Secondary geometry renderers (sectors, segments, tangents, transversals, sight rays) ---------
+
+function rightAngleMarkSvg(O, A, B, o = {}) {
+  const u = norm(A.x - O.x, A.y - O.y), v = norm(B.x - O.x, B.y - O.y), s = o.size ?? 14;
+  const c = colR(o.tone, 'var(--sim-label)');
+  return `<path d="M${f1(O.x + u.x * s)} ${f1(O.y + u.y * s)}L${f1(O.x + (u.x + v.x) * s)} ${f1(O.y + (u.y + v.y) * s)}L${f1(O.x + v.x * s)} ${f1(O.y + v.y * s)}" ${stroke(c, o.width ?? 2.8)}/>`;
+}
+
+/**
+ * Draw a circular sector (shaded pie, highlighted arc, boundary radii, central angle).
+ * Accepts either sectorSvg(spec, o) or sectorSvg(circle, a0Deg, a1Deg, o).
+ * @opts tone (1), arcTone, fillOpacity (0.24), showCircle (true), showAngle (true), angleLabel, arcLabel, radiusLabel
+ */
+export function sectorSvg(specOrCircle, a0OrOpts, a1Deg, oIn) {
+  const isSpec = specOrCircle && specOrCircle.circle && specOrCircle.spanDeg != null;
+  const spec = isSpec ? specOrCircle : sectorSpec(specOrCircle, a0OrOpts, a1Deg);
+  const o = (isSpec ? a0OrOpts : oIn) ?? {};
+  const { circle: c, a0Deg, spanDeg, p0, p1, midDeg } = spec;
+  const colS = colR(o.tone ?? 1, T(1)), colArc = colR(o.arcTone ?? o.tone ?? 1, colS);
+  let svg = '', over = '';
+  if (o.showCircle !== false) {
+    svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(c.r)}" ${stroke('var(--sim-stroke)', 2.5, 'opacity:0.75')}/>`;
+  }
+  const d = sectorD(c, a0Deg, a0Deg + spanDeg);
+  svg += `<path d="${d}" ${fill(colS, `opacity:${o.fillOpacity ?? 0.24}`)}/>`;
+  svg += `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(p0.x)}" y2="${f1(p0.y)}" ${stroke(colS, 3)}/>`
+    + `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(p1.x)}" y2="${f1(p1.y)}" ${stroke(colS, 3)}/>`;
+  svg += `<path d="M${f1(p0.x)} ${f1(p0.y)}A${f1(c.r)} ${f1(c.r)} 0 ${spanDeg > 180 ? 1 : 0} 1 ${f1(p1.x)} ${f1(p1.y)}" ${stroke(colArc, o.arcWidth ?? 5.5)}/>`;
+  if (o.showAngle !== false && spanDeg > 0 && spanDeg < 360) {
+    const ar = Math.min(34, c.r * 0.34);
+    const q0 = `${f1(c.x + Math.cos(a0Deg * RAD) * ar)} ${f1(c.y + Math.sin(a0Deg * RAD) * ar)}`;
+    const q1 = `${f1(c.x + Math.cos((a0Deg + spanDeg) * RAD) * ar)} ${f1(c.y + Math.sin((a0Deg + spanDeg) * RAD) * ar)}`;
+    svg += `<path d="M${q0}A${f1(ar)} ${f1(ar)} 0 ${spanDeg > 180 ? 1 : 0} 1 ${q1}" ${stroke(colS, 2.5)}/>`;
+    const angTxt = o.angleLabel ?? `${Math.round(spanDeg)}\u00b0`;
+    if (angTxt !== '') {
+      const lr = ar + 18;
+      svg += letterSvg(c.x + Math.cos(midDeg * RAD) * lr, c.y + Math.sin(midDeg * RAD) * lr, angTxt, { size: o.size ?? 16, tone: colS });
+    }
+  }
+  if (o.arcLabel) {
+    svg += arcTextSvg(c, a0Deg, a0Deg + spanDeg, o.arcLabel, { size: o.size ?? 16, tone: colArc, gap: 18 });
+  }
+  if (o.radiusLabel) {
+    const chipR = lengthChipSvg(c, p0, o.radiusLabel, { size: 15, tone: colS, away: p1, gap: 6 });
+    svg += chipR.svg;
+  }
+  svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="5" ${fill('var(--sim-label)')}/>`;
+  svg += `<circle cx="${f1(p0.x)}" cy="${f1(p0.y)}" r="5" ${fill(colArc, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  svg += `<circle cx="${f1(p1.x)}" cy="${f1(p1.y)}" r="5" ${fill(colArc, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  return { svg, over, spec };
+}
+
+/**
+ * Draw a circular segment (chord + arc bounded area).
+ * Accepts either segmentSvg(spec, o) or segmentSvg(circle, a0Deg, a1Deg, o).
+ * @opts tone (2), fillOpacity (0.32), showCircle (true), showRadii (false), chordLabel, label
+ */
+export function segmentSvg(specOrCircle, a0OrOpts, a1Deg, oIn) {
+  const isSpec = specOrCircle && specOrCircle.circle && specOrCircle.spanDeg != null;
+  const spec = isSpec ? specOrCircle : sectorSpec(specOrCircle, a0OrOpts, a1Deg);
+  const o = (isSpec ? a0OrOpts : oIn) ?? {};
+  const { circle: c, spanDeg, p0, p1, midArc } = spec;
+  const colS = colR(o.tone ?? 2, T(2));
+  let svg = '', over = '';
+  if (o.showCircle !== false) {
+    svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(c.r)}" ${stroke('var(--sim-stroke)', 2.5, 'opacity:0.75')}/>`;
+  }
+  if (o.showRadii) {
+    svg += `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(p0.x)}" y2="${f1(p0.y)}" ${stroke('var(--sim-label-muted)', 2, 'stroke-dasharray:6 5')}/>`
+      + `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(p1.x)}" y2="${f1(p1.y)}" ${stroke('var(--sim-label-muted)', 2, 'stroke-dasharray:6 5')}/>`;
+  }
+  const segD = `M${f1(p0.x)} ${f1(p0.y)}A${f1(c.r)} ${f1(c.r)} 0 ${spanDeg > 180 ? 1 : 0} 1 ${f1(p1.x)} ${f1(p1.y)}Z`;
+  svg += `<path d="${segD}" ${fill(colS, `opacity:${o.fillOpacity ?? 0.32}`)}/>`;
+  svg += `<path d="M${f1(p0.x)} ${f1(p0.y)}A${f1(c.r)} ${f1(c.r)} 0 ${spanDeg > 180 ? 1 : 0} 1 ${f1(p1.x)} ${f1(p1.y)}" ${stroke(colS, 4.5)}/>`;
+  svg += `<line x1="${f1(p0.x)}" y1="${f1(p0.y)}" x2="${f1(p1.x)}" y2="${f1(p1.y)}" ${stroke(colS, 3.5)}/>`;
+  if (o.chordLabel) {
+    svg += lengthChipSvg(p0, p1, o.chordLabel, { size: 15, tone: colS, away: midArc, gap: 6 }).svg;
+  }
+  if (o.label) {
+    const mx = ((p0.x + p1.x) / 2 + midArc.x) / 2, my = ((p0.y + p1.y) / 2 + midArc.y) / 2;
+    over += chip(o.label, mx, my, { tone: o.tone ?? 2, size: 'sm' });
+  }
+  svg += `<circle cx="${f1(p0.x)}" cy="${f1(p0.y)}" r="5" ${fill(colS, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  svg += `<circle cx="${f1(p1.x)}" cy="${f1(p1.y)}" r="5" ${fill(colS, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  return { svg, over, spec };
+}
+
+/**
+ * Draw the two tangents from exterior point P to circle c, with 90-degree right-angle marks at touch points T1, T2.
+ * Accepts either tangentFromPointSvg(spec, o) or tangentFromPointSvg(circle, P, o).
+ * @opts tone (1), radiusTone (5), showCenterLine (true), showRightAngles (true), labels ({ O, P, T1, T2 }), lengthLabel
+ */
+export function tangentFromPointSvg(specOrCircle, POrOpts, oIn) {
+  const isSpec = specOrCircle && specOrCircle.circle && specOrCircle.T1 && specOrCircle.T2;
+  const spec = isSpec ? specOrCircle : tangentFromPoint(specOrCircle, POrOpts);
+  const o = (isSpec ? POrOpts : oIn) ?? {};
+  if (!spec) return { svg: '', over: '', spec: null };
+  const { circle: c, P, T1, T2 } = spec;
+  const colT = colR(o.tone ?? 1, T(1)), colR2 = colR(o.radiusTone ?? 5, T(5)), ink = 'var(--sim-label)';
+  const labs = o.labels === false ? null : { O: 'O', P: 'P', T1: 'A', T2: 'B', ...(o.labels ?? {}) };
+  let svg = '', over = '';
+  if (o.showCircle !== false) {
+    svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(c.r)}" ${fill(colT, 'opacity:0.08')}/>`;
+    svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(c.r)}" ${stroke(ink, 3.5)}/>`;
+  }
+  if (o.showCenterLine !== false) {
+    svg += `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(P.x)}" y2="${f1(P.y)}" ${stroke('var(--sim-label-muted)', 2.2, 'stroke-dasharray:7 6')}/>`;
+  }
+  // Radii O-T1 and O-T2
+  svg += `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(T1.x)}" y2="${f1(T1.y)}" ${stroke(colR2, 3, 'stroke-dasharray:6 5')}/>`;
+  svg += `<line x1="${f1(c.x)}" y1="${f1(c.y)}" x2="${f1(T2.x)}" y2="${f1(T2.y)}" ${stroke(colR2, 3, 'stroke-dasharray:6 5')}/>`;
+  // 90-degree right-angle marks at touch points T1 and T2
+  if (o.showRightAngles !== false) {
+    const rSz = Math.min(15, c.r * 0.22);
+    svg += rightAngleMarkSvg(T1, c, P, { size: rSz, tone: colR2 });
+    svg += rightAngleMarkSvg(T2, c, P, { size: rSz, tone: colR2 });
+  }
+  // Tangent segments P-T1 and P-T2 (equal lengths, single tick each)
+  svg += `<line x1="${f1(P.x)}" y1="${f1(P.y)}" x2="${f1(T1.x)}" y2="${f1(T1.y)}" ${stroke(colT, 4)}/>`;
+  svg += `<line x1="${f1(P.x)}" y1="${f1(P.y)}" x2="${f1(T2.x)}" y2="${f1(T2.y)}" ${stroke(colT, 4)}/>`;
+  if (o.ticks !== false) {
+    for (const Tp of [T1, T2]) {
+      const mx = (P.x + Tp.x) / 2, my = (P.y + Tp.y) / 2, u = norm(Tp.x - P.x, Tp.y - P.y);
+      svg += `<line x1="${f1(mx - u.y * 8)}" y1="${f1(my + u.x * 8)}" x2="${f1(mx + u.y * 8)}" y2="${f1(my - u.x * 8)}" ${stroke(colT, 3)}/>`;
+    }
+  }
+  if (o.lengthLabel) {
+    svg += lengthChipSvg(P, T1, o.lengthLabel, { size: 15, tone: colT, away: c, gap: 6 }).svg;
+  }
+  // Points & letters
+  svg += `<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="5.5" ${fill(ink, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  svg += `<circle cx="${f1(T1.x)}" cy="${f1(T1.y)}" r="6" ${fill(colT, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  svg += `<circle cx="${f1(T2.x)}" cy="${f1(T2.y)}" r="6" ${fill(colT, 'stroke:var(--sim-bg-surface);stroke-width:2')}/>`;
+  svg += `<circle cx="${f1(P.x)}" cy="${f1(P.y)}" r="7" ${fill(T(2), 'stroke:var(--sim-bg-surface);stroke-width:2.5')}/>`;
+  if (labs) {
+    const uO = norm(c.x - P.x, c.y - P.y);
+    const u1 = norm(T1.x - c.x, T1.y - c.y);
+    const u2 = norm(T2.x - c.x, T2.y - c.y);
+    const sz = o.letterSize ?? 18;
+    svg += letterSvg(c.x + uO.x * 20, c.y + uO.y * 20, labs.O, { size: sz, tone: ink });
+    svg += letterSvg(P.x - uO.x * 22, P.y - uO.y * 22, labs.P, { size: sz, tone: T(2) });
+    svg += letterSvg(T1.x + u1.x * 20, T1.y + u1.y * 20, labs.T1, { size: sz, tone: colT });
+    svg += letterSvg(T2.x + u2.x * 20, T2.y + u2.y * 20, labs.T2, { size: sz, tone: colT });
+  }
+  return { svg, over, spec };
+}
+
+/**
+ * Draw two parallel lines cut by a transversal with highlighted angle pairs.
+ * @opts highlight ('alternateInterior' | 'corresponding' | 'coInterior' | 'alternateExterior' | 'verticallyOpposite' | [idA, idB]),
+ *       pairIndex (0), tone (1), secondTone (2), showValues (true), lineLabels (['l', 'm', 't'])
+ */
+export function parallelTransversalSvg(spec, o = {}) {
+  const ink = 'var(--sim-label)';
+  const { line1, line2, transversal, I1, I2, angles, pairs } = spec;
+  let pair = null;
+  if (Array.isArray(o.highlight)) pair = o.highlight;
+  else {
+    const list = pairs[o.highlight ?? 'alternateInterior'] ?? pairs.alternateInterior;
+    pair = list[(o.pairIndex ?? 0) % list.length];
+  }
+  const isCoInt = (o.highlight === 'coInterior');
+  const t1 = colR(o.tone ?? 1, T(1)), t2 = colR(o.secondTone ?? (isCoInt ? 2 : (o.tone ?? 1)), T(2));
+  let svg = '', over = '';
+
+  // Draw highlighted angle wedges
+  if (pair) {
+    pair.forEach((aid, idx) => {
+      const a = angles.find((q) => q.id === aid);
+      if (!a) return;
+      const r = o.arcRadius ?? 30, colA = idx === 0 ? t1 : t2;
+      const span = wrap360(a.endDeg - a.startDeg);
+      const p0 = `${f1(a.at.x + Math.cos(a.startDeg * RAD) * r)} ${f1(a.at.y + Math.sin(a.startDeg * RAD) * r)}`;
+      const p1 = `${f1(a.at.x + Math.cos((a.startDeg + span) * RAD) * r)} ${f1(a.at.y + Math.sin((a.startDeg + span) * RAD) * r)}`;
+      svg += `<path d="M${f1(a.at.x)} ${f1(a.at.y)}L${p0}A${f1(r)} ${f1(r)} 0 ${span > 180 ? 1 : 0} 1 ${p1}Z" ${fill(colA, 'opacity:0.28')}/>`;
+      svg += `<path d="M${p0}A${f1(r)} ${f1(r)} 0 ${span > 180 ? 1 : 0} 1 ${p1}" ${stroke(colA, 3.2)}/>`;
+      if (o.showValues !== false) {
+        const mid = (a.startDeg + span / 2) * RAD, lr = r + 18;
+        svg += letterSvg(a.at.x + Math.cos(mid) * lr, a.at.y + Math.sin(mid) * lr, `${Math.round(a.deg)}\u00b0`, { size: o.size ?? 16, tone: colA });
+      }
+    });
+  }
+
+  // Parallel lines + parallel chevrons
+  for (const [A, B] of [line1, line2]) {
+    svg += `<line x1="${f1(A.x)}" y1="${f1(A.y)}" x2="${f1(B.x)}" y2="${f1(B.y)}" ${stroke(ink, 3.5)}/>`;
+    const cx = A.x + (B.x - A.x) * 0.16, cy = A.y;
+    svg += `<path d="M${f1(cx - 8)} ${f1(cy - 6)}L${f1(cx + 2)} ${f1(cy)}L${f1(cx - 8)} ${f1(cy + 6)}" ${stroke(ink, 2.8)}/>`;
+  }
+  // Transversal line
+  svg += `<line x1="${f1(transversal[0].x)}" y1="${f1(transversal[0].y)}" x2="${f1(transversal[1].x)}" y2="${f1(transversal[1].y)}" ${stroke(T(5), 3.5)}/>`;
+  // Intersection points
+  svg += `<circle cx="${f1(I1.x)}" cy="${f1(I1.y)}" r="5" ${fill(ink)}/>`;
+  svg += `<circle cx="${f1(I2.x)}" cy="${f1(I2.y)}" r="5" ${fill(ink)}/>`;
+  // Line labels
+  const ll = o.lineLabels === false ? null : (o.lineLabels ?? ['l', 'm', 't']);
+  if (ll) {
+    svg += letterSvg(line1[1].x + 14, line1[1].y, ll[0], { size: 17, tone: 'var(--sim-label-muted)' });
+    svg += letterSvg(line2[1].x + 14, line2[1].y, ll[1], { size: 17, tone: 'var(--sim-label-muted)' });
+    svg += letterSvg(transversal[1].x + 14, transversal[1].y - 4, ll[2], { size: 17, tone: T(5) });
+  }
+  return { svg, over, spec };
+}
+
+/**
+ * Draw a Heights & Distances line-of-sight diagram (angle of elevation or depression).
+ * @opts tone (1), horizTone ('label-muted'), angleTone (2), showRightAngle (true),
+ *       angleLabel, horizLabel, vertLabel, sightLabel, eyeLabel, targetLabel
+ */
+export function sightRaySvg(spec, o = {}) {
+  const { eye, target, horizPoint, kind, angleDeg } = spec;
+  const colRay = colR(o.tone ?? 1, T(1));
+  const colAng = colR(o.angleTone ?? 2, T(2));
+  const colH = colR(o.horizTone ?? 'label-muted', 'var(--sim-label-muted)');
+  let svg = '', over = '';
+
+  // Dashed horizontal line of sight & vertical height leg
+  svg += `<line x1="${f1(eye.x)}" y1="${f1(eye.y)}" x2="${f1(horizPoint.x)}" y2="${f1(horizPoint.y)}" ${stroke(colH, 2.8, 'stroke-dasharray:8 6')}/>`;
+  svg += `<line x1="${f1(horizPoint.x)}" y1="${f1(horizPoint.y)}" x2="${f1(target.x)}" y2="${f1(target.y)}" ${stroke(T(3), 3.2, 'stroke-dasharray:6 5')}/>`;
+  if (o.showRightAngle !== false && spec.horizDist > 18 && spec.vertDist > 18) {
+    svg += rightAngleMarkSvg(horizPoint, eye, target, { size: 13, tone: colH });
+  }
+  // Solid line of sight from eye to target with arrowhead
+  svg += `<line x1="${f1(eye.x)}" y1="${f1(eye.y)}" x2="${f1(target.x)}" y2="${f1(target.y)}" ${stroke(colRay, 4)}/>`;
+  const u = norm(target.x - eye.x, target.y - eye.y);
+  const tipX = target.x - u.x * 6, tipY = target.y - u.y * 6;
+  svg += `<path d="M${f1(tipX)} ${f1(tipY)}L${f1(tipX - u.x * 13 - u.y * 7)} ${f1(tipY - u.y * 13 + u.x * 7)}L${f1(tipX - u.x * 13 + u.y * 7)} ${f1(tipY - u.y * 13 - u.x * 7)}Z" ${fill(colRay)}/>`;
+
+  // Elevation / depression angle arc at eye
+  const aH = Math.atan2(horizPoint.y - eye.y, horizPoint.x - eye.x);
+  let dA = Math.atan2(target.y - eye.y, target.x - eye.x) - aH;
+  while (dA > Math.PI) dA -= TAU;
+  while (dA < -Math.PI) dA += TAU;
+  const ar = Math.min(44, spec.sightDist * 0.32);
+  if (ar > 10 && Math.abs(dA) > 0.02) {
+    const p0 = `${f1(eye.x + Math.cos(aH) * ar)} ${f1(eye.y + Math.sin(aH) * ar)}`;
+    const p1 = `${f1(eye.x + Math.cos(aH + dA) * ar)} ${f1(eye.y + Math.sin(aH + dA) * ar)}`;
+    const sw = dA > 0 ? 1 : 0;
+    svg += `<path d="M${f1(eye.x)} ${f1(eye.y)}L${p0}A${f1(ar)} ${f1(ar)} 0 0 ${sw} ${p1}Z" ${fill(colAng, 'opacity:0.25')}/>`;
+    svg += `<path d="M${p0}A${f1(ar)} ${f1(ar)} 0 0 ${sw} ${p1}" ${stroke(colAng, 3)}/>`;
+    const angTxt = o.angleLabel ?? `${Math.round(angleDeg)}\u00b0`;
+    if (angTxt !== '') {
+      const m = aH + dA / 2, lr = ar + 22;
+      svg += letterSvg(eye.x + Math.cos(m) * lr, eye.y + Math.sin(m) * lr, angTxt, { size: 16, tone: colAng });
+    }
+  }
+
+  // Labels on legs
+  if (o.horizLabel) svg += lengthChipSvg(eye, horizPoint, o.horizLabel, { size: 15, tone: colH, away: target, gap: 6 }).svg;
+  if (o.vertLabel) svg += lengthChipSvg(horizPoint, target, o.vertLabel, { size: 15, tone: T(3), away: eye, gap: 6 }).svg;
+  if (o.sightLabel) svg += lengthChipSvg(eye, target, o.sightLabel, { size: 15, tone: colRay, away: horizPoint, gap: 6 }).svg;
+
+  // Eye & Target dots
+  svg += `<circle cx="${f1(eye.x)}" cy="${f1(eye.y)}" r="6.5" ${fill(colAng, 'stroke:var(--sim-bg-surface);stroke-width:2.5')}/>`;
+  svg += `<circle cx="${f1(target.x)}" cy="${f1(target.y)}" r="6.5" ${fill(colRay, 'stroke:var(--sim-bg-surface);stroke-width:2.5')}/>`;
+  if (o.eyeLabel) svg += letterSvg(eye.x - spec.dir * 20, eye.y, o.eyeLabel, { size: 16, tone: colAng });
+  if (o.targetLabel) svg += letterSvg(target.x + spec.dir * 20, target.y, o.targetLabel, { size: 16, tone: colRay });
+  if (o.showKindChip) {
+    over += chip(kind === 'elevation' ? 'Angle of elevation' : 'Angle of depression', (eye.x + target.x) / 2, Math.min(eye.y, target.y) - 20, { tone: o.angleTone ?? 2, size: 'sm' });
+  }
+  return { svg, over, spec };
 }

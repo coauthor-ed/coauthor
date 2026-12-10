@@ -4,7 +4,7 @@
 // stale-while-revalidate and serves a cached copy immediately, catching up to
 // new JSON on the NEXT load. A returning student would otherwise run the old
 // engine against new content.
-const CACHE_NAME = 'coauthor-shell-v438';
+const CACHE_NAME = 'coauthor-shell-v449';
 // Bumped alongside CACHE_NAME here: catalog.json removal changed
 // HomeDashboard.js/TestDashboard.js's fetch behavior, but stale-while-
 // revalidate (see staleWhileRevalidate() below) serves whatever's already
@@ -21,19 +21,6 @@ const CONTENT_CACHE = 'coauthor-content-v6';
 // code did). AssetPrefetcher.js also writes into this exact cache name
 // directly from page scripts — same store, two writers.
 const ASSET_CACHE = 'coauthor-assets-v1';
-// Provider-bridged content (currently: authoring-app's Full Preview/Pop-out
-// prewarming a simulation scene it just read via the active provider —
-// GitHub/registered-root/Local Files — into Cache Storage under its
-// same-origin virtual path, since that's the only way that content can ever
-// be reached by a plain fetch()/dynamic import() at all). Deliberately its
-// own bucket, NOT CONTENT_CACHE: src/app.js unconditionally deletes every
-// `coauthor-*` bucket on a `?preview=true` load (correct for CONTENT_CACHE —
-// a locally-edited file must never serve a stale cached copy during
-// preview) except this one by name (see that file) — a bridged entry has no
-// "fresher" version a real network fetch could ever produce (there's no
-// real file at that same-origin path to begin with), so wiping it on every
-// preview load only ever breaks it, never freshens it.
-const BRIDGE_CACHE = 'coauthor-bridge-v1';
 
 // This app's actual root — '/' at the origin root, '/coauthor/' at a
 // subdirectory deployment. A classic (non-module) worker has no
@@ -72,6 +59,10 @@ const SHELL_ASSETS = [
   'src/ui/first/TryCard.js',
   'src/ui/first/discoverDoor.js',
   'src/core/resolveTagName.js',
+  'src/core/runtimeEnv.js',
+  'src/core/importMapDef.js',
+  'src/sandbox/sandboxProtocol.js',
+  'src/ui/components/SandboxFrame.js',
   'src/core/EventBus.js',
   'src/core/PRNG.js',
   'src/core/Hasher.js',
@@ -215,6 +206,9 @@ const SHELL_ASSETS = [
   'src/ui/views/AddCourseView.js',
   'src/ui/views/TasteView.js',
   'src/core/TasteService.js',
+  'src/core/zipReader.js',
+  'src/core/reviewBridge.js',
+  'src/ui/views/ReviewView.js',
   // A child's "Open here" link and the console's Allow? prompt (parent-device sec 6.4).
   'src/ui/views/ApproveLinkView.js',
   'src/ui/components/ConsoleAskPrompt.js',
@@ -390,7 +384,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME && name !== CONTENT_CACHE && name !== ASSET_CACHE && name !== BRIDGE_CACHE)
+          .filter((name) => name !== CACHE_NAME && name !== CONTENT_CACHE && name !== ASSET_CACHE)
           .map((name) => caches.delete(name))
       );
     })
@@ -636,25 +630,7 @@ self.addEventListener('fetch', (event) => {
   // instead, matching this file's own stated cache-naming intent.
   // showcase/ is the engine-owned demo bundle (ShowcaseService.js), same strategy.
   if (url.origin === self.location.origin && (url.pathname.startsWith(BASE + 'content/') || url.pathname.startsWith(BASE + 'showcase/'))) {
-    // Check BRIDGE_CACHE first — ignoreSearch, since authoring-app's
-    // preview mode (ContentLoader.js, SimulationLoader.js) deliberately
-    // appends a `_previewTs=<timestamp>` cache-busting query param to every
-    // request it makes, so a bridged entry (written under the plain URL —
-    // see BRIDGE_CACHE's own comment above) still matches regardless of
-    // which timestamp this particular call generated. A hit here is served
-    // directly, no revalidate: a bridged entry has no real same-origin file
-    // to revalidate against (that's the whole reason it needed bridging),
-    // so a background fetch would only ever waste a request on a guaranteed
-    // 404. A miss falls through to the normal CONTENT_CACHE
-    // stale-while-revalidate path for genuinely local content, unchanged.
-    // A `cache: 'reload'` request (ContentLoader `fresh`) still answers from
-    // a bridged entry: it has no real network copy to prefer, and keeping it
-    // first keeps bridged content working offline too.
-    event.respondWith(
-      caches.open(BRIDGE_CACHE)
-        .then((bridge) => bridge.match(event.request, { ignoreSearch: true }))
-        .then((bridged) => bridged || staleWhileRevalidate(event.request, CONTENT_CACHE))
-    );
+    event.respondWith(staleWhileRevalidate(event.request, CONTENT_CACHE));
     return;
   }
 

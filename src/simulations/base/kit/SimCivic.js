@@ -22,6 +22,8 @@
  *            planOffice (government building with a big plan sheet / chart board on its front)
  *            library (a bookcase: three shelves of books)
  *            shoe (one shoe, side view)   uniform (a folded school shirt)
+ *            warehouse (bonded / cold-storage warehouse with cooling unit, loading dock, roller bays and crates)
+ *            port (seaport container terminal: quay, gantry crane, stacked containers and customs gate)
  *   SimIcons has 48-unit icons for shop, truck, factory, book, school, newspaper, phone: use those for chips
  *   and lists; use these where the thing is the picture.
  *
@@ -547,6 +549,72 @@ const ART = {
     rect(84, 18, 42, 14, 6, SHIRT2, { rim: RIM, part: 'collar' }),
     path('M80 24 L105 30 L96 58 Z', PAPER, { rim: RIM, part: 'collar' }),
     path('M130 24 L105 30 L114 58 Z', PAPER, { rim: RIM, part: 'collar' }),
+  ] },
+
+  // A bonded / cold-storage warehouse: wide gable roof, insulated bay walls, roof cooling unit,
+  // twin roller shutter loading bays, raised dock platform and stacked crates.
+  warehouse: { w: 320, h: 210, shapes: () => [
+    shade(320, 210),
+    rect(226, 22, 54, 28, 4, METAL, { rim: RIM, part: 'cooling' }),
+    rect(234, 28, 22, 16, 2, SKYGLASS, { rim: RIM, rw: 1.4, part: 'cooling' }),
+    circ(268, 36, 8, STONE3, { rim: RIM, rw: 1.5, part: 'cooling' }),
+    line('M264 36H272M268 32V40', RIM, 1.8, { part: 'cooling' }),
+    path('M12 72 L160 18 L308 72 Z', ['s1', 'waste', 0.42], { rim: RIM, part: 'roof' }),
+    path('M36 70 L160 26 L284 70 Z', ['s1', 'bgSurface', 0.52], { a: 0.55, part: 'roof' }),
+    rect(12, 68, 296, 12, 3, STONE2, { rim: RIM, part: 'roof' }),
+    rect(22, 80, 276, 108, 3, STONE3, { rim: RIM, part: 'wall' }),
+    rect(22, 80, 276, 16, 2, STONE, { a: 0.6, part: 'wall' }),
+    line('M66 86V178M112 86V178M158 86V178M204 86V178M250 86V178', STONE2, 1.8, { a: 0.5, part: 'wall' }),
+    rect(40, 96, 56, 16, 3, SKYGLASS, { rim: RIM, rw: 1.6, part: 'wall' }),
+    rect(224, 96, 56, 16, 3, SKYGLASS, { rim: RIM, rw: 1.6, part: 'wall' }),
+    rect(46, 122, 74, 62, 4, METAL, { rim: RIM, part: 'bays' }),
+    line('M46 134H120M46 146H120M46 158H120M46 170H120', RIM, 1.6, { part: 'bays' }),
+    rect(136, 122, 74, 62, 4, METAL, { rim: RIM, part: 'bays' }),
+    line('M136 134H210M136 146H210M136 158H210M136 170H210', RIM, 1.6, { part: 'bays' }),
+    rect(10, 184, 300, 14, 3, STONE, { rim: RIM, part: 'dock' }),
+    rect(22, 196, 276, 8, 2, STONE2, { rim: RIM, part: 'dock' }),
+    rect(228, 152, 30, 32, 3, CARGO, { rim: RIM, rw: 1.8, part: 'crates' }),
+    line('M232 162H254M232 174H254', WOOD2, 2, { part: 'crates' }),
+    rect(260, 158, 26, 26, 3, GOODS[3], { rim: RIM, rw: 1.8, part: 'crates' }),
+    rect(240, 128, 26, 24, 3, GOODS[1], { rim: RIM, rw: 1.8, part: 'crates' }),
+  ] },
+
+  // A seaport container terminal: water strip, concrete quay, tall container gantry crane,
+  // stacked colour-coded shipping containers and a customs gatehouse with boom barrier.
+  port: { w: 350, h: 220, shapes: () => [
+    shade(350, 220),
+    rect(6, 190, 338, 24, 5, ['water', 'bgSurface', 0.25], { rim: RIM, rw: 1.8, part: 'water' }),
+    line('M22 202H74M104 206H168M212 200H264M286 206H326', ['water', 'bgSurface', 0.72], 2.5, { part: 'water' }),
+    rect(12, 174, 326, 20, 4, STONE, { rim: RIM, part: 'quay' }),
+    rect(12, 174, 326, 6, 2, STONE3, { part: 'quay' }),
+    // Container gantry crane (left-centre)
+    path('M42 174 L60 44 L72 44 L56 174 Z', ['s6', 'bgSurface', 0.16], { rim: RIM, part: 'crane' }),
+    path('M114 174 L98 44 L86 44 L100 174 Z', ['s6', 'bgSurface', 0.16], { rim: RIM, part: 'crane' }),
+    line('M54 128H104M58 90H100M56 128L98 90M102 128L60 90', ['s6', 'label', 0.25], 2.6, { part: 'crane' }),
+    rect(14, 36, 168, 12, 4, ['s6', 'bgSurface', 0.16], { rim: RIM, part: 'crane' }),
+    path('M64 36 L79 14 L94 36 Z', ['s6', 'bgSurface', 0.16], { rim: RIM, part: 'crane' }),
+    line('M24 36 L79 16 L172 36', RIM, 2.2, { part: 'crane' }),
+    rect(34, 48, 28, 14, 3, STONE2, { rim: RIM, rw: 1.8, part: 'crane' }),
+    line('M42 62V94M54 62V94', RIM, 2, { part: 'crane' }),
+    rect(30, 94, 36, 7, 2, METAL_DK, { rim: RIM, rw: 1.6, part: 'crane' }),
+    rect(32, 101, 32, 22, 3, GOODS[0], { rim: RIM, rw: 1.8, part: 'crane' }),
+    // Stacked shipping containers (centre)
+    rect(130, 144, 62, 30, 3, GOODS[0], { rim: RIM, part: 'containers' }),
+    line('M144 148V170M160 148V170M176 148V170', RIM, 1.4, { a: 0.55, part: 'containers' }),
+    rect(194, 144, 58, 30, 3, GOODS[2], { rim: RIM, part: 'containers' }),
+    line('M208 148V170M224 148V170M238 148V170', RIM, 1.4, { a: 0.55, part: 'containers' }),
+    rect(142, 114, 62, 30, 3, GOODS[1], { rim: RIM, part: 'containers' }),
+    line('M156 118V140M172 118V140M188 118V140', RIM, 1.4, { a: 0.55, part: 'containers' }),
+    rect(162, 84, 54, 30, 3, GOODS[5], { rim: RIM, part: 'containers' }),
+    line('M176 88V110M190 88V110M204 88V110', RIM, 1.4, { a: 0.55, part: 'containers' }),
+    // Customs gatehouse & boom barrier (right)
+    rect(266, 118, 66, 56, 4, WASH2, { rim: RIM, part: 'customs' }),
+    rect(260, 110, 78, 12, 4, ['s1', 'label', 0.35], { rim: RIM, part: 'customs' }),
+    rect(276, 130, 26, 22, 3, SKYGLASS, { rim: RIM, rw: 1.6, part: 'customs' }),
+    rect(308, 134, 16, 40, 3, WOOD, { rim: RIM, rw: 1.6, part: 'customs' }),
+    rect(256, 152, 8, 22, 2, STONE2, { rim: RIM, rw: 1.6, part: 'barrier' }),
+    line('M260 156 L220 140', ['s6', 'bgSurface', 0.15], 4.5, { part: 'barrier' }),
+    line('M250 152 L240 148M234 146 L224 142', PAPER, 3, { part: 'barrier' }),
   ] },
 };
 

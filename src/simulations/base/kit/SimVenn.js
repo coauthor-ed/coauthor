@@ -154,3 +154,121 @@ export function regionSweepSvg(live, key, V, masks, u, o = {}) {
   if (o.rings !== false) live.shape(`${key}/rings`, 'g', { html: ringsSvg(V, o) });
   return g;
 }
+
+/**
+ * Bayes' Theorem partitioned sample space S = E1 U E2 U ... U En intersected by conditional event A.
+ * Each vertical column Ei has width proportional to prior P(Ei), and its shaded event-A block has
+ * height proportional to P(A | Ei), so each shaded area is EXACTLY proportional to P(Ei and A)
+ * and its share of total shaded area equals the posterior P(Ei | A).
+ *
+ * events: [{ id?, label, p (prior), pGiven (or pA: conditional P(A|Ei)), tone? }]
+ * o: { eventLabel ('A'), eventTone ('gold'), focus (index or id), showPosterior (true), boxLabel ('S') }
+ * Returns { svg, over, totalPA, slices: [{ id, label, prior, likelihood, joint, posterior, box }] }.
+ */
+export function partitionSvg(rect, events = [], o = {}) {
+  const L = lookOf();
+  const list = events.filter((e) => e && e.p > 0);
+  if (!list.length) return { svg: '', over: '', totalPA: 0, slices: [] };
+  const sumP = list.reduce((s, e) => s + e.p, 0) || 1;
+  const padT = o.padTop ?? 36, padB = o.padBottom ?? 36, padX = o.padX ?? 10;
+  const bx = rect.x + padX, by = rect.y + padT;
+  const bw = Math.max(80, rect.w - 2 * padX), bh = Math.max(80, rect.h - padT - padB);
+  const rx = Math.round(12 * L.radius);
+
+  const rawSlices = list.map((e, i) => {
+    const prior = e.p / sumP;
+    const likelihood = Math.max(0, Math.min(1, e.pGiven ?? e.pA ?? 0));
+    const joint = prior * likelihood;
+    return {
+      id: e.id ?? `E${i + 1}`,
+      label: e.label ?? `E${i + 1}`,
+      tone: e.tone ?? DEF_TONES[i % DEF_TONES.length],
+      prior,
+      likelihood,
+      joint,
+    };
+  });
+  const totalPA = rawSlices.reduce((s, q) => s + q.joint, 0);
+  let svg = '', over = '';
+
+  // Outer sample space card
+  if (L.lip) {
+    svg += `<rect x="${f1(bx)}" y="${f1(by + 5 * L.lip)}" width="${f1(bw)}" height="${f1(bh)}" rx="${rx}" ${fill('color-mix(in oklab, var(--sim-stroke) 65%, var(--sim-bg-deep))')}/>`;
+  }
+  svg += `<rect x="${f1(bx)}" y="${f1(by)}" width="${f1(bw)}" height="${f1(bh)}" rx="${rx}" ${fill(SURF, `stroke:var(--sim-stroke);stroke-width:${f1(2.5 * L.rim)}`)}/>`;
+
+  const evCol = col(o.eventTone ?? 'gold');
+  const focus = o.focus ?? null;
+  const slices = [];
+  let curX = bx;
+  let polyTop = '', polyBot = '';
+
+  rawSlices.forEach((s, i) => {
+    const w = bw * s.prior;
+    const posterior = totalPA > 1e-12 ? s.joint / totalPA : 0;
+    const isFocus = focus != null && (focus === i || focus === s.id);
+    const dim = focus != null && !isFocus ? 0.45 : 1;
+    const sc = col(s.tone);
+
+    // Partition column tint
+    svg += `<rect x="${f1(curX + 1)}" y="${f1(by + 1)}" width="${f1(Math.max(1, w - 2))}" height="${f1(bh - 2)}" rx="4" style="fill:color-mix(in oklab, ${sc} ${isFocus ? 28 : 16}%, ${SURF});opacity:${dim}"/>`;
+
+    // Vertical divider between partitions
+    if (i > 0) {
+      svg += `<line x1="${f1(curX)}" y1="${f1(by)}" x2="${f1(curX)}" y2="${f1(by + bh)}" ${stroke('var(--sim-stroke)', 2.5, 'stroke-dasharray:6 5')}/>`;
+    }
+
+    // Proportional event A band centered vertically in this column: height = bh * P(A | Ei)
+    const ah = bh * s.likelihood;
+    const ay0 = by + (bh - ah) / 2;
+    const ay1 = ay0 + ah;
+    if (ah > 1) {
+      const fillMix = isFocus
+        ? `color-mix(in oklab, ${evCol} 65%, ${sc})`
+        : `color-mix(in oklab, ${evCol} 48%, ${sc})`;
+      svg += `<rect x="${f1(curX + 2)}" y="${f1(ay0)}" width="${f1(Math.max(1, w - 4))}" height="${f1(ah)}" rx="4" style="fill:${fillMix};stroke:${isFocus ? 'var(--sim-label)' : evCol};stroke-width:${isFocus ? 3 : 2};opacity:${dim}"/>`;
+      polyTop += `${i === 0 ? 'M' : 'L'}${f1(curX)} ${f1(ay0)}L${f1(curX + w)} ${f1(ay0)}`;
+      polyBot = `L${f1(curX + w)} ${f1(ay1)}L${f1(curX)} ${f1(ay1)}` + polyBot;
+    }
+
+    // Top prior label: Ei (p)
+    const cx = curX + w / 2;
+    if (w >= 46) {
+      svg += `<text x="${f1(cx)}" y="${f1(by - 10)}" text-anchor="middle" style="fill:${sc};font-size:15px;font-weight:800">${esc(`${s.label} (${Math.round(s.prior * 100)}%)`)}</text>`;
+    } else {
+      svg += `<text x="${f1(cx)}" y="${f1(by - 10)}" text-anchor="middle" style="fill:${sc};font-size:14px;font-weight:800">${esc(s.label)}</text>`;
+    }
+
+    // Inside event-A block: show P(A|Ei) if room
+    if (w >= 48 && ah >= 26) {
+      svg += `<text x="${f1(cx)}" y="${f1((ay0 + ay1) / 2 + 5)}" text-anchor="middle" style="fill:var(--sim-label);font-size:14px;font-weight:800;paint-order:stroke;stroke:${SURF};stroke-width:4px;stroke-linejoin:round">${esc(`${Math.round(s.likelihood * 100)}%`)}</text>`;
+    }
+
+    // Bottom posterior share badge
+    if (o.showPosterior !== false && w >= 44) {
+      const pPct = `${(posterior * 100).toFixed(1)}%`;
+      svg += `<text x="${f1(cx)}" y="${f1(by + bh + 22)}" text-anchor="middle" style="fill:${isFocus ? 'var(--sim-accent)' : 'var(--sim-label-muted)'};font-size:14px;font-weight:800">${esc(pPct)}</text>`;
+    }
+
+    slices.push({
+      id: s.id, label: s.label, prior: s.prior, likelihood: s.likelihood,
+      joint: s.joint, posterior,
+      box: { x: curX, y: by, w, h: bh, eventY: ay0, eventH: ah },
+    });
+    curX += w;
+  });
+
+  // Outer event A contour stroke
+  if (polyTop && polyBot) {
+    svg += `<path d="${polyTop}${polyBot}Z" ${stroke(evCol, 3, 'stroke-linejoin:round;opacity:0.9')}/>`;
+  }
+  if (o.boxLabel !== false) {
+    over += chip(o.boxLabel ?? 'S', bx + 18, by + 18, { tone: 'plain', size: 'sm' });
+  }
+  if (o.eventLabel !== false) {
+    const evName = o.eventLabel ?? 'A';
+    over += chip(`Event ${evName}: P(${evName}) = ${(totalPA * 100).toFixed(1)}%`, bx + bw / 2, by + 18, { tone: o.eventTone ?? 'gold', size: 'sm' });
+  }
+
+  return { svg, over, totalPA, slices };
+}

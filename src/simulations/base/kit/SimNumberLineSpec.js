@@ -155,3 +155,101 @@ export function powersRuler(o = {}) {
     steps: o.steps === undefined ? 'below' : o.steps, labelSize: size,
   };
 }
+
+// -- Senior-school extensions: interval rays, derivative sign bands, dot plots -------------------
+
+const MINUS_SYM = '\u2212';
+const INF_SYM = '\u221e';
+const fmtVal = (v) => (v < 0 ? MINUS_SYM + fmtNum(Math.abs(v), { dp: Number.isInteger(v) ? 0 : 2 }) : fmtNum(v, { dp: Number.isInteger(v) ? 0 : 2 }));
+
+/**
+ * Pure interval / ray specification for linear inequalities on a number line.
+ * o: { from, to, openFrom, openTo, infLeft, infRight, tone, label }
+ */
+export function intervalRaySpec(o = {}) {
+  const infLeft = !!o.infLeft || o.from == null || o.from === -Infinity;
+  const infRight = !!o.infRight || o.to == null || o.to === Infinity;
+  const from = infLeft ? -Infinity : Number(o.from);
+  const to = infRight ? Infinity : Number(o.to);
+  if (!infLeft && !infRight && from > to) throw new Error('intervalRaySpec: from must be <= to');
+  const openFrom = infLeft ? true : !!o.openFrom;
+  const openTo = infRight ? true : !!o.openTo;
+
+  const leftStr = infLeft ? `(${MINUS_SYM}${INF_SYM}` : `${openFrom ? '(' : '['}${fmtVal(from)}`;
+  const rightStr = infRight ? `${INF_SYM})` : `${fmtVal(to)}${openTo ? ')' : ']'}`;
+  const notation = `${leftStr}, ${rightStr}`;
+
+  let inequality = '';
+  if (infLeft && infRight) inequality = 'x \u2208 R';
+  else if (infLeft) inequality = `x ${openTo ? '<' : '\u2264'} ${fmtVal(to)}`;
+  else if (infRight) inequality = `x ${openFrom ? '>' : '\u2265'} ${fmtVal(from)}`;
+  else inequality = `${fmtVal(from)} ${openFrom ? '<' : '\u2264'} x ${openTo ? '<' : '\u2264'} ${fmtVal(to)}`;
+
+  const contains = (val) => {
+    if (!Number.isFinite(val)) return false;
+    const okL = infLeft || (openFrom ? val > from + EPS : val >= from - EPS);
+    const okR = infRight || (openTo ? val < to - EPS : val <= to + EPS);
+    return okL && okR;
+  };
+
+  return {
+    from, to, openFrom, openTo, infLeft, infRight,
+    notation, inequality, contains,
+    tone: o.tone ?? 1, label: o.label ?? null,
+  };
+}
+
+/**
+ * Pure wavy-curve / monotonicity sign-band spec for Class 12 Application of Derivatives.
+ * roots: array of critical x-values (sorted ascending internally).
+ * signs: array of length roots.length + 1, each '+' | '-' | 1 | -1 (left to right).
+ */
+export function signBandsSpec(roots = [], signs = [], o = {}) {
+  const sorted = [...roots].map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const normSign = (s) => (s === '+' || s === 1 || s === true ? '+' : '-');
+  const cleanSigns = [];
+  for (let i = 0; i <= sorted.length; i++) {
+    cleanSigns.push(i < signs.length ? normSign(signs[i]) : (i % 2 === 0 ? '+' : '-'));
+  }
+  const intervals = [];
+  for (let i = 0; i <= sorted.length; i++) {
+    const from = i === 0 ? -Infinity : sorted[i - 1];
+    const to = i === sorted.length ? Infinity : sorted[i];
+    const sign = cleanSigns[i];
+    intervals.push({
+      index: i, from, to, sign, positive: sign === '+',
+      trend: sign === '+' ? 'increasing' : 'decreasing',
+    });
+  }
+  const extrema = sorted.map((r, i) => {
+    const left = cleanSigns[i], right = cleanSigns[i + 1];
+    const kind = left === '+' && right === '-' ? 'max' : left === '-' && right === '+' ? 'min' : 'inflection';
+    return { x: r, kind, left, right };
+  });
+  return { roots: sorted, signs: cleanSigns, intervals, extrema, label: o.label ?? "f'(x)" };
+}
+
+/**
+ * Pure dot-plot stack spec: groups numeric values into stacked columns and computes summary stats.
+ * o: { step? (bin rounding step) }
+ */
+export function dotStackSpec(values = [], o = {}) {
+  const step = o.step > 0 ? o.step : null;
+  const nums = values.map(Number).filter(Number.isFinite);
+  const map = new Map();
+  nums.forEach((raw, idx) => {
+    const v = step ? +(Math.round(raw / step) * step).toFixed(8) : +raw.toFixed(8);
+    if (!map.has(v)) map.set(v, []);
+    map.get(v).push(idx);
+  });
+  const stacks = [...map.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([v, indices]) => ({ v, count: indices.length, indices }));
+  const n = nums.length;
+  const maxCount = stacks.reduce((m, s) => Math.max(m, s.count), 0);
+  const mean = n ? nums.reduce((a, b) => a + b, 0) / n : null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const median = n ? (n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2) : null;
+  const mode = stacks.length ? stacks.reduce((best, s) => (s.count > best.count ? s : best), stacks[0]).v : null;
+  return { stacks, n, maxCount, mean, median, mode };
+}

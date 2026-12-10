@@ -1,4 +1,5 @@
 import { appUrl } from './basePath.js';
+import { isOpaqueOrigin } from './runtimeEnv.js';
 
 /**
  * One place that loads and configures the vendored MathLive.
@@ -17,6 +18,10 @@ export function configureMathlive(mod) {
   try {
     const M = mod?.MathfieldElement || globalThis.MathfieldElement;
     if (M && M.fontsDirectory !== MATHLIVE_FONTS_URL) M.fontsDirectory = MATHLIVE_FONTS_URL;
+    if (isOpaqueOrigin()) {
+      if (M) M.soundsDirectory = null;
+      mod?.initVirtualKeyboardInCurrentBrowsingContext?.();
+    }
   } catch { /* an older build without the static setter: keep its default */ }
   return mod;
 }

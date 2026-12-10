@@ -15,19 +15,26 @@
 import { MIN_PX, font, pill, darken, alpha, rr } from './SimLook.js';
 import { fmtNum } from './SimText.js';
 import { toneColor } from './SimNumberLineCanvas.js';
-import { niceTicks } from './SimChartSpec.js';
+import { niceTicks, logTicks } from './SimChartSpec.js';
 import { lookOf } from './lookProfile.js';
 
 const num = (v) => fmtNum(v, { dp: Math.abs(v) < 1 && v !== 0 ? 2 : 0 });
 const SIZE = 15;
 
-/** Map a right-axis value onto the frame's y pixels. */
+/** Map a right-axis value onto the frame's y pixels. Supports linear or log10 scale. */
 export function rightScale(f, r) {
   const p = f.plot;
+  if (r.scale === 'log10') {
+    const l0 = Math.log10(r.min), l1 = Math.log10(r.max), span = l1 - l0;
+    return {
+      py: (v) => p.y + p.h - ((Math.log10(Math.max(1e-300, v)) - l0) / span) * p.h,
+      ticks: r.ticks ?? logTicks(r.min, r.max),
+    };
+  }
   return { py: (v) => p.y + p.h - ((v - r.min) / (r.max - r.min)) * p.h, ticks: r.ticks ?? niceTicks(r.min, r.max) };
 }
 
-/** Panel card, grid, tick labels, baseline, axis titles, optional right axis. @opts panel, grid, right */
+/** Panel card, grid, tick labels, baseline, axis titles, optional right axis (o.right or f.y2). @opts panel, grid, right */
 export function axesCanvas(ctx, c, f, o = {}) {
   const p = f.plot, r = f.rect, size = Math.max(MIN_PX, SIZE), L = lookOf();
   ctx.save();
@@ -64,8 +71,12 @@ export function axesCanvas(ctx, c, f, o = {}) {
   }
   ctx.fillStyle = c.label;
   rr(ctx, p.x - 2, p.y + p.h - 2 * L.rim, p.w + 4, 5 * L.rim, 2.5 * L.rim); ctx.fill();
-  if (o.right) {
-    const rs = rightScale(f, o.right), rf = o.right.fmt ?? num, col = o.right.tone ? toneColor(c, o.right.tone) : c.labelMuted;
+  const rightSpec = o.right ?? f.y2;
+  if (rightSpec) {
+    const useFrameY2 = !o.right && f.py2;
+    const rs = useFrameY2 ? { py: f.py2, ticks: f.y2ticks ?? niceTicks(rightSpec.min, rightSpec.max) } : rightScale(f, rightSpec);
+    const rf = rightSpec.fmt ?? num, col = rightSpec.tone != null ? toneColor(c, rightSpec.tone) : c.labelMuted;
+    ctx.fillStyle = alpha(col, 0.55); ctx.fillRect(p.x + p.w - 1, p.y, 2, p.h);
     ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     let ly = Infinity;
     for (const v of [...rs.ticks].sort((a, b) => b - a)) {
@@ -74,9 +85,9 @@ export function axesCanvas(ctx, c, f, o = {}) {
       ly = y;
       ctx.fillText(rf(v), p.x + p.w + 8, y);
     }
-    if (o.right.label) {
+    if (rightSpec.label) {
       ctx.save(); ctx.translate(r.x + r.w - 6, p.y + p.h / 2); ctx.rotate(Math.PI / 2);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(o.right.label, 0, 0); ctx.restore();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(rightSpec.label, 0, 0); ctx.restore();
     }
   }
   ctx.fillStyle = c.label; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
@@ -151,4 +162,48 @@ export function traceCanvas(ctx, c, f, pts, o = {}) {
   ctx.restore();
   // the target's label last, so the line never runs over it
   if (o.target != null && o.targetText) pill(ctx, c, o.targetText, p.x + p.w - 8, f.py(o.target) + (o.targetBelow ? 22 : -22), { bg: c.warning, size: MIN_PX, align: 'right' });
+}
+
+/**
+ * Shade the area between curve ptsA and curve/baseline ptsB on canvas.
+ * ptsA: [{ x, y }], ptsB: [{ x, y }] | number (constant y baseline, default 0).
+ * @opts tone, alpha, y2, strokeTop
+ */
+export function shadeAreaCanvas(ctx, c, f, ptsA, ptsB = 0, o = {}) {
+  if (!ptsA?.length) return;
+  const py = o.y2 && f.py2 ? f.py2 : f.py;
+  const col = toneColor(c, o.tone ?? 1);
+  const fillAlpha = o.alpha ?? 0.24;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(f.plot.x, f.plot.y, f.plot.w, f.plot.h);
+  ctx.clip();
+  ctx.beginPath();
+  ptsA.forEach((p, i) => {
+    const x = f.px(p.x), y = py(p.y);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  if (Array.isArray(ptsB) && ptsB.length) {
+    for (let i = ptsB.length - 1; i >= 0; i--) {
+      ctx.lineTo(f.px(ptsB[i].x), py(ptsB[i].y));
+    }
+  } else {
+    const baseY = py(typeof ptsB === 'number' ? ptsB : 0);
+    ctx.lineTo(f.px(ptsA[ptsA.length - 1].x), baseY);
+    ctx.lineTo(f.px(ptsA[0].x), baseY);
+  }
+  ctx.closePath();
+  ctx.fillStyle = alpha(col, fillAlpha);
+  ctx.fill();
+  if (o.strokeTop) {
+    ctx.beginPath();
+    ptsA.forEach((p, i) => {
+      const x = f.px(p.x), y = py(p.y);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = col;
+    ctx.lineWidth = o.width ?? 3;
+    ctx.stroke();
+  }
+  ctx.restore();
 }

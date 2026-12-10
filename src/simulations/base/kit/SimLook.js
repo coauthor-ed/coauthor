@@ -402,7 +402,7 @@ function popSparkles(ctx, c, cx, cy, w, h, u, col) {
  * The look's bold chip: flat solid fill, 3px darker lift (no gloss: it
  * matches the runtime buttons and the SVG/DOM chips), and ink from inkOn(): --sim-bg-deep or --sim-label, whichever contrasts more
  * with the fill (mid-tone light-theme series fills take the dark label).
- * o: { bg, ink, size, align: 'center'|'left'|'right', scale, alpha, display,
+ * o: { variant: 'solid'|'outline'|'tint', tone, bg, ink, size, align: 'center'|'left'|'right', scale, alpha, display,
  *      icon(ctx, x, y, r)  a small glyph drawn left of the text,
  *      pop                 pop progress (popAt().u) for corner twinkles }
  * (x, y) is the chip's centre/left/right anchor at its vertical middle.
@@ -414,8 +414,14 @@ function popSparkles(ctx, c, cx, cy, w, h, u, col) {
  */
 export function pill(ctx, c, text, x, y, o = {}) {
   const size = floorPx(o.size ?? 15);
-  const bg = o.bg ?? c.accent;
-  const ink = o.ink ?? inkOn(c, bg);
+  const variant = o.variant ?? 'solid';
+  const tone = o.tone ?? o.bg ?? c.accent;
+  const bg = variant === 'outline'
+    ? c.bgSurface
+    : variant === 'tint'
+      ? mix(c.bgSurface, tone, isLightTheme(c) ? 0.14 : 0.24)
+      : (o.bg ?? c.accent);
+  const ink = o.ink ?? (variant === 'solid' ? inkOn(c, bg) : c.label);
   const base = chipSize(ctx, c, text, size, o.display);
   const iconW = o.icon ? size + 4 : 0;
   const w = base.w + iconW, h = base.h;
@@ -429,7 +435,7 @@ export function pill(ctx, c, text, x, y, o = {}) {
   ctx.save();
   ctx.globalAlpha *= a;
   const L = lookOf(), cr = Math.min(L.pill * s, sh / 2);
-  if (L.lip > 0) {
+  if (variant === 'solid' && L.lip > 0) {
     if (cr === sh / 2) stadium(ctx, cx - sw / 2, y - sh / 2 + 4.5 * s * L.lip, sw, sh);
     else rr(ctx, cx - sw / 2, y - sh / 2 + 4.5 * s * L.lip, sw, sh, cr);
     ctx.fillStyle = darken(bg, 0.38);
@@ -438,14 +444,20 @@ export function pill(ctx, c, text, x, y, o = {}) {
   rr(ctx, cx - sw / 2, y - sh / 2, sw, sh, cr);
   ctx.fillStyle = bg;
   ctx.fill();
+  if (variant !== 'solid') {
+    ctx.strokeStyle = tone;
+    ctx.lineWidth = Math.max(1.5, 2.2 * L.rim) * s;
+    ctx.stroke();
+  }
   if (o.icon) o.icon(ctx, cx - sw / 2 + (13 + size / 2) * s, y + s * 0.5, (size / 2) * s);
-  ctx.font = font(c, 800, size * s, o.display);
+  const weight = o.weight ?? (L.textWeight ?? (o.display ? 700 : 800));
+  ctx.font = font(c, weight, size * s, o.display);
   ctx.fillStyle = ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(text), cx + (iconW / 2) * s, y + s);
   ctx.restore();
-  if (o.pop != null) popSparkles(ctx, c, cx, y, sw, sh, o.pop, bg);
+  if (o.pop != null) popSparkles(ctx, c, cx, y, sw, sh, o.pop, variant === 'solid' ? bg : tone);
   return { x0, y0, w, h };
 }
 
@@ -473,7 +485,9 @@ function drawChip(ctx, c, it, x0, yMid, w, h, gap, o) {
   const cap = Math.min(1 + gap / w, 1 + gap / h);
   const scale = Math.min(p?.scale ?? it.scale ?? 1, cap);
   pill(ctx, c, it.text, x0, yMid, {
-    bg: it.bg ?? o.bg, ink: it.ink ?? o.ink, size: it.size ?? o.size, display: it.display ?? o.display,
+    bg: it.bg ?? o.bg, tone: it.tone ?? o.tone, variant: it.variant ?? o.variant,
+    ink: it.ink ?? o.ink, size: it.size ?? o.size, display: it.display ?? o.display,
+    weight: it.weight ?? o.weight,
     icon: it.icon, align: 'left', scale, alpha: (p?.alpha ?? 1) * (it.alpha ?? 1), pop: p?.u,
   });
 }
@@ -488,9 +502,9 @@ function itemSize(ctx, c, it, size, display) {
  * Chips left to right, chained by MEASURED width (never hand-typed x offsets:
  * the recurring overlap bug). Space is reserved for a chip that has not popped
  * in yet, so the row never jumps.
- *   items: [{ text, bg?, ink?, size?, display?, icon?, alpha?, pop? | age? + at? }]
+ *   items: [{ text, variant?, tone?, bg?, ink?, size?, display?, icon?, alpha?, pop? | age? + at? }]
  *   (x, y): row anchor at the vertical middle of the first line
- *   o: { gap = 8, lineGap = 8, size = 15, bg, ink, display,
+ *   o: { gap = 8, lineGap = 8, size = 15, variant, tone, bg, ink, display,
  *        align: 'left'|'center'|'right' (x is the row's left / centre / right),
  *        wrapAt: max row width in px before starting a new line }
  * Returns the boxes [{ text, x0, y0, w, h }] in item order.
@@ -514,7 +528,7 @@ export function chipRow(ctx, c, items, x, y, o = {}) {
   lines.forEach(({ line: ln, lw: width }, li) => {
     const lh = Math.max(...ln.map((s) => s.h));
     if (li > 0) cy += lh / 2;
-    let cx = o.align === 'center' ? x - width / 2 : o.align === 'right' ? x - width : x;
+    let cx = (o.align === 'center' || o.align === 'centre') ? x - width / 2 : o.align === 'right' ? x - width : x;
     for (const s of ln) {
       drawChip(ctx, c, s.it, cx, cy, s.w, s.h, gap, { ...o, size });
       boxes.set(s, { text: s.it.text, x0: cx, y0: cy - s.h / 2, w: s.w, h: s.h });
@@ -537,7 +551,7 @@ export function chipColumn(ctx, c, items, x, y, o = {}) {
   let top = y;
   return items.map((it) => {
     const { w, h } = itemSize(ctx, c, it, size, o.display);
-    const x0 = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x;
+    const x0 = (o.align === 'center' || o.align === 'centre') ? x - w / 2 : o.align === 'right' ? x - w : x;
     drawChip(ctx, c, it, x0, top + h / 2, w, h, gap, { ...o, size });
     const box = { text: it.text, x0, y0: top, w, h };
     top += h + gap;
@@ -622,10 +636,12 @@ export function vectorArrow(ctx, c, x, y, o = {}) {
   let box = null;
   if (o.label != null) {
     const f = o.frame ?? { x: 0, y: 0, w: W, h: H };
-    const sz = chipSize(ctx, c, String(o.label), MIN_PX);
+    const lSize = o.size ?? 15;
+    const lDisp = o.display ?? true;
+    const sz = chipSize(ctx, c, String(o.label), lSize, lDisp);
     const px = clamp(x2 + ca * (head + sz.w / 2 + 4), f.x + sz.w / 2 + 4, f.x + f.w - sz.w / 2 - 4);
     const py = clamp(y2 + sa * (head + sz.h / 2 + 4), f.y + sz.h / 2 + 4, f.y + f.h - sz.h / 2 - 4);
-    box = pill(ctx, c, String(o.label), px, py, { bg: col, size: MIN_PX, alpha: o.alpha ?? 1 });
+    box = pill(ctx, c, String(o.label), px, py, { variant: o.variant ?? 'tint', tone: col, size: lSize, display: lDisp, alpha: o.alpha ?? 1 });
   }
   return { x2, y2, len, box };
 }
@@ -673,7 +689,7 @@ export function wrapLines(ctx, text, maxW, o = {}) {
 export function wrapText(ctx, text, x, y, maxW, o = {}) {
   const px = parseFloat(/(\d+(?:\.\d+)?)px/.exec(ctx.font)?.[1]) || MIN_PX;
   const lineH = o.lineH ?? Math.round(px * 1.3);
-  const align = o.align ?? 'left';
+  const align = o.align === 'centre' ? 'center' : (o.align ?? 'left');
   const lines = wrapLines(ctx, text, maxW, o);
   ctx.save();
   ctx.textAlign = align;

@@ -131,3 +131,136 @@ export function lineCircle(A, B, c) {
   const s = Math.sqrt(k / L2);
   return [{ x: F.x - s * dx, y: F.y - s * dy }, { x: F.x + s * dx, y: F.y + s * dy }];
 }
+
+// -- Secondary geometry specs (sectors, tangents, transversals, sight rays) ----------------------
+
+const wrap360 = (d) => ((d % 360) + 360) % 360;
+const ptXY = (P) => (Array.isArray(P) ? { x: P[0], y: P[1] } : { x: P.x, y: P.y });
+const circOf = (c) => ({ x: c.x ?? c.cx ?? 0, y: c.y ?? c.cy ?? 0, r: c.r ?? c.radius ?? 0 });
+
+/**
+ * Pure circular sector and segment geometry for circle { x, y, r } clockwise from a0Deg to a1Deg.
+ * Returns { circle, a0Deg, a1Deg, spanDeg, spanRad, major, arcLength, sectorArea, segmentArea,
+ * chordLength, chord: [p0, p1], p0, p1, midDeg, midArc }.
+ */
+export function sectorSpec(circle, a0Deg, a1Deg) {
+  const c = circOf(circle);
+  if (!(c.r > 0)) throw new Error('sectorSpec: circle radius must be positive');
+  const raw = a1Deg - a0Deg;
+  const spanDeg = Math.abs(raw) >= 360 ? 360 : (raw === 0 ? 0 : wrap360(raw));
+  const spanRad = spanDeg * RAD;
+  const r = c.r;
+  const p0 = { x: c.x + Math.cos(a0Deg * RAD) * r, y: c.y + Math.sin(a0Deg * RAD) * r };
+  const p1 = { x: c.x + Math.cos((a0Deg + spanDeg) * RAD) * r, y: c.y + Math.sin((a0Deg + spanDeg) * RAD) * r };
+  const midDeg = a0Deg + spanDeg / 2;
+  const midArc = { x: c.x + Math.cos(midDeg * RAD) * r, y: c.y + Math.sin(midDeg * RAD) * r };
+  const arcLength = r * spanRad;
+  const sectorArea = 0.5 * r * r * spanRad;
+  const segmentArea = 0.5 * r * r * (spanRad - Math.sin(spanRad));
+  const chordLength = 2 * r * Math.sin(spanRad / 2);
+  return {
+    circle: c, a0Deg, a1Deg, spanDeg, spanRad, major: spanDeg > 180,
+    arcLength, sectorArea, segmentArea, chordLength,
+    chord: [p0, p1], p0, p1, midDeg, midArc,
+  };
+}
+
+/**
+ * Exact tangent points on circle { x, y, r } from an exterior point P { x, y }.
+ * Returns null when P lies inside or on the circle.
+ * Otherwise returns { circle, P, dist, tangentLength, points: [T1, T2], T1, T2, centralAngleDeg, angleBetweenDeg }.
+ */
+export function tangentFromPoint(circle, P) {
+  const c = circOf(circle), p = ptXY(P);
+  const dx = p.x - c.x, dy = p.y - c.y;
+  const d2 = dx * dx + dy * dy, r2 = c.r * c.r;
+  if (!(c.r > 0) || d2 <= r2 + 1e-9) return null;
+  const d = Math.sqrt(d2);
+  const tangentLength = Math.sqrt(d2 - r2);
+  const phi = Math.atan2(dy, dx);
+  const alpha = Math.acos(Math.max(-1, Math.min(1, c.r / d)));
+  const mk = (a) => ({
+    x: c.x + Math.cos(a) * c.r,
+    y: c.y + Math.sin(a) * c.r,
+    angleDeg: wrap360(a / RAD),
+  });
+  const T1 = mk(phi - alpha), T2 = mk(phi + alpha);
+  return {
+    circle: c, P: p, dist: d, tangentLength,
+    points: [T1, T2], T1, T2,
+    centralAngleDeg: (2 * alpha) / RAD,
+    angleBetweenDeg: (Math.PI - 2 * alpha) / RAD,
+  };
+}
+
+/**
+ * Pure geometry for two horizontal parallel lines (y1, y2) cut by a transversal through
+ * (xMid, (y1 + y2) / 2) inclined at angleDeg from +x going upward (standard math angle, 15..165 deg).
+ * Angles 1..4 sit around upper intersection I1 (1: NW, 2: NE, 3: SW, 4: SE);
+ * angles 5..8 sit around lower intersection I2 (5: NW, 6: NE, 7: SW, 8: SE).
+ */
+export function parallelTransversalSpec(y1, y2, xMid, angleDeg, o = {}) {
+  const topY = Math.min(y1, y2), botY = Math.max(y1, y2);
+  const ang = Math.max(15, Math.min(165, angleDeg));
+  const rad = ang * RAD;
+  const cot = Math.cos(rad) / Math.sin(rad);
+  const yMid = (topY + botY) / 2;
+  const I1 = { x: xMid + (yMid - topY) * cot, y: topY };
+  const I2 = { x: xMid + (yMid - botY) * cot, y: botY };
+  const halfSpan = (o.span ?? 260) / 2;
+  const xMin = Math.min(I1.x, I2.x) - halfSpan * 0.65;
+  const xMax = Math.max(I1.x, I2.x) + halfSpan * 0.65;
+  const ext = o.ext ?? 56;
+  const ux = Math.cos(rad), uy = -Math.sin(rad);
+  const T0 = { x: I2.x - ux * ext, y: I2.y - uy * ext };
+  const T1 = { x: I1.x + ux * ext, y: I1.y + uy * ext };
+  const acute = ang, obtuse = 180 - ang;
+  // Angle sectors in screen degrees (0 = east, clockwise):
+  // East = 0, West = 180, Up-right along transversal = -ang, Down-left along transversal = 180 - ang.
+  const tUp = wrap360(-ang), tDn = wrap360(180 - ang);
+  const makeFour = (I, base) => [
+    { id: base + 1, at: I, startDeg: 180, endDeg: tUp, deg: obtuse, label: 'obtuse' },
+    { id: base + 2, at: I, startDeg: tUp, endDeg: 0, deg: acute, label: 'acute' },
+    { id: base + 3, at: I, startDeg: tDn, endDeg: 180, deg: acute, label: 'acute' },
+    { id: base + 4, at: I, startDeg: 0, endDeg: tDn, deg: obtuse, label: 'obtuse' },
+  ];
+  const angles = [...makeFour(I1, 0), ...makeFour(I2, 4)];
+  return {
+    y1: topY, y2: botY, xMid, angleDeg: ang, acute, obtuse,
+    I1, I2,
+    line1: [{ x: xMin, y: topY }, { x: xMax, y: topY }],
+    line2: [{ x: xMin, y: botY }, { x: xMax, y: botY }],
+    transversal: [T0, T1],
+    angles,
+    pairs: {
+      corresponding: [[1, 5], [2, 6], [3, 7], [4, 8]],
+      alternateInterior: [[3, 6], [4, 5]],
+      alternateExterior: [[1, 8], [2, 7]],
+      coInterior: [[3, 5], [4, 6]],
+      verticallyOpposite: [[1, 4], [2, 3], [5, 8], [6, 7]],
+    },
+  };
+}
+
+/**
+ * Pure Heights & Distances sight-ray geometry.
+ * o: { eye: { x, y }, target: { x, y }, kind?: 'elevation' | 'depression' }
+ */
+export function sightRaySpec(o = {}) {
+  const eye = ptXY(o.eye ?? { x: 0, y: 0 });
+  const target = ptXY(o.target ?? { x: 100, y: -60 });
+  const dx = target.x - eye.x;
+  const dyUp = eye.y - target.y; // positive when target is above eye (screen y down)
+  const kind = o.kind ?? (dyUp >= 0 ? 'elevation' : 'depression');
+  const horizDist = Math.abs(dx);
+  const vertDist = Math.abs(dyUp);
+  const sightDist = Math.hypot(dx, dyUp);
+  const angleRad = Math.atan2(vertDist, horizDist || 1e-9);
+  const angleDeg = angleRad / RAD;
+  const horizPoint = { x: target.x, y: eye.y };
+  const dir = dx >= 0 ? 1 : -1;
+  return {
+    eye, target, horizPoint, kind, dir,
+    horizDist, vertDist, sightDist, angleRad, angleDeg,
+  };
+}

@@ -1,5 +1,5 @@
 /** SimPlaneSvg.js
- * SimPlaneSvg - the school coordinate plane (graph paper, NCERT style) for an SvgScene: a frame with EQUAL
+ * SimPlaneSvg - the school coordinate plane (textbook graph paper style) for an SvgScene: a frame with EQUAL
  * UNITS, square grid, both axes with arrowheads both ways, x / y / O, tick numbers that never collide;
  * points with tags, lines y = ax + b clipped to the frame (static or drawing on), the "1 across, a up" step
  * triangle, the y-intercept ring, and a draggable point that snaps to the grid (pointer and arrow keys).
@@ -1231,5 +1231,269 @@ export function shiftSvg(f, fn, dx, dy, o = {}) {
   const sx = -dx * (f.ux ?? f.unit), sy = dy * (f.uy ?? f.unit);
   const body = curveSvg(f, moved, { ...o, breaks, draw: undefined, narr: nr.to });
   svg += m ? `<g class="spl-shift" style="--d:${f1(+o.draw)}s;--dur:${f1(o.dur ?? 0.9)}s;--sx:${f1(sx)}px;--sy:${f1(sy)}px">${body}</g>` : body;
+  return svg;
+}
+
+// -- Linear Programming (LPP) half-planes, feasible region & objective sweep ---------------------
+
+function normHalfPlane(con) {
+  const op = con.op ?? '<=';
+  const flip = op === '>=' || op === '>';
+  return {
+    A: flip ? -con.a : con.a,
+    B: flip ? -con.b : con.b,
+    C: flip ? -con.c : con.c,
+    strict: op === '<' || op === '>',
+  };
+}
+
+// Sutherland-Hodgman clip of a convex polygon against A*x + B*y <= C.
+function clipPolyHalfPlane(poly, A, B, C) {
+  if (!poly.length) return [];
+  const EPS = 1e-9;
+  const val = (p) => A * p.x + B * p.y - C;
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const S = poly[i], E = poly[(i + 1) % poly.length];
+    const vS = val(S), vE = val(E);
+    const inS = vS <= EPS, inE = vE <= EPS;
+    const hit = () => {
+      const denom = vS - vE;
+      if (Math.abs(denom) < 1e-12) return { x: S.x, y: S.y };
+      const t = vS / denom;
+      return { x: S.x + (E.x - S.x) * t, y: S.y + (E.y - S.y) * t };
+    };
+    if (inS && inE) {
+      out.push(E);
+    } else if (inS && !inE) {
+      out.push(hit());
+    } else if (!inS && inE) {
+      out.push(hit(), E);
+    }
+  }
+  // Remove near-duplicate consecutive vertices
+  const clean = [];
+  for (const p of out) {
+    const prev = clean[clean.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 1e-7) clean.push(p);
+  }
+  if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) <= 1e-7) {
+    clean.pop();
+  }
+  return clean;
+}
+
+function clipLinearLine(f, a, b, c) {
+  if (Math.abs(b) < 1e-12) {
+    if (Math.abs(a) < 1e-12) return null;
+    return clipLine(f, Infinity, c / a);
+  }
+  return clipLine(f, -a / b, c / b);
+}
+
+/**
+ * Pure Sutherland-Hodgman LPP feasible-region polygon solver (zero DOM).
+ * constraints: [{ a, b, c, op: '<=' | '>=' | '<' | '>', label?, tone? }] representing a*x + b*y op c.
+ * bounds: { x0, x1, y0, y1 } (or a planeFrame f).
+ * Returns { vertices, bounded, empty, area, centroid, cornerValues(c1, c2) }.
+ */
+export function feasibleRegionSpec(constraints = [], bounds = { x0: 0, x1: 10, y0: 0, y1: 10 }) {
+  const x0 = bounds.x0 ?? bounds.minX ?? 0;
+  const x1 = bounds.x1 ?? bounds.maxX ?? 10;
+  const y0 = bounds.y0 ?? bounds.minY ?? 0;
+  const y1 = bounds.y1 ?? bounds.maxY ?? 10;
+  const normList = constraints.map(normHalfPlane);
+
+  // Clip viewing box
+  let poly = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  for (const hp of normList) {
+    poly = clipPolyHalfPlane(poly, hp.A, hp.B, hp.C);
+    if (!poly.length) break;
+  }
+
+  // Exact boundedness check on a huge bounding box [-1e4, 1e4]^2
+  const HUGE = 1e4;
+  let big = [{ x: -HUGE, y: -HUGE }, { x: HUGE, y: -HUGE }, { x: HUGE, y: HUGE }, { x: -HUGE, y: HUGE }];
+  for (const hp of normList) {
+    big = clipPolyHalfPlane(big, hp.A, hp.B, hp.C);
+    if (!big.length) break;
+  }
+  const bounded = big.length === 0 || big.every((p) => Math.abs(p.x) < HUGE * 0.5 && Math.abs(p.y) < HUGE * 0.5);
+
+  const vertices = poly.map((p) => ({
+    x: Math.abs(p.x) < 1e-9 ? 0 : +p.x.toFixed(6),
+    y: Math.abs(p.y) < 1e-9 ? 0 : +p.y.toFixed(6),
+  }));
+
+  // Polygon signed area & centroid
+  let sArea = 0, cx = 0, cy = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    const p = vertices[i], q = vertices[(i + 1) % vertices.length];
+    const cross = p.x * q.y - q.x * p.y;
+    sArea += cross;
+    cx += (p.x + q.x) * cross;
+    cy += (p.y + q.y) * cross;
+  }
+  const area = Math.abs(sArea) * 0.5;
+  const empty = vertices.length < 3 || area < 1e-9;
+  const centroid = !empty && Math.abs(sArea) > 1e-9
+    ? { x: cx / (3 * sArea), y: cy / (3 * sArea) }
+    : (vertices.length ? { x: vertices.reduce((s, p) => s + p.x, 0) / vertices.length, y: vertices.reduce((s, p) => s + p.y, 0) / vertices.length } : null);
+
+  function cornerValues(c1, c2) {
+    if (!vertices.length) return { corners: [], max: null, min: null };
+    const corners = vertices.map((v) => ({
+      x: v.x,
+      y: v.y,
+      z: +(c1 * v.x + c2 * v.y).toFixed(6),
+    }));
+    let maxZ = -Infinity, minZ = Infinity;
+    for (const q of corners) {
+      if (q.z > maxZ) maxZ = q.z;
+      if (q.z < minZ) minZ = q.z;
+    }
+    for (const q of corners) {
+      q.isMax = Math.abs(q.z - maxZ) < 1e-6;
+      q.isMin = Math.abs(q.z - minZ) < 1e-6;
+    }
+    return {
+      corners,
+      max: corners.find((q) => q.isMax) ?? null,
+      min: corners.find((q) => q.isMin) ?? null,
+    };
+  }
+
+  return { vertices, bounded, empty, area, centroid, bounds: { x0, x1, y0, y1 }, cornerValues };
+}
+
+/**
+ * Draw a single linear inequality half-plane a*x + b*y <= c (or >= c) on planeFrame f:
+ * shaded feasible (or hatched infeasible) half + clipped boundary line + optional equation label.
+ * @opts tone (1), shade ('feasible' | 'infeasible' | 'none'), opacity (0.1), width (3.5), label, size, avoid, out
+ */
+export function halfPlaneSvg(f, constraint, o = {}) {
+  const { a, b, c } = constraint;
+  const hp = normHalfPlane(constraint);
+  const t = o.tone ?? constraint.tone ?? 1;
+  const col = colOf(t);
+  const shadeMode = o.shade ?? 'feasible';
+  let svg = '';
+
+  if (shadeMode !== 'none') {
+    const sign = shadeMode === 'infeasible' ? -1 : 1;
+    const box = [{ x: f.x0, y: f.y0 }, { x: f.x1, y: f.y0 }, { x: f.x1, y: f.y1 }, { x: f.x0, y: f.y1 }];
+    const poly = clipPolyHalfPlane(box, sign * hp.A, sign * hp.B, sign * hp.C);
+    if (poly.length >= 3) {
+      const d = 'M' + poly.map((p) => { const q = f.toPx(p.x, p.y); return `${f1(q.x)} ${f1(q.y)}`; }).join('L') + 'Z';
+      svg += `<path d="${d}" style="fill:${col};opacity:${o.opacity ?? (shadeMode === 'infeasible' ? 0.08 : 0.11)}"/>`;
+    }
+  }
+
+  const ends = clipLinearLine(f, a, b, c);
+  if (ends) {
+    const label = o.label ?? constraint.label;
+    svg += lineMarkup(f, ends, {
+      tone: t,
+      width: o.width ?? 3.5,
+      dash: hp.strict ? '10 8' : o.dash,
+      label,
+      labelAt: o.labelAt,
+      size: o.size,
+      avoid: o.avoid,
+      out: o.out,
+    }, { P: ends[0], Q: ends[1] });
+  }
+  return svg;
+}
+
+/**
+ * Draw the feasible polygon returned by feasibleRegionSpec (or raw vertex array) on planeFrame f,
+ * with shaded interior, crisp rim, corner vertex dots, and optional coordinate tags.
+ * @opts tone (3), opacity (0.24), rimWidth (4), showCorners (true), cornerTags (true), label, size
+ */
+export function feasibleRegionSvg(f, polySpec, o = {}) {
+  const verts = Array.isArray(polySpec) ? polySpec : (polySpec?.vertices ?? []);
+  if (verts.length < 3) return '';
+  const t = o.tone ?? 3, col = colOf(t), ink = inkOf(t), size = o.size ?? Math.max(14, f.size - 2);
+  const pts = verts.map((v) => f.toPx(v.x, v.y));
+  const d = 'M' + pts.map((p) => `${f1(p.x)} ${f1(p.y)}`).join('L') + 'Z';
+  let svg = `<path d="${d}" style="fill:${col};opacity:${o.opacity ?? 0.24}"/>`;
+  svg += `<path d="${d}" style="fill:none;stroke:${col};stroke-width:${o.rimWidth ?? 4};stroke-linejoin:round"/>`;
+
+  if (o.label !== false && polySpec?.centroid) {
+    const cp = f.toPx(polySpec.centroid.x, polySpec.centroid.y);
+    const lbl = o.label ?? (polySpec.bounded === false ? 'Unbounded' : 'Feasible');
+    svg += textSvg(lbl, cp.x, cp.y + size * 0.32, { size, col: ink });
+  }
+
+  if (o.showCorners !== false) {
+    const boxes = [];
+    verts.forEach((v, i) => {
+      const p = pts[i];
+      svg += `<circle cx="${f1(p.x)}" cy="${f1(p.y)}" r="${o.cornerR ?? 6.5}" style="fill:${col};stroke:var(--sim-bg-surface);stroke-width:2.5"/>`;
+      if (o.cornerTags !== false) {
+        const tag = `(${fmtCoord(v.x)}, ${fmtCoord(v.y)})`;
+        const at = placeTag(f, p, tag, { size: Math.max(14, size - 1), r: 8, avoid: boxes });
+        boxes.push(at.box);
+        svg += textSvg(tag, at.x, at.y, { size: Math.max(14, size - 1), col: ink });
+      }
+    });
+  }
+  return svg;
+}
+
+/**
+ * Draw an LPP iso-profit / iso-cost objective sweep line c1*x + c2*y = z on planeFrame f,
+ * with optional gradient increase arrow and optimal corner highlight badge.
+ * @opts tone (2), width (4.5), dash ('10 7'), showDir (true), poly (feasibleRegionSpec),
+ *       goal ('max' | 'min'), label, size
+ */
+export function objectiveSweepSvg(f, obj, o = {}) {
+  const { c1 = 1, c2 = 1, z = 0 } = obj ?? {};
+  const t = o.tone ?? 2, col = colOf(t), ink = inkOf(t), size = o.size ?? Math.max(14, f.size - 1);
+  let svg = '';
+
+  const ends = clipLinearLine(f, c1, c2, z);
+  if (ends) {
+    const p = f.toPx(ends[0].x, ends[0].y), q = f.toPx(ends[1].x, ends[1].y);
+    svg += `<path d="M${f1(p.x)} ${f1(p.y)}L${f1(q.x)} ${f1(q.y)}" style="fill:none;stroke:${col};stroke-width:${o.width ?? 4.5};stroke-dasharray:${o.dash ?? '10 7'};stroke-linecap:round"/>`;
+
+    // Normal gradient arrow pointing in direction of increasing Z
+    if (o.showDir !== false && Math.hypot(c1, c2) > 1e-9) {
+      const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      // Screen y is inverted relative to data y
+      const nx = c1 * f.ux, ny = -c2 * f.uy, L = Math.hypot(nx, ny) || 1;
+      const ux = nx / L, uy = ny / L, alen = 28;
+      const ex = mx + ux * alen, ey = my + uy * alen;
+      svg += `<line x1="${f1(mx)}" y1="${f1(my)}" x2="${f1(ex)}" y2="${f1(ey)}" style="stroke:${col};stroke-width:3;stroke-linecap:round"/>`;
+      svg += headAt({ x: mx, y: my }, { x: ex, y: ey }, col, 4);
+    }
+
+    const lbl = o.label ?? `Z = ${fmtCoord(z)}`;
+    if (lbl) {
+      const mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      const at = placeTag(f, mid, realMinus(lbl), { size, r: 10 });
+      svg += textSvg(realMinus(lbl), at.x, at.y, { size, col: ink });
+    }
+  }
+
+  // Highlight optimal corner when poly is provided (or explicit o.optimal)
+  let opt = o.optimal ?? null;
+  if (!opt && o.poly && typeof o.poly.cornerValues === 'function') {
+    const cv = o.poly.cornerValues(c1, c2);
+    opt = o.goal === 'min' ? cv.min : cv.max;
+  }
+  if (opt) {
+    const op = f.toPx(opt.x, opt.y);
+    const optCol = colOf(o.optTone ?? 'good');
+    const hit = Math.abs(c1 * opt.x + c2 * opt.y - z) < (o.snapEps ?? 0.35);
+    svg += `<circle cx="${f1(op.x)}" cy="${f1(op.y)}" r="${hit ? 14 : 11}" style="fill:${optCol};opacity:${hit ? 0.28 : 0.14}"/>`;
+    svg += `<circle cx="${f1(op.x)}" cy="${f1(op.y)}" r="7.5" style="fill:${optCol};stroke:var(--sim-bg-surface);stroke-width:2.5"/>`;
+    if (hit || o.alwaysShowOpt) {
+      const bTxt = `${o.goal === 'min' ? 'Min' : 'Max'} Z = ${fmtCoord(opt.z)}`;
+      const at = placeTag(f, { x: op.x + 8, y: op.y - 24 }, bTxt, { size, r: 10, order: ['n', 'ne', 'e', 'nw', 'se'] });
+      svg += textSvg(bTxt, at.x, at.y, { size, col: optCol });
+    }
+  }
   return svg;
 }

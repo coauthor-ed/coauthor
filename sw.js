@@ -4,7 +4,7 @@
 // stale-while-revalidate and serves a cached copy immediately, catching up to
 // new JSON on the NEXT load. A returning student would otherwise run the old
 // engine against new content.
-const CACHE_NAME = 'coauthor-shell-v449';
+const CACHE_NAME = 'coauthor-shell-v450';
 // Bumped alongside CACHE_NAME here: catalog.json removal changed
 // HomeDashboard.js/TestDashboard.js's fetch behavior, but stale-while-
 // revalidate (see staleWhileRevalidate() below) serves whatever's already
@@ -203,6 +203,12 @@ const SHELL_ASSETS = [
   'src/ui/icons/uiIcons.js',
   'src/ui/sharedStyles.js',
   'src/ui/views/HomeDashboard.js',
+  'src/core/shelfModel.js',
+  'src/ui/components/shelf/BankPicker.js',
+  'src/ui/components/shelf/ShelfArt.js',
+  'src/ui/components/shelf/ShelfCover.js',
+  'src/ui/components/shelf/ShelfFilterBar.js',
+  'src/ui/components/shelf/ShelfTile.js',
   'src/ui/views/AddCourseView.js',
   'src/ui/views/TasteView.js',
   'src/core/TasteService.js',

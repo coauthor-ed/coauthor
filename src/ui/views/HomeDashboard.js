@@ -1,16 +1,26 @@
 import { LitElement, html, css } from 'lit';
 import { ContentLoader } from '../../core/ContentLoader.js';
 import { CourseSourceManager } from '../../core/CourseSourceManager.js';
-import { i18n, tr, trn } from '../../core/i18nProvider.js';
+import { readShowcase } from '../../core/showcaseMeta.js';
+import { tr, trn } from '../../core/i18nProvider.js';
 import { needsNewerEngine } from '../../core/engineVersion.js';
-import { gradeLabel, compareGrades } from '../../core/gradeLabel.js';
-import '../components/StreakBadge.js';
-import '../components/ProgressRing.js';
-import { brandCopy, brandIcon } from '../components/LookSlots.js';
-import '../components/ModuleHeroCard.js';
-import '../components/PracticeTodayCard.js';
-import { moduleLessonRefs, courseProgress, groupShelf } from '../../core/lessonProgressRules.js';
-import { subjectIcons, iconFlag, iconShare, iconBookClosed, iconClose } from '../icons/uiIcons.js';
+import { groupShelf } from '../../core/lessonProgressRules.js';
+import {
+  subjectOf,
+  relTime,
+  textOf,
+  splitCode,
+  buildShelfModel,
+  studyModel,
+  libraryModel,
+  unitsOf,
+  practiceModel,
+  samplePoolByCount,
+  LIBRARY_FACETS,
+  PRACTICE_FACETS,
+  activeFacetCount,
+  CAP_PER_COURSE,
+} from '../../core/shelfModel.js';
 import { EventBus } from '../../core/EventBus.js';
 import { ProgressStore } from '../../core/ProgressStore.js';
 import { PracticeTestBuilder } from '../../core/PracticeTestBuilder.js';
@@ -20,14 +30,61 @@ import { GamificationMixin } from '../../core/mixins/GamificationMixin.js';
 import { LookManager } from '../../core/LookManager.js';
 import { LookMixin } from '../../core/mixins/LookMixin.js';
 import { AuthService } from '../../core/AuthService.js';
-
+import { iconFlag, iconBookClosed, iconClose } from '../icons/uiIcons.js';
+import {
+  shelfIcons,
+  subjectGlyph,
+  toneStyle,
+  highlightMatch,
+  renderPips,
+  renderMeter,
+  renderTestArt,
+  shelfArtStyles,
+} from '../components/shelf/ShelfArt.js';
+import '../components/StreakBadge.js';
+import '../components/ModuleHeroCard.js';
+import '../components/PracticeTodayCard.js';
 import '../components/LookSlots.js';
+import '../components/shelf/ShelfCover.js';
+import '../components/shelf/ShelfTile.js';
+import '../components/shelf/ShelfFilterBar.js';
+import '../components/shelf/BankPicker.js';
 
-/** meta key: the shelf name card was closed (D49). */
 const NAME_CARD_KEY = 'name_card_dismissed';
+const TAB_STORAGE_KEY = 'coauthor.shelf.tab';
+const RETURN_TO_STUDY_KEY = 'coauthor.shelf.returnToStudy';
+const VALID_TABS = new Set(['study', 'library', 'practice']);
+
+function initialTab() {
+  try {
+    if (sessionStorage.getItem(RETURN_TO_STUDY_KEY) === '1') {
+      sessionStorage.removeItem(RETURN_TO_STUDY_KEY);
+      sessionStorage.setItem(TAB_STORAGE_KEY, 'study');
+      if (window.location.hash && window.location.hash !== '#/' && window.location.hash !== '#/?tab=study') {
+        history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/?tab=study`);
+      }
+      return 'study';
+    }
+  } catch { /* ignore */ }
+  const m = /[?&]tab=(study|library|practice)\b/.exec(window.location.hash || '');
+  if (m && VALID_TABS.has(m[1])) return m[1];
+  try {
+    const saved = sessionStorage.getItem(TAB_STORAGE_KEY);
+    if (saved && VALID_TABS.has(saved)) return saved;
+  } catch { /* ignore */ }
+  return 'study';
+}
+
+function resolveHttpUrl(rel, base) {
+  if (typeof rel !== 'string' || !rel.trim() || !base) return null;
+  try {
+    const u = new URL(rel, base);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch { return null; }
+}
 
 export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
-  static styles = [btn3dStyles, css`
+  static styles = [btn3dStyles, shelfArtStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -35,560 +92,507 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       margin: 0 auto;
       width: 100%;
       box-sizing: border-box;
-      padding: 1rem;
+      padding: 0 var(--space-4) var(--space-8);
     }
-    /* Greeting row (prototype v2 a/ .greet): plain heading plus the streak
-       chip, on the page itself. The old gradient banner made the first
-       thing a student saw a slab of colour instead of their next lesson. */
+
+    /* ── Greeting ── */
     .greet {
       display: flex;
-      align-items: center;
+      align-items: flex-end;
+      justify-content: space-between;
       gap: var(--space-4);
       flex-wrap: wrap;
-      margin: var(--space-3) 0 var(--space-5);
+      margin: var(--space-5) 0 var(--space-4);
       animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) both;
     }
-    .greet h1 {
+    .dateline, .kicker {
       margin: 0;
+      font-family: var(--font-ui);
+      font-weight: var(--fw-heavy);
+      font-size: var(--fs-kicker);
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .greet h1 {
+      margin: 2px 0 0;
       font-family: var(--font-heading);
       font-size: var(--fs-greeting);
       line-height: var(--lh-tight);
+      font-weight: var(--heading-weight);
     }
-    module-hero-card { margin-bottom: var(--space-6); }
-    /* Feedback nudge (W4): one quiet line, never a badge. */
-    .flag-nudge {
+
+    /* ── Tabs: chunky segmented switch, sticky under app bar ── */
+    .tabs {
+      position: sticky;
+      top: 8px;
+      z-index: 30;
       align-self: flex-start;
       display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
-      margin: calc(-1 * var(--space-3)) 0 var(--space-6);
-      padding: 6px 2px;
-      min-height: 44px;
-      color: var(--text-muted);
-      font-size: 0.88rem;
-      line-height: 1.35;
-      text-decoration: underline;
-      text-decoration-color: var(--border-hover);
-      text-underline-offset: 3px;
+      gap: 4px;
+      padding: 5px;
+      background: var(--bg-panel);
+      border: var(--rule-w) solid var(--border-color);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      margin-bottom: var(--space-5);
     }
-    .flag-nudge svg { flex: none; width: 16px; height: 16px; }
-    /* Course that came from the family's other device (D61): one small,
-       dismissible note, flat chip with a lip. */
-    .sync-note {
-      display: flex;
+    .tab {
+      display: inline-flex;
       align-items: center;
-      gap: var(--space-3);
-      margin: 0 0 var(--space-5);
-      padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-      min-height: 52px;
-      box-sizing: border-box;
-      border: var(--rule-w, 2px) solid var(--border-color);
+      gap: 8px;
+      padding: 10px 18px 10px 14px;
+      border: var(--rule-w) solid transparent;
       border-radius: var(--radius-md);
+      background: transparent;
+      cursor: pointer;
+      font-family: var(--font-ui);
+      font-weight: var(--fw-heavy);
+      font-size: 0.98rem;
+      color: var(--text-muted);
+      transition: background var(--motion-fast), color var(--motion-fast);
+    }
+    .tab svg { width: 20px; height: 20px; display: block; }
+    .tab em {
+      font-style: normal;
+      font-size: 0.72rem;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-panel-2);
+      color: var(--text-muted);
+    }
+    .tab:hover { color: var(--text-main); }
+    .tab[aria-selected="true"] {
       background: var(--bg-surface);
-      box-shadow: var(--lip) var(--lip-color);
       color: var(--text-main);
-      font-size: 0.92rem;
-      line-height: 1.4;
-      animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) both;
+      border-color: var(--border-color);
+      box-shadow: 0 3px 0 var(--lip-color);
+    }
+    .tab[aria-selected="true"] svg { color: var(--primary-text); }
+    .tab[aria-selected="true"] em { background: var(--primary-light); color: var(--primary-text); }
+
+    /* ── Notices stack (quiet, above Today row on Study) ── */
+    .notices { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4); }
+    .sync-note {
+      display: flex; align-items: center; gap: var(--space-3);
+      padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); min-height: 52px; box-sizing: border-box;
+      border: var(--rule-w, 2px) solid var(--border-color); border-radius: var(--radius-md);
+      background: var(--bg-surface); box-shadow: var(--lip) var(--lip-color); color: var(--text-main); font-size: 0.92rem; line-height: 1.4;
     }
     .sync-note > svg { flex: none; width: 22px; height: 22px; color: var(--primary-text); }
     .sync-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .sync-note-text b { font-weight: var(--fw-strong); }
     .sync-note-from { color: var(--text-muted); }
     .sync-note-x {
-      flex: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 44px;
-      height: 44px;
-      border: 0;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
+      flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+      border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer;
     }
     .sync-note-x:hover { color: var(--text-main); background: var(--bg-base); }
-    .sync-note-x:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     .sync-note-x svg { width: 18px; height: 18px; }
-    :host([data-look="plain"]) .sync-note { box-shadow: none; border-width: 1px; animation: none; }
-    /* D49 name card: the sync-note chip, taller, with the name step inside. */
     .name-card {
-      position: relative;
-      margin: 0 0 var(--space-6);
-      padding: var(--space-5) var(--space-5) var(--space-5);
-      border: var(--rule-w, 2px) solid var(--border-color);
-      border-radius: var(--radius-lg);
-      background: var(--bg-surface);
-      box-shadow: var(--lip) var(--lip-color);
-      animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) both;
+      position: relative; padding: var(--space-4) var(--space-5);
+      border: var(--rule-w, 2px) solid var(--border-color); border-radius: var(--radius-lg);
+      background: var(--bg-surface); box-shadow: var(--lip) var(--lip-color);
     }
-    /* The name card opens the onboarding page (#/start): one place for name, class and sync from another device. */
-    .name-card-h { margin: 0 40px var(--space-2) 0; font-size: var(--font-size-lg, 1.25rem); color: var(--text-main); }
-    .name-card-sub { margin: 0 40px var(--space-4) 0; max-width: 560px; color: var(--text-muted); line-height: 1.5; }
+    .name-card-h { margin: 0 40px var(--space-2) 0; font-family: var(--font-heading); font-size: 1.15rem; color: var(--text-main); }
+    .name-card-sub { margin: 0 40px var(--space-3) 0; max-width: 560px; color: var(--text-muted); line-height: 1.5; font-size: 0.92rem; }
     .name-card-go { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
     .name-card-x { position: absolute; top: var(--space-2); right: var(--space-2); }
-    :host([data-look="plain"]) .name-card { box-shadow: none; border-width: 1px; animation: none; }
+    .flag-nudge {
+      align-self: flex-start; display: inline-flex; align-items: center; gap: var(--space-2);
+      padding: 4px 2px; min-height: 40px; color: var(--text-muted); font-size: 0.88rem; line-height: 1.35;
+      text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 3px;
+    }
     .flag-nudge:hover { color: var(--text-main); text-decoration-color: currentColor; }
-    .flag-nudge:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
-    @keyframes rise { from { opacity: 0; transform: translateY(var(--rise-distance)); } }
-    @media (prefers-reduced-motion: reduce) {
-      .greet, .section-title, .sync-note, .name-card { animation: none; }
-    }
+    .flag-nudge svg { flex: none; width: 16px; height: 16px; }
 
-    /* Section title with a trailing rule (prototype v2 a/ .section-title). */
-    .section-title {
-      font-size: 1.25rem;
-      margin: 0 0 var(--space-4);
-      font-family: var(--font-heading);
-      display: flex;
-      align-items: center;
-      gap: var(--space-3);
-      animation: rise var(--motion-entrance, 550ms) var(--motion-reveal-ease) 140ms both;
-    }
-    .section-title::after {
-      content: '';
-      flex: 1;
-      height: 2px;
-      border-radius: 2px;
-      background: var(--border-color);
-    }
-
-    .grid {
+    /* ── Study: Today row ── */
+    .today {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 3rem;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      gap: var(--space-5);
+      align-items: stretch;
     }
+    .today.single-col,
+    .today:has(practice-today-card[hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .lamp-wrap { display: flex; flex-direction: column; min-width: 0; }
+    .lamp-wrap:has(practice-today-card[hidden]) { display: none; }
+    .lamp-wrap practice-today-card { flex: 1; }
 
-    /* Continue Learning rail: same card language, denser grid, no
-       tags/description/footer — so more fit above the fold. */
-    .rail-grid {
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-      margin-bottom: 2rem;
+    /* ── Sections ── */
+    .sect { margin-top: var(--space-7); }
+    .sect.tight { margin-top: var(--space-5); }
+    .sect-head { display: flex; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-3); }
+    .sect-head h2 { margin: 0; font-family: var(--font-heading); font-weight: var(--heading-weight); font-size: 1.35rem; }
+    .sect.tight .sect-head h2 { font-size: 1.12rem; }
+    .sect-count { font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 12.5px; color: var(--text-muted); }
+    .sect-link {
+      margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; cursor: pointer;
+      font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: var(--fs-small); color: var(--primary-text); text-decoration: none;
     }
-    .rail-grid .card-body { padding: 1rem; }
+    .sect-link svg { width: 16px; height: 16px; display: block; transition: transform var(--motion-base) var(--ease-spring); }
+    .sect-link:hover svg { transform: translateX(3px); }
 
-    .subject-group-title {
-      font-family: var(--font-heading);
-      font-size: var(--fs-h3, 1.05rem);
-      color: var(--text-muted);
-      margin: 0 0 var(--space-3);
-    }
-    
-    @media (max-width: 600px) {
-      .grid {
-        grid-template-columns: 1fr;
-      }
-    }
+    /* ── Jump back in tiles ── */
+    .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 
-    .card {
-      background: var(--surface-card);
-      border: var(--rule-w) solid var(--border-color);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      transition: transform var(--motion-base) var(--ease-settle),
-                  box-shadow var(--motion-base) var(--ease-settle),
-                  border-color var(--motion-base) var(--ease-settle);
-      text-decoration: none;
-      color: inherit;
-      /* --raise-rest, --raise-hover: optional, unset under Quill. A look may
-         rest a card on a soft shadow and grow it on hover. */
-      box-shadow: var(--raise-rest, var(--press-1) var(--lip-color));
+    /* ── Waiting on your shelf: ledge ── */
+    .ledge { position: relative; padding-bottom: 18px; }
+    .ledge::after {
+      content: ''; position: absolute; left: -6px; right: -6px; bottom: 0; height: 16px; border-radius: var(--radius-sm);
+      background: var(--bg-panel-2); border: var(--rule-w) solid var(--border-hover); box-shadow: 0 4px 0 var(--lip-color);
     }
+    .ledge-row {
+      position: relative; z-index: 1; display: grid; grid-auto-flow: column;
+      grid-auto-columns: calc((100% - 5 * var(--space-4)) / 6);
+      gap: var(--space-4); overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px 2px 10px; scrollbar-width: none;
+    }
+    .ledge-row::-webkit-scrollbar { display: none; }
+    .book {
+      scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: inherit;
+      transition: transform var(--motion-base) var(--ease-spring);
+    }
+    .book:hover { transform: translateY(-4px) rotate(-1.2deg); }
+    .book-cover {
+      aspect-ratio: 16 / 10; border-radius: var(--radius-sm); overflow: hidden;
+      border: var(--rule-w) solid var(--border-color); box-shadow: 0 4px 0 var(--lip-color); background: var(--bg-panel);
+    }
+    .book-title {
+      font-family: var(--font-heading); font-weight: var(--fw-medium); font-size: 0.93rem; line-height: 1.2;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .book-meta { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: var(--fw-strong); color: var(--text-muted); }
+    .book-meta svg { width: 14px; height: 14px; color: var(--subj); display: block; flex: none; }
 
-    .card:hover {
-      transform: translateY(var(--hover-lift));
-      border-color: var(--raise-hover-rule, var(--primary-color));
-      box-shadow: var(--raise-hover, var(--raise-rest, var(--press-1) var(--lip-color)));
-    }
-    /* The tactile press: the card sinks onto its own shadow. */
-    .card:active {
-      transform: translateY(var(--press-travel));
-      box-shadow: none;
-    }
-
-    .card-banner {
-      height: var(--card-banner-h);
-      background: var(--gradient-card);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 1rem 1.25rem;
-      border-bottom: var(--rule-w) solid var(--border-color);
-      position: relative;
-    }
-
-    /* One distinguishable hue per subject, all from the accent family so they
-       stay theme-aware. The default class uses --gradient-banner, NOT
-       --gradient-hero:
-       the hero token is a viewport-scale radial cosmos and collapses to a flat
-       slab at banner size. */
-    .card-banner.biology   { background: var(--card-banner-bg, var(--gradient-teal)); }
-    .card-banner.physics   { background: var(--card-banner-bg, linear-gradient(135deg, var(--accent-blue) 0%, var(--accent-violet) 100%)); }
-    .card-banner.chemistry { background: var(--card-banner-bg, var(--gradient-gold)); }
-    .card-banner.math      { background: var(--card-banner-bg, linear-gradient(135deg, var(--accent-violet) 0%, var(--accent-coral) 100%)); }
-    .card-banner.default   { background: var(--card-banner-bg, var(--gradient-banner)); }
-    .card-banner { color: var(--card-banner-ink); }
-
-    .banner-icon {
-      display: inline-flex;
-      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .card:hover .banner-icon {
-      transform: var(--card-icon-hover, scale(1.08) translateY(-2px));
-    }
-
-    /* The ring is <progress-ring> now and bound to real data (P4.3). It used
-       to hardcode stroke-dashoffset:40 with a wrong dasharray of 125, so every
-       card displayed an identical fake ~68%. */
-    progress-ring {
-      width: 48px;
-      --ring-color: var(--card-banner-ink);
-      --ring-track: var(--card-banner-track);
-    }
-
-    /* The ring's plain stand-in while gamification is off. */
-    .banner-pct {
-      color: var(--card-banner-ink);
-      font-size: 0.95rem;
-      font-weight: var(--fw-strong);
-    }
-
-    .card-body {
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-    }
-
-    .card-type {
-      text-transform: uppercase;
-      font-size: 0.75rem;
-      font-weight: var(--fw-strong);
-      letter-spacing: var(--kicker-tracking, 0.5px);
-      color: var(--card-kicker, var(--primary-text));
-      margin-bottom: 0.5rem;
-    }
-
-    .card h3 {
-      margin: 0 0 0.5rem 0;
-      font-size: 1.25rem;
-      font-family: var(--font-heading, sans-serif);
-    }
-    
-    .card p {
-      margin: 0 0 1.25rem 0;
-      font-size: 0.85rem;
-      color: var(--text-muted);
-      flex: 1;
-    }
-    /* A card's blurb is a short pitch, never a wall: three lines at most. */
-    .card-blurb > span {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
-      line-clamp: 3;
-      overflow: hidden;
-    }
-
-    .card-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
-    /* Share on a shelf card (Q-52): a quiet round icon beside Open. */
-    .card-share {
-      width: 36px;
-      height: 36px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
-      border-radius: var(--radius-pill);
-      border: var(--rule-w) solid var(--border-color);
-      background: var(--bg-surface);
-      color: var(--text-muted);
-      cursor: pointer;
-      transition: color var(--motion-fast) ease, border-color var(--motion-fast) ease;
-    }
-    .card-share:hover { color: var(--primary-text); border-color: var(--primary-color); }
-    .card-share:focus-visible { outline: var(--focus-ring, 3px solid var(--primary-color)); outline-offset: 2px; }
-    .card-share:active { transform: translateY(1px); }
-    :host([data-look="plain"]) .card-share { border-width: 1px; }
-    .needs-course { min-width: 0; overflow-wrap: anywhere; font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--warn-text); }
-    .card-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: auto;
-      padding-top: 0.75rem;
-      border-top: 1px solid var(--border-color);
-    }
-
-    .review-link {
-      display: inline-block;
-      margin: -0.5rem 0 0.75rem;
-      padding: 0;
-      background: none;
-      border: none;
-      font-family: inherit;
-      font-size: 0.8rem;
-      font-weight: var(--fw-strong);
-      color: var(--primary-text);
-      cursor: pointer;
-      text-align: left;
-    }
-    .review-link:hover { text-decoration: underline; }
-
+    /* ── Empty shelf (onboarding) ── */
     .shelf-empty {
-      display: flex;
-      align-items: center;
-      gap: var(--space-5, 1.5rem);
-      padding: var(--space-6, 2rem) var(--space-5, 1.5rem);
-      margin: var(--space-4, 1rem) 0 var(--space-6, 2rem);
-      background: var(--bg-surface);
-      border: 2px solid var(--border-color);
-      border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-card, none);
+      display: flex; align-items: center; gap: var(--space-5);
+      padding: var(--space-6) var(--space-5); margin: var(--space-4) 0 var(--space-6);
+      background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-lg);
+      box-shadow: 0 4px 0 var(--lip-color);
     }
     .shelf-empty-q { flex: none; }
-    .shelf-empty-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2, 0.5rem); min-width: 0; }
+    .shelf-empty-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
     .shelf-empty h3 { margin: 0; font-family: var(--font-heading); font-size: var(--fs-h3, 1.25rem); color: var(--text-main); }
-    .shelf-empty p { margin: 0 0 var(--space-2, 0.5rem); color: var(--text-muted); }
-    .shelf-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-3, 0.75rem); align-items: center; }
-    .shelf-empty-add { white-space: normal; text-align: center; }
-    @media (max-width: 480px) {
-      .shelf-empty { flex-direction: column; text-align: center; padding: var(--space-5, 1.5rem) var(--space-4, 1rem); }
+    .shelf-empty p { margin: 0 0 var(--space-2); color: var(--text-muted); }
+    .shelf-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+
+    /* ── Buttons ── */
+    .btn-3d svg { width: 18px; height: 18px; flex: none; display: block; }
+    .btn-ghost {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px;
+      font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 14px; color: var(--text-main); text-decoration: none; white-space: nowrap;
+      background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-sm);
+      box-shadow: var(--lip) var(--lip-color); cursor: pointer; transition: transform 0.08s;
+    }
+    .btn-ghost svg { width: 16px; height: 16px; display: block; transition: transform var(--motion-base) var(--ease-spring); }
+    .btn-ghost[aria-expanded="true"] svg { transform: rotate(180deg); }
+    .btn-ghost:hover { border-color: var(--border-hover); }
+    .btn-ghost:active { transform: translateY(var(--press-travel-sm)); box-shadow: none; }
+    .btn-ghost.btn-sm { padding: 8px 14px; font-size: 13.5px; }
+    .btn-xs { padding: 4px 10px; font-size: 12.5px; border-radius: var(--radius-xs); }
+    .link-btn { border: 0; background: none; padding: 4px; cursor: pointer; font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: var(--fs-small); color: var(--primary-text); }
+
+    /* ── Library: course blocks & rows ── */
+    .lib-sect + .lib-sect { margin-top: var(--space-5); }
+    .lib-sect .sect-head h2 { font-size: 1.05rem; }
+    .cblock {
+      margin-bottom: var(--space-3); background: var(--bg-surface); border: var(--rule-w) solid var(--border-color);
+      border-radius: var(--radius-lg); box-shadow: 0 4px 0 var(--lip-color); overflow: hidden;
+      animation: rise var(--motion-base) var(--ease-settle) both;
+    }
+    .cb-head { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-4); padding: 10px 14px 10px 10px; text-decoration: none; color: inherit; }
+    a.cb-head:hover { background: color-mix(in srgb, var(--bg-panel) 55%, var(--bg-surface)); }
+    .cblock.is-multi .cb-head { grid-template-columns: 112px minmax(0, 1fr) auto; }
+    .cb-thumb { aspect-ratio: 16 / 10; border-radius: var(--radius-sm); overflow: hidden; border: var(--rule-w) solid var(--border-color); background: var(--bg-panel); }
+    .cb-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .cb-title { font-family: var(--font-heading); font-weight: var(--fw-medium); font-size: 1.08rem; line-height: 1.25; }
+    .cb-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 13px; font-weight: var(--fw-strong); color: var(--text-muted); }
+    .cb-meta svg { width: 15px; height: 15px; color: var(--subj); display: block; flex: none; }
+    .nextline { color: var(--text-soft); }
+    .cb-prog { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: var(--fw-strong); color: var(--text-muted); margin-top: 3px; }
+    .cb-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .cb-actions { display: flex; align-items: center; gap: var(--space-2); }
+    .chev { width: 22px; height: 22px; color: var(--text-muted); transition: transform var(--motion-base) var(--ease-spring); flex: none; }
+    .chev svg { width: 100%; height: 100%; display: block; }
+    a:hover > .chev { transform: translateX(3px); color: var(--text-main); }
+    .cb-body { border-top: var(--rule-w) solid var(--border-color); background: color-mix(in srgb, var(--bg-panel) 45%, var(--bg-surface)); padding: 6px 10px 10px; }
+
+    .unit-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+    .us-label { font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 12px; color: var(--subj); margin-right: 2px; }
+    .us-chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; cursor: pointer;
+      border-radius: var(--radius-pill); border: var(--rule-w) solid var(--border-color); background: var(--bg-surface);
+      box-shadow: 0 2px 0 var(--lip-color); font-family: var(--font-heading); font-weight: var(--fw-strong); font-size: 12px; color: var(--subj);
+    }
+    .us-chip em { font-style: normal; font-family: var(--font-ui); font-size: 11px; color: var(--text-muted); background: var(--bg-panel); border-radius: var(--radius-pill); padding: 0 6px; }
+    .us-chip:hover { border-color: var(--subj); }
+
+    .unit { border-radius: var(--radius-md); }
+    .unit-head {
+      width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3);
+      padding: 8px; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; text-align: left; font: inherit; color: inherit;
+    }
+    .unit-head:hover { background: var(--bg-panel); }
+    .unit-code {
+      min-width: 36px; height: 34px; padding: 0 6px; display: grid; place-items: center; border-radius: 10px;
+      background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); box-shadow: 0 2px 0 var(--lip-color);
+      font-family: var(--font-heading); font-weight: var(--fw-strong); font-size: 0.85rem; color: var(--subj);
+    }
+    .unit-code.is-done { background: var(--subj); border-color: var(--subj); color: var(--on-accent); box-shadow: 0 2px 0 color-mix(in srgb, var(--subj) 65%, var(--text-main)); }
+    .unit-code svg { width: 16px; height: 16px; display: block; }
+    .unit-name { font-size: 0.95rem; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .unit-name b { font-family: var(--font-heading); font-weight: var(--fw-medium); color: var(--text-main); margin-right: 4px; }
+    .unit-count { font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 12.5px; color: var(--text-muted); }
+    .unit-head .chev { width: 18px; height: 18px; }
+    .unit.is-open .unit-head .chev { transform: rotate(90deg); }
+
+    .rows { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 8px 52px; }
+    .card-list.rows, .cb-body > .rows, .sgroup .rows { padding-left: 0; }
+    .row {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+      padding: 9px 12px 9px 9px; background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-sm);
+      box-shadow: 0 2px 0 var(--lip-color); text-decoration: none; color: inherit;
+      transition: transform var(--motion-fast) var(--ease-settle), border-color var(--motion-fast);
+    }
+    .row:hover { transform: translateY(-1px); border-color: var(--border-hover); }
+    .row:active { transform: translateY(2px); box-shadow: none; }
+    .row-code {
+      min-width: 44px; height: 32px; padding: 0 6px; display: grid; place-items: center; border-radius: 9px;
+      font-family: var(--font-heading); font-weight: var(--fw-strong); font-size: 0.85rem;
+      background: var(--bg-panel); color: var(--text-soft);
+    }
+    .row-code.s-in_progress { background: color-mix(in srgb, var(--subj) 14%, var(--bg-surface)); color: var(--subj); box-shadow: inset 0 0 0 2px var(--subj); }
+    .row-code.s-finished { background: var(--subj); color: var(--on-accent); }
+    .row-thumb { width: 64px; aspect-ratio: 16 / 10; border-radius: 9px; overflow: hidden; border: 1.5px solid var(--border-color); flex: none; }
+    .row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .row-title { font-weight: var(--fw-heavy); font-size: 0.96rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-sub { font-size: 12.5px; font-weight: var(--fw-strong); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-code-inline { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 6px; font-family: var(--font-heading); font-weight: var(--fw-strong); font-size: 0.8rem; color: var(--subj); background: color-mix(in srgb, var(--subj) 12%, var(--bg-surface)); }
+    .reason { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-side { display: flex; align-items: center; gap: var(--space-3); }
+    .tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--radius-pill); font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 11.5px; white-space: nowrap; }
+    .tag svg { width: 13px; height: 13px; display: block; }
+    .tag.is-going { background: color-mix(in srgb, var(--subj) 14%, var(--bg-surface)); color: var(--subj); }
+    .tag.is-done { background: var(--success-bg); color: var(--success-text); }
+    .tag.is-new { background: var(--bg-panel); color: var(--text-muted); }
+    .tag.is-warn { background: var(--warn-bg); color: var(--warn-text); }
+
+    /* Search tiers + per-course caps */
+    .tier .sect-head h2 { font-size: 1.05rem; }
+    .tier + .tier { margin-top: var(--space-5); }
+    .tier > .rows + .rows, .tier > .rows + .sgroup, .tier > .sgroup + .rows, .tier > .sgroup + .sgroup { margin-top: 6px; }
+    .sgroup { padding: 8px 10px 4px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-panel) 45%, var(--bg-surface)); border: var(--rule-w) solid var(--border-color); }
+    .sgroup-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 8px; }
+    .sgroup-head .row-thumb { width: 48px; }
+    .sgroup-head b { font-family: var(--font-heading); font-weight: var(--fw-medium); font-size: 0.98rem; }
+    .sgroup-head em { margin-left: auto; font-style: normal; font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 12px; color: var(--text-muted); }
+    .more-row {
+      display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 9px 12px; cursor: pointer;
+      border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-sm); background: transparent;
+      font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: 13px; color: var(--primary-text);
+    }
+    .more-row svg { width: 16px; height: 16px; display: block; }
+    .more-row:hover { background: var(--bg-panel); }
+
+    .empty {
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: var(--space-6) var(--space-4);
+      border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-lg); background: var(--bg-surface);
+    }
+    .empty companion-slot > * { --quill-size: 96px; margin-bottom: 4px; }
+    .empty h3 { margin: 0; font-family: var(--font-heading); font-weight: var(--heading-weight); font-size: 1.2rem; }
+    .empty p { margin: 0 0 var(--space-3); color: var(--text-soft); }
+
+    .shelf-loading {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+      padding: var(--space-7) var(--space-4); min-height: 220px; text-align: center;
+      color: var(--text-muted); font-family: var(--font-ui); font-weight: var(--fw-heavy); font-size: var(--fs-small);
+    }
+
+    /* ── Practice ── */
+    .builder {
+      display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); margin-bottom: var(--space-3);
+      border-radius: var(--radius-lg); background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-surface));
+      border: var(--rule-w) solid color-mix(in srgb, var(--primary-color) 28%, var(--border-color));
+    }
+    .builder-art { position: relative; height: 112px; display: flex; align-items: flex-end; justify-content: center; }
+    .builder-art companion-slot > * { --quill-size: 84px; position: relative; z-index: 2; translate: -26px 0; }
+    .qcards { position: absolute; left: 50%; bottom: 10px; translate: 6px 0; width: 80px; height: 70px; }
+    .qcards i {
+      position: absolute; bottom: 0; left: 0; width: 46px; height: 60px; border-radius: 9px;
+      background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); box-shadow: 0 3px 0 var(--lip-color);
+      display: grid; place-items: center; font-style: normal; font-family: var(--font-heading); font-weight: var(--fw-strong); font-size: 1.2rem; color: var(--primary-text);
+    }
+    .qcards i::after { content: '?'; }
+    .qcards i:nth-child(1) { rotate: -12deg; translate: 0 0; }
+    .qcards i:nth-child(2) { rotate: 4deg; translate: 18px -6px; color: var(--accent-coral); }
+    .qcards i:nth-child(3) { rotate: 16deg; translate: 36px 0; color: var(--accent-teal); }
+    .qcards i:nth-child(2)::after { content: 'A'; }
+    .qcards i:nth-child(3)::after { content: '✓'; }
+    .builder h3 { margin: 0 0 2px; font-family: var(--font-heading); font-weight: var(--heading-weight); font-size: 1.1rem; }
+    .builder p { margin: 0; font-size: 13.5px; color: var(--text-soft); }
+    .builder-cta { align-self: stretch; }
+    .builder.is-inline { flex-direction: row; align-items: center; }
+    .builder.is-inline .builder-art { width: 120px; height: 86px; flex: none; }
+    .builder.is-inline .builder-art companion-slot > * { --quill-size: 64px; translate: -18px 0; }
+    .builder.is-inline .qcards { scale: 0.75; transform-origin: bottom left; translate: -2px 0; }
+    .builder.is-inline .builder-text { flex: 1; }
+    .builder.is-inline .builder-cta { align-self: center; }
+
+    .tests { display: flex; flex-direction: column; gap: var(--space-2); }
+    .tcard {
+      display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-4);
+      padding: 8px 14px 8px 8px; background: var(--bg-surface); border: var(--rule-w) solid var(--border-color);
+      border-radius: var(--radius-md); box-shadow: 0 3px 0 var(--lip-color);
+      animation: rise var(--motion-base) var(--ease-settle) both;
+    }
+    .tcard-art { width: 84px; aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; }
+    .tcard-art .ta-sheet { width: 74%; rotate: -3deg; justify-content: center; padding: 0; }
+    .tcard-art .ta-sheet.back, .tcard-art .ta-lines { display: none; }
+    .tcard-art .ta-reading { font-size: 1.1rem; }
+    .tcard-art small { font-size: 8px; }
+    .tcard-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .tcard .kicker { display: flex; align-items: center; gap: 5px; color: var(--subj); }
+    .tcard .kicker svg { width: 14px; height: 14px; display: block; flex: none; }
+    .tcard-title { font-family: var(--font-heading); font-weight: var(--fw-medium); font-size: 1.04rem; line-height: 1.25; }
+    .tcard-meta { font-size: 12.5px; font-weight: var(--fw-strong); color: var(--text-muted); }
+    .tstat { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 13px; font-weight: var(--fw-strong); color: var(--text-soft); }
+    .tstat .meter { width: 90px; height: 8px; }
+    .tstat svg { width: 15px; height: 15px; display: inline; vertical-align: -3px; }
+    .needs-course { font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--warn-text); max-width: 200px; text-align: right; }
+    .tcard-cta { display: flex; gap: var(--space-2); align-items: center; }
+
+    .pools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .pool { background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); box-shadow: 0 3px 0 var(--lip-color); overflow: hidden; align-self: start; }
+    .pool-head { width: 100%; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: 8px 12px 8px 8px; border: 0; background: transparent; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+    .pool-head:hover { background: color-mix(in srgb, var(--bg-panel) 55%, var(--bg-surface)); }
+    .pool-head:hover .chev { transform: translateX(3px); color: var(--text-main); }
+    .pool-thumb { aspect-ratio: 16 / 10; border-radius: var(--radius-xs); overflow: hidden; border: 1.5px solid var(--border-color); }
+    .pool-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .pool-title { font-family: var(--font-heading); font-weight: var(--fw-medium); font-size: 0.98rem; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .pool-meta { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: var(--fw-strong); color: var(--text-muted); }
+    .pool-meta svg { width: 14px; height: 14px; color: var(--subj); display: block; flex: none; }
+    .pool-hits { list-style: none; margin: 0; padding: 6px 10px 10px; border-top: var(--rule-w) dashed var(--border-color); }
+    .pool-hits li { display: flex; align-items: center; gap: 4px; padding: 5px 2px; font-size: 13.5px; font-weight: var(--fw-strong); }
+    .pool-hits li em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--text-muted); padding-right: 6px; white-space: nowrap; }
+    .show-all { margin-top: var(--space-3); width: 100%; }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(var(--rise-distance)); } }
+
+    /* ── Tablet ── */
+    @media (max-width: 980px) {
+      .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ledge-row { grid-auto-columns: 168px; }
+    }
+    @media (max-width: 900px) {
+      .today { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    /* ── Phone ── */
+    @media (max-width: 720px) {
+      :host { padding: 0 12px 96px; }
+      .greet { margin: var(--space-4) 2px var(--space-3); }
+      .greet h1 { font-size: 1.6rem; }
+      .tabs { display: flex; width: 100%; }
+      .tab { flex: 1; justify-content: center; padding: 10px 6px; gap: 6px; font-size: 0.92rem; }
+      .tab em { display: none; }
+      .today { gap: var(--space-4); }
+      .sect { margin-top: var(--space-6); }
+      .sect-head .sect-count { display: none; }
+      .tiles { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+      .ledge-row { grid-auto-columns: 148px; gap: var(--space-3); }
+
+      .cb-head, .cblock.is-multi .cb-head { grid-template-columns: 76px minmax(0, 1fr) auto; gap: var(--space-3); }
+      .cblock.is-single .cb-side { grid-column: 2; grid-row: 2; flex-direction: row; align-items: center; justify-content: flex-start; }
+      .cblock.is-single .chev { grid-column: 3; grid-row: 1 / span 2; }
+      .cblock.is-single .cb-thumb { grid-row: 1 / span 2; }
+      .cb-actions { grid-column: 1 / -1; }
+      .cb-actions > * { flex: 1; }
+      .cb-prog .meter { width: 80px; }
+      .rows { padding-left: 0; }
+      .row-side .tag { display: none; }
+      .row-side .pips { display: none; }
+      .row-side .pips-mini { display: inline; }
+      .unit-name { white-space: normal; }
+
+      .builder.is-inline { padding: var(--space-3); gap: var(--space-2); }
+      .builder.is-inline .builder-art { width: 78px; }
+      .builder.is-inline .qcards { display: none; }
+      .builder.is-inline .builder-art companion-slot > * { translate: 0 0; }
+      .builder.is-inline p { display: none; }
+      .tcard { grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--space-3); padding: 8px 10px 8px 8px; }
+      .tcard-art { width: 64px; }
+      .tcard-cta { flex-direction: column; }
+      .tstat .meter { display: none; }
+      .k-sub { display: none; }
+      .pools { grid-template-columns: minmax(0, 1fr); }
+      .shelf-empty { flex-direction: column; text-align: center; padding: var(--space-5) var(--space-4); }
       .shelf-empty-text { align-items: center; }
       .shelf-empty-actions { flex-direction: column; align-items: stretch; width: 100%; }
     }
-    :host([data-look="plain"]) .shelf-empty { border-width: 1px; box-shadow: none; border-radius: var(--radius-md, 8px); }
 
-    .empty-state {
-      text-align: center;
-      padding: 3rem;
-      background: var(--bg-surface);
-      border: 2px dashed var(--border-hover);
-      border-radius: var(--radius-lg);
-      color: var(--text-muted);
-    }
+    /* ── Plain look ── */
+    :host([data-look="plain"]) .cblock,
+    :host([data-look="plain"]) .row,
+    :host([data-look="plain"]) .tcard,
+    :host([data-look="plain"]) .pool,
+    :host([data-look="plain"]) .btn-ghost,
+    :host([data-look="plain"]) .book-cover,
+    :host([data-look="plain"]) .sync-note,
+    :host([data-look="plain"]) .name-card,
+    :host([data-look="plain"]) .shelf-empty { box-shadow: var(--shadow-sm); border-width: 1px; }
+    :host([data-look="plain"]) .tabs,
+    :host([data-look="plain"]) .tab[aria-selected="true"],
+    :host([data-look="plain"]) .unit-code { box-shadow: none; }
+    :host([data-look="plain"]) .builder-art { display: none; }
+    :host([data-look="plain"]) .book:hover,
+    :host([data-look="plain"]) .row:active { transform: none; }
+    :host([data-look="plain"]) .greet h1 { font-size: var(--fs-display, 2rem); letter-spacing: -0.015em; }
 
-    /* Was two native <select>s, which read as a library catalogue. Pills keep
-       every option visible and tappable - the filter is now part of the page,
-       not a dropdown to go hunting in. */
-    .filter-bar {
-      display: flex;
-      gap: var(--space-2);
-      margin-bottom: var(--space-6);
-      align-items: center;
-      flex-wrap: wrap;
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
     }
-    .ftab {
-      font-family: var(--font-heading);
-      font-weight: var(--fw-heavy);
-      font-size: var(--fs-small);
-      padding: 8px 16px;
-      border-radius: var(--radius-pill);
-      border: var(--rule-w) solid var(--border-color);
-      background: var(--bg-surface);
-      color: var(--text-muted);
-      cursor: pointer;
-      transition: transform var(--motion-fast), background var(--motion-fast),
-                  color var(--motion-fast), border-color var(--motion-fast);
-    }
-    .ftab:hover { color: var(--text-main); border-color: var(--border-hover); }
-    .ftab[aria-pressed="true"] {
-      background: var(--primary-color);
-      border-color: var(--primary-color);
-      color: var(--on-primary);
-    }
-    .ftab:active { transform: translateY(var(--option-press, 2px)); }
-    .filter-label {
-      font-weight: var(--fw-heavy);
-      font-size: var(--fs-kicker);
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-right: var(--space-2);
-    }
-
-    .tags-container {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 0.75rem;
-    }
-
-    .tag-pill {
-      font-size: 0.7rem;
-      font-weight: var(--fw-strong);
-      padding: 3px 10px;
-      border-radius: var(--radius-pill);
-      background: var(--success-bg);
-      color: var(--success-text);
-      text-transform: uppercase;
-    }
-    .tag-pill.grade {
-      background: var(--primary-light);
-      color: var(--primary-hover);
-    }
-    .tag-pill.topic {
-      background: var(--warn-bg);
-      color: var(--warn-text);
-    }
-    /* plain: a quality journal's contents page. A dateline over the
-       greeting, sections opened by a full rule, course covers instead of
-       icon tiles, tags as small caps, a hairline meter with numerals. */
-    :host([data-look="plain"]) .greet {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 6px;
-      margin: var(--space-4) 0 var(--space-6);
-    }
-    .dateline {
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: var(--kicker-tracking, 0.12em);
-      text-transform: uppercase;
-      color: var(--card-kicker, var(--text-muted));
-    }
-    :host([data-look="plain"]) .greet h1 { font-size: var(--fs-display); letter-spacing: -0.015em; }
-    :host([data-look="plain"]) module-hero-card { margin-bottom: var(--space-7, 3rem); }
-    :host([data-look="plain"]) .section-title {
-      align-items: baseline;
-      font-size: 1.35rem;
-      padding-top: var(--space-3);
-      border-top: 1px solid var(--rule-strong, var(--text-main));
-      margin: 0 0 var(--space-5);
-    }
-    :host([data-look="plain"]) .section-title::after { content: none; }
-    .section-count {
-      margin-left: auto;
-      font-family: var(--font-family);
-      font-size: 0.8rem;
-      font-weight: 500;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-    }
-    :host([data-look="plain"]) .subject-group-title {
-      display: flex;
-      align-items: center;
-      gap: var(--space-3);
-      font-family: var(--font-family);
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-    :host([data-look="plain"]) .subject-group-title::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--rule-soft, var(--border-color));
-    }
-    :host([data-look="plain"]) .grid { gap: 1.25rem; margin-bottom: 2.5rem; }
-    :host([data-look="plain"]) .card-banner:has(look-cover > *) {
-      height: 132px;
-      padding: 0;
-      border-bottom: 0;
-    }
-    :host([data-look="plain"]) .rail-grid .card-banner:has(look-cover > *) { height: 84px; }
-    :host([data-look="plain"]) .card-banner look-cover > * { position: absolute; inset: 0; }
-    :host([data-look="plain"]) .card-banner:has(look-cover > *) > :not(look-cover) { display: none; }
-    :host([data-look="plain"]) .card-body { padding: 1.25rem 1.375rem; }
-    /* A shelf with one course is a listing: the cover beside the text. */
-    @media (min-width: 720px) {
-      :host([data-look="plain"]) .grid:not(.rail-grid):has(> .card:only-child) { grid-template-columns: minmax(0, 1fr); }
-      :host([data-look="plain"]) .grid:not(.rail-grid) > .card:only-child:has(look-cover > *) { flex-direction: row; }
-      :host([data-look="plain"]) .grid:not(.rail-grid) > .card:only-child .card-banner:has(look-cover > *) { flex: none; width: 168px; height: auto; min-height: 224px; }
-      :host([data-look="plain"]) .grid:not(.rail-grid) > .card:only-child .card-body { padding: 1.5rem 1.75rem; }
-      :host([data-look="plain"]) .grid:not(.rail-grid) > .card:only-child p { max-width: 62ch; }
-    }
-    :host([data-look="plain"]) .card h3 { font-size: 1.22rem; line-height: 1.25; letter-spacing: -0.005em; text-wrap: balance; }
-    :host([data-look="plain"]) .card p { font-size: 0.9rem; line-height: 1.5; color: var(--text-soft); }
-    /* Each tag carries its separator dot in a 0.9rem gutter on its left;
-       the row is pulled left by one gutter and clipped there, so whichever
-       tag starts a line (the first, or one that wrapped) hides its dot and
-       no line ever opens with a stray one. */
-    :host([data-look="plain"]) .tags-container { gap: 0; margin-bottom: 0.75rem; margin-left: -0.9rem; clip-path: inset(-4px -4px -4px 0.9rem); }
-    :host([data-look="plain"]) .tag-pill {
-      background: none;
-      padding: 0;
-      border-radius: 0;
-      color: var(--text-muted);
-      font-size: 0.7rem;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-    }
-    :host([data-look="plain"]) .tag-pill { position: relative; margin-left: 0.9rem; }
-    :host([data-look="plain"]) .tag-pill::before { content: '\\00b7'; position: absolute; left: -0.9rem; width: 0.9rem; text-align: center; }
-    :host([data-look="plain"]) .card-footer { border-top-color: var(--rule-soft, var(--border-color)); padding-top: 0.875rem; }
-    :host([data-look="plain"]) .card-footer .btn-3d {
-      background: transparent;
-      color: var(--primary-text);
-      border: 1px solid var(--border-hover);
-      box-shadow: none;
-    }
-    :host([data-look="plain"]) .card:hover .card-footer .btn-3d { border-color: var(--primary-color); }
-    .card-meter {
-      flex: 1;
-      min-width: 0;
-      margin-right: var(--space-4);
-      display: grid;
-      gap: 6px;
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-    }
-    .card-meter b { font-weight: 600; color: var(--text-main); }
-    .card-meter .bar { position: relative; height: 2px; max-width: 150px; border-radius: 1px; background: var(--meter-track, var(--bg-panel-2)); overflow: hidden; }
-    .card-meter .bar i { position: absolute; inset: 0 auto 0 0; background: var(--meter-fill, var(--primary-color)); }
-    :host([data-look="plain"]) .filter-bar { gap: var(--space-1, 4px) var(--space-4); margin-bottom: var(--space-6); border-bottom: 1px solid var(--rule-soft, var(--border-color)); }
-    :host([data-look="plain"]) .ftab {
-      font-family: var(--font-family);
-      font-weight: 500;
-      font-size: 0.9rem;
-      padding: 8px 0 10px;
-      margin-bottom: -1px;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      border-radius: 0;
-      background: none;
-      text-transform: capitalize;
-    }
-    :host([data-look="plain"]) .ftab[aria-pressed="true"] { background: none; color: var(--text-main); border-bottom-color: var(--primary-color); }
-    :host([data-look="plain"]) .filter-label { margin-right: 0; }
-    :host([data-look="plain"]) .empty-state { border: 1px solid var(--border-color); background: var(--bg-surface); }
   `];
 
   static properties = {
     userName: { type: String },
     adult: { type: Boolean },
     profileId: { type: String },
-    _progress: { type: Object, state: true },
-    _catalog: { type: Array, state: true },
-    _error: { type: String, state: true },
-    _subjectFilter: { type: String, state: true },
-    _gradeFilter: { type: String, state: true },
-    _practiceTests: { type: Array, state: true },
+    _tab: { state: true },
+    _catalog: { state: true },
+    _coversByBundle: { state: true },
+    _unitsByBundle: { state: true },
+    _bankStubsByBundle: { state: true },
+    _banksLoaded: { state: true },
+    _lessonRows: { state: true },
+    _practiceTests: { state: true },
     _practiceMissing: { state: true },
-    _completedAttempts: { type: Object, state: true },
-    // Continue Learning rail (bookshelf sprint): per-module last-touched
-    // time (incomplete lessons only) and per-test paused-attempt info.
-    _moduleLastAccessed: { type: Object, state: true },
-    _pausedTests: { type: Array, state: true },
-    _expandedSubjects: { type: Object, state: true },
-    // Raw lessonProgress rows, for the hero card's "next lesson".
-    _lessonRows: { type: Array, state: true },
-    // Flagged slides (W4) still waiting for a grown-up to send.
-    _flagWaiting: { type: Number, state: true },
-    // Courses that came from the other device (D61), not yet dismissed.
-    _syncNote: { type: Array, state: true },
-    // D49: "Add your name and class" after the first finished lesson.
+    _completedAttempts: { state: true },
+    _pausedAttempts: { state: true },
+    _flagWaiting: { state: true },
+    _syncNote: { state: true },
     _nameCard: { state: true },
     _tried: { state: true },
     _triedBusy: { state: true },
+    _isPhone: { state: true },
+    _menuId: { state: true },
+    _libQ: { state: true },
+    _libSel: { state: true },
+    _libSort: { state: true },
+    _libView: { state: true },
+    _libOpen: { state: true },
+    _libUnits: { state: true },
+    _libMore: { state: true },
+    _libSheet: { state: true },
+    _pracQ: { state: true },
+    _pracSel: { state: true },
+    _pracSheet: { state: true },
+    _pracAllPools: { state: true },
+    _practiceLoading: { state: true },
+    _pickerBundleId: { state: true },
+    _pickerLoading: { state: true },
+    _pickerBusy: { state: true },
+    _wizardReady: { state: true },
   };
 
   constructor() {
@@ -596,30 +600,55 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     this.userName = 'Student';
     this.adult = false;
     this.profileId = '';
-    this._progress = {};
+    this._tab = initialTab();
+    this._catalog = null;
+    this._coversByBundle = {};
+    this._unitsByBundle = {};
+    this._bankStubsByBundle = {};
+    this._banksLoaded = new Set();
+    this._lessonRows = [];
     this._practiceTests = [];
     this._practiceMissing = new Map();
     this._completedAttempts = {};
-    this._catalog = null;
-    this._error = null;
-    this._subjectFilter = '';
-    this._gradeFilter = '';
-    this._moduleLastAccessed = {};
-    this._pausedTests = [];
-    this._expandedSubjects = new Set();
+    this._pausedAttempts = {};
     this._flagWaiting = 0;
     this._syncNote = [];
     this._nameCard = false;
-    // A paired device added a course (D61): show it now, with its progress.
+    this._tried = null;
+    this._triedBusy = false;
+    this._triedLessonId = null;
+    this._quillWaved = false;
+    this._menuId = null;
+
+    this._libQ = '';
+    this._libSel = { status: '', subject: [], course: [] };
+    this._libSort = 'recent';
+    this._libView = 'course';
+    this._libOpen = new Set();
+    this._libUnits = new Set();
+    this._libMore = new Set();
+    this._libSheet = false;
+
+    this._pracQ = '';
+    this._pracSel = { type: '', subject: [] };
+    this._pracSheet = false;
+    this._pracAllPools = false;
+    this._practiceLoading = true;
+
+    this._pickerBundleId = null;
+    this._pickerLoading = false;
+    this._pickerBusy = false;
+    this._wizardReady = false;
+
+    this._mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 720px)') : null;
+    this._isPhone = !!this._mq?.matches;
+    this._onMqChange = () => { this._isPhone = !!this._mq?.matches; };
+    this._onDocClick = () => { if (this._menuId) this._menuId = null; };
     this._onSyncCourses = (r) => {
       if (!r || (!(r.added && r.added.length) && !r.enrolled)) return;
       if (this.hasUpdated) this.firstUpdated();
     };
-    // Rows from the other device can land after its course was added: show
-    // the progress too, without a page reload.
     this._onSyncMerged = (r) => { if (r && r.total && this.hasUpdated) this.firstUpdated(); };
-    // A course's manifest was re-read and changed (Q-109): new modules,
-    // tests or banks show without a page reload.
     this._onManifestsRefreshed = () => { if (this.hasUpdated) this.firstUpdated(); };
   }
 
@@ -628,6 +657,8 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     EventBus.on('sync:courses', this._onSyncCourses);
     EventBus.on('sync:merged', this._onSyncMerged);
     EventBus.on('courses:manifests-refreshed', this._onManifestsRefreshed);
+    this._mq?.addEventListener?.('change', this._onMqChange);
+    window.addEventListener('click', this._onDocClick);
   }
 
   disconnectedCallback() {
@@ -635,9 +666,299 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     EventBus.off('sync:courses', this._onSyncCourses);
     EventBus.off('sync:merged', this._onSyncMerged);
     EventBus.off('courses:manifests-refreshed', this._onManifestsRefreshed);
+    this._mq?.removeEventListener?.('change', this._onMqChange);
+    window.removeEventListener('click', this._onDocClick);
   }
 
-  /** Courses added from the other device that this child can see (D61). */
+  async firstUpdated() {
+    this._loadFlagWaiting();
+    this._loadNameCard();
+    await this._loadCatalog();
+    if (this._tab === 'practice') this._ensureAllBanksLoaded();
+  }
+
+  /* ── Data loading ───────────────────────────────────────────────────── */
+  _bundleOf(item) {
+    if (item?.bundleId) return item.bundleId;
+    return CourseSourceManager.deriveBundleId('/' + String(item?.path || '').replace(/^\//, ''));
+  }
+
+  async _loadCatalog() {
+    try {
+      this._triedLessonId = (await ProgressStore.get('meta', 'tried_lesson'))?.value?.lessonId || null;
+    } catch { this._triedLessonId = null; }
+
+    let items = [];
+    let sources = [];
+    try {
+      [items, sources] = await Promise.all([
+        CourseSourceManager.listCatalogItems(),
+        CourseSourceManager.listSources(),
+      ]);
+    } catch { /* best-effort */ }
+
+    const covers = {};
+    const units = {};
+    const needShowcaseCover = [];
+    for (const s of sources || []) {
+      const m = s.manifest || {};
+      const base = s.baseUrl || s.sourceUrl || '';
+      const sc = readShowcase(m);
+      const inlineCover = resolveHttpUrl(sc.cover, base);
+      // Only use this course's own cover (never borrow a parent bundle's cover.jpg
+      // or sibling module's art); courses without a cover render the subject placeholder.
+      covers[s.bundleId] = { cover: inlineCover, coverFallback: null };
+      if (!inlineCover && typeof m.showcase === 'string' && m.showcase.trim() && base) {
+        needShowcaseCover.push(s);
+      }
+      if (Array.isArray(m.units) && m.units.length) units[s.bundleId] = m.units;
+    }
+    this._coversByBundle = covers;
+    this._unitsByBundle = units;
+    if (needShowcaseCover.length) this._resolveShowcaseCovers(needShowcaseCover);
+
+    if (!items.length) {
+      this._loadTried();
+      this._catalog = [];
+      this._bankStubsByBundle = {};
+      this._loadPracticeTests();
+      this._loadCompletedAttempts();
+      return;
+    }
+
+    items = await this._applyEnrollmentFilter(items);
+    if (!items.length) this._loadTried();
+
+    // Performance (§3.4): never eagerly fetch bank JSONs here. Only fetch
+    // modules and tests; keep bank catalog stubs for lazy loading in Practice.
+    const nonBanks = items.filter((i) => i.type !== 'bank');
+    const bankItems = items.filter((i) => i.type === 'bank');
+
+    const loadedNonBanks = new Array(nonBanks.length);
+    let modCursor = 0;
+    await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
+      while (modCursor < nonBanks.length) {
+        const i = modCursor++;
+        const item = nonBanks[i];
+        try {
+          const res = await ContentLoader.loadJSON(`/${item.path}`);
+          loadedNonBanks[i] = { ...res, ...item };
+        } catch {
+          loadedNonBanks[i] = item;
+        }
+      }
+    }));
+
+    // Group lightweight bank stubs by bundleId
+    const stubs = {};
+    for (const b of bankItems) {
+      const bid = this._bundleOf(b) || b._remoteSource || b.path;
+      if (!stubs[bid]) {
+        stubs[bid] = {
+          bundleId: bid,
+          title: b._remoteTitle || bid,
+          subject: b.subject || '',
+          count: 0,
+          questions: null,
+          items: [],
+          chapters: [],
+          loaded: false,
+        };
+      }
+      stubs[bid].count += 1;
+      stubs[bid].items.push(b);
+    }
+    this._bankStubsByBundle = stubs;
+    this._banksLoaded = new Set();
+
+    this._catalog = [...loadedNonBanks, ...bankItems];
+    LookManager.warmLooks(loadedNonBanks.map((item) => item.look));
+    this._loadSyncNote();
+    await this._loadProgress();
+    this._loadPracticeTests();
+    this._loadCompletedAttempts();
+
+    // Pre-open the current unit of the hero course in Library
+    const { courses } = this._deriveShelf();
+    const st = studyModel(courses, this._deriveTests());
+    if (st.hero?.multi && st.hero.nextPart?.unit && !this._libUnits.size) {
+      this._libUnits = new Set([`${st.hero.id}/${st.hero.nextPart.unit}`]);
+    }
+  }
+
+  /**
+   * Fire-and-forget cover lookup for courses whose manifest points to a sidecar
+   * showcase.json (e.g. "showcase": "showcase.json"). Never reads parent bundle
+   * manifests so sibling modules without their own cover keep the subject placeholder.
+   */
+  async _resolveShowcaseCovers(sources) {
+    const updates = {};
+    await Promise.all(sources.map(async (s) => {
+      const m = s.manifest || {};
+      const base = s.baseUrl || s.sourceUrl || '';
+      const url = resolveHttpUrl(m.showcase.trim(), base);
+      if (!url) return;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const doc = await res.json();
+        const sc = readShowcase(doc);
+        const resolved = resolveHttpUrl(sc.cover, url) || resolveHttpUrl(sc.cover, base);
+        if (resolved) {
+          updates[s.bundleId] = { cover: resolved, coverFallback: null };
+        }
+      } catch { /* optional */ }
+    }));
+    if (Object.keys(updates).length) {
+      this._coversByBundle = { ...this._coversByBundle, ...updates };
+    }
+  }
+
+  async _ensureBankLoaded(bundleId) {
+    if (!bundleId || this._banksLoaded.has(bundleId)) return;
+    const stub = this._bankStubsByBundle[bundleId];
+    if (!stub || !stub.items?.length) return;
+    const nextLoaded = new Set(this._banksLoaded);
+    nextLoaded.add(bundleId);
+    this._banksLoaded = nextLoaded;
+
+    const { courses } = this._deriveShelf();
+    const course = courses.find((c) => c.id === bundleId);
+    const parts = course?.parts || [];
+
+    const chapters = new Array(stub.items.length);
+    let cursor = 0;
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (cursor < stub.items.length) {
+        const idx = cursor++;
+        const item = stub.items[idx];
+        try {
+          const data = await ContentLoader.loadJSON(`/${item.path}`);
+          const rawTitle = textOf(data?.title) || item.path.split('/').pop().replace(/\.json$/i, '');
+          const { code: parsedCode, title: parsedTitle } = splitCode(rawTitle);
+          const qCount = Array.isArray(data?.questions) ? data.questions.length : 0;
+          const matchedPart = parts.find((p) => p.moduleId === data?.moduleId || (parsedCode && p.code === parsedCode)) || parts[idx] || null;
+          chapters[idx] = {
+            id: data?.id || matchedPart?.moduleId || item.path,
+            path: item.path,
+            bundleId,
+            code: matchedPart?.code || parsedCode || '',
+            title: matchedPart?.title || parsedTitle || rawTitle,
+            unit: matchedPart?.unit || (parsedCode ? parsedCode.split('.')[0] : ''),
+            q: qCount,
+            status: matchedPart?.status || 'not_started',
+          };
+        } catch {
+          chapters[idx] = {
+            id: item.path,
+            path: item.path,
+            bundleId,
+            code: '',
+            title: item.path.split('/').pop().replace(/\.json$/i, ''),
+            unit: '',
+            q: 0,
+            status: 'not_started',
+          };
+        }
+      }
+    }));
+
+    const totalQ = chapters.reduce((a, ch) => a + (ch.q || 0), 0);
+    this._bankStubsByBundle = {
+      ...this._bankStubsByBundle,
+      [bundleId]: { ...stub, loaded: true, questions: totalQ, chapters },
+    };
+  }
+
+  async _ensureAllBanksLoaded() {
+    const ids = Object.keys(this._bankStubsByBundle || {});
+    await Promise.all(ids.map((id) => this._ensureBankLoaded(id)));
+  }
+
+  async _applyEnrollmentFilter(items) {
+    if (!this.profileId) return items;
+    try {
+      const enrollments = await ProgressStore.listEnrollments(this.profileId);
+      if (!enrollments.length) {
+        const landing = new Set((await ProgressStore.get('meta', 'landing_sources').catch(() => null))?.value || []);
+        if (landing.size) {
+          items = items.filter((item) => !landing.has(this._bundleOf(item)));
+        }
+        this._backfillEnrollments(items);
+        return items;
+      }
+      const enrolledIds = new Set(enrollments.map((e) => e.courseId));
+      return items.filter((item) => {
+        const bundleId = this._bundleOf(item);
+        return !bundleId || enrolledIds.has(bundleId);
+      });
+    } catch { return items; }
+  }
+
+  async _backfillEnrollments(items) {
+    if (!this.profileId) return;
+    const flagKey = `enrollments_backfilled_${this.profileId}`;
+    try {
+      const flag = await ProgressStore.get('meta', flagKey);
+      if (flag?.value) return;
+      const bundleIds = new Set(items.map((i) => this._bundleOf(i)).filter(Boolean));
+      for (const bundleId of bundleIds) {
+        await ProgressStore.enroll(this.profileId, bundleId, { source: 'backfill' });
+      }
+      await ProgressStore.put('meta', { key: flagKey, value: true });
+    } catch { /* best-effort */ }
+  }
+
+  async _loadProgress() {
+    if (!this.profileId) return;
+    try {
+      this._lessonRows = await ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', this.profileId);
+    } catch { this._lessonRows = []; }
+  }
+
+  async _loadPracticeTests() {
+    if (!this.profileId) { this._practiceLoading = false; return; }
+    if (this._tidiedFor !== this.profileId) {
+      this._tidiedFor = this.profileId;
+      const pid = this.profileId;
+      import('../../core/practice/cleanup.js')
+        .then(({ cleanupPractice }) => cleanupPractice(pid))
+        .then((n) => import('../../core/practice/compact.js')
+          .then(({ compactPractice }) => compactPractice(pid))
+          .catch(() => 0)
+          .then((m) => n + m))
+        .then((n) => { if (n && this.profileId === pid) { this._loadPracticeTests(); this._loadCompletedAttempts(); } })
+        .catch(() => {});
+    }
+    try {
+      const rows = await PracticeTestBuilder.listPracticeTests(this.profileId);
+      this._practiceTests = rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      this._practiceMissing = await PracticeTestBuilder.missingCourses(rows);
+    } catch { /* best-effort */ } finally {
+      this._practiceLoading = false;
+    }
+  }
+
+  async _loadCompletedAttempts() {
+    if (!this.profileId) return;
+    try {
+      const rows = await ProgressStore.getAllFromIndex('testAttempts', 'by_profile', this.profileId);
+      const completed = {};
+      const paused = {};
+      for (const row of rows) {
+        if (row.completedAt) {
+          if (!completed[row.testId] || row.completedAt > completed[row.testId].completedAt) {
+            completed[row.testId] = row;
+          }
+        } else if (row.lastAccessedAt && (!paused[row.testId] || row.lastAccessedAt > paused[row.testId].lastAccessedAt)) {
+          paused[row.testId] = row;
+        }
+      }
+      this._completedAttempts = completed;
+      this._pausedAttempts = paused;
+    } catch { /* best-effort */ }
+  }
+
   async _loadSyncNote() {
     if (!this.profileId || !Array.isArray(this._catalog)) return;
     try {
@@ -656,21 +977,6 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     } catch { /* best-effort */ }
   }
 
-  _renderSyncNote() {
-    const list = this._syncNote || [];
-    if (!list.length) return '';
-    const titles = list.map((a) => a.title).join(', ');
-    const from = [...new Set(list.map((a) => a.from).filter(Boolean))].join(', ');
-    return html`
-      <div class="sync-note" role="status">
-        ${iconBookClosed}
-        <span class="sync-note-text">${tr('home.sync_added_lead', 'New on your shelf:')} <b>${titles}</b>.
-          ${from ? html`<span class="sync-note-from">${tr('home.sync_added_from', 'Added from {from}.', { from })}</span>` : ''}</span>
-        <button type="button" class="sync-note-x" aria-label=${tr('home.sync_added_close', 'Close this note')} @click=${this._dismissSyncNote}>${iconClose}</button>
-      </div>`;
-  }
-
-  /** D49: the profile is still unnamed, a lesson is finished, card not dismissed. */
   async _loadNameCard() {
     if (!this.profileId) return;
     try {
@@ -678,7 +984,6 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       if (!unnamed || unnamed.profileId !== this.profileId) { this._nameCard = false; return; }
       if ((await ProgressStore.get('meta', NAME_CARD_KEY))?.value) { this._nameCard = false; return; }
       const rows = await ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', this.profileId);
-      // A finished try lesson (coauthor-showcase/) is not the learner's first real lesson.
       this._nameCard = rows.some((r) => r && r.completed && !String(r.lessonId || '').includes('coauthor-showcase/'));
     } catch { this._nameCard = false; }
   }
@@ -688,24 +993,6 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     try { await ProgressStore.put('meta', { key: NAME_CARD_KEY, value: Date.now() }); } catch { /* best-effort */ }
   }
 
-  _onNameSaved(e) {
-    this._nameCard = false;
-    const name = e.detail?.profile?.name;
-    if (name) this.userName = name;
-  }
-
-  _renderNameCard() {
-    if (!this._nameCard) return '';
-    return html`
-      <section class="name-card" aria-label="Add your name and class">
-        <button type="button" class="sync-note-x name-card-x" aria-label="Not now" title="Not now" @click=${this._dismissNameCard}>${iconClose}</button>
-        <h3 class="name-card-h">Add your name and class</h3>
-        <p class="name-card-sub">Nice work on your first lesson. Add your name so your progress is yours. Already use CoAuthor on another device? You can link it there too.</p>
-        <a class="btn-3d btn-primary name-card-go" href="#/start">Add my name</a>
-      </section>`;
-  }
-
-  /** Waiting feedback count for the quiet nudge under the Today card. */
   async _loadFlagWaiting() {
     if (!this.profileId) return;
     try {
@@ -714,29 +1001,6 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     } catch { this._flagWaiting = 0; }
   }
 
-  /** Empty shelf (a first visit after onboarding): point at Discover.
-   *  Quill look: Quill points at the button; plain: the same card, no mascot. */
-  _renderEmptyShelf() {
-    const quill = this.look !== 'plain';
-    if (quill) import('../components/QuillMascot.js');
-    const tried = this._tried?.courseTitle ? this._tried : null;
-    return html`
-      <section class="shelf-empty" aria-labelledby="shelf-empty-h">
-        ${quill ? html`<quill-mascot class="shelf-empty-q" size="sm" expression="happy" .act=${'point'} rest-after="6000"></quill-mascot>` : ''}
-        <div class="shelf-empty-text">
-          <h3 id="shelf-empty-h">${tr('home.empty_title', 'Your shelf is empty.')}</h3>
-          <p>${tr('home.empty_body', 'Find a course to start.')}</p>
-          <div class="shelf-empty-actions">
-            ${tried ? html`<button type="button" class="btn-3d btn-primary shelf-empty-add" ?disabled=${this._triedBusy}
-              @click=${this._addTried}>${tr('home.empty_add', 'Add {course} to your shelf', { course: tried.courseTitle })}</button>` : ''}
-            <a class="btn-3d ${tried ? 'btn-secondary' : 'btn-primary'}" href="#/discover">${tr('home.empty_cta', 'Find a course')}</a>
-          </div>
-        </div>
-      </section>`;
-  }
-
-  /** D56: the course the first screen's Continue opened, offered on the
-   *  empty shelf while the profile has no enrolment. */
   async _loadTried() {
     this._tried = null;
     if (!this.profileId) return;
@@ -747,10 +1011,9 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
       if (!v?.bundleId || !v.courseTitle) return;
       const sources = await CourseSourceManager.listSources();
       if (sources.some((r) => r.bundleId === v.bundleId)) this._tried = v;
-    } catch { /* best-effort: the card still offers Find a course */ }
+    } catch { /* best-effort */ }
   }
 
-  /** Enrols the tried course; the shelf reloads with it (its lesson on the Continue rail). */
   async _addTried() {
     const v = this._tried;
     if (!v || !this.profileId || this._triedBusy) return;
@@ -771,6 +1034,262 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     }
   }
 
+  /* ── Derived models ─────────────────────────────────────────────────── */
+  _deriveShelf() {
+    const modules = (this._catalog || []).filter((i) => i.type === 'module');
+    const grouped = groupShelf(modules, (m) => this._bundleOf(m));
+    const progressByRef = {};
+    for (const r of this._lessonRows || []) {
+      progressByRef[String(r.lessonId).replace(/^\//, '')] = r;
+    }
+    return buildShelfModel(grouped, {
+      progressByRef,
+      bundleOf: (m) => this._bundleOf(m),
+      expandRef: CourseSourceManager.expandRef.bind(CourseSourceManager),
+      coversByBundle: this._coversByBundle,
+      banksByBundle: this._bankStubsByBundle,
+      unitsByBundle: this._unitsByBundle,
+      triedLessonId: this._triedLessonId,
+      needsUpdate: (item) => !!(item?._needsUpdate || needsNewerEngine(item)),
+    });
+  }
+
+  _deriveTests() {
+    const out = [];
+    // Practice tests (IDB)
+    for (const pt of this._practiceTests || []) {
+      const testId = `practice:${pt.practiceTestId}`;
+      const paused = this._pausedAttempts[testId];
+      const done = this._completedAttempts[testId];
+      const missing = this._practiceMissing.get(pt.practiceTestId) || null;
+      const questions = pt.questions?.length || 0;
+      const answered = paused?.responses ? Object.keys(paused.responses).length : 0;
+      const score = done && done.maxScore > 0 ? Math.round((done.totalScore / done.maxScore) * 100) : 0;
+      const status = paused ? 'paused' : (done ? 'finished' : 'ready');
+      out.push({
+        id: testId,
+        practiceTestId: pt.practiceTestId,
+        type: 'practice',
+        title: textOf(pt.title) || 'Practice Test',
+        subject: pt.criteria?.subject || 'science',
+        questions,
+        answered,
+        mins: pt.durationMinutes || Math.max(5, Math.round(questions * 1.5)),
+        status,
+        score,
+        attempts: done ? 1 : 0,
+        lastAccessedAt: paused?.lastAccessedAt || 0,
+        completedAt: done?.completedAt || 0,
+        updatedAt: pt.updatedAt || pt.createdAt || 0,
+        isCheck: pt.criteria?.kind === 'check',
+        autoPlan: pt.source === 'auto' && !!pt.criteria?.auto,
+        missingCourse: missing,
+        href: `#/test/${testId}`,
+      });
+    }
+    // Catalog mock exams / tests
+    for (const item of (this._catalog || []).filter((i) => i.type === 'test')) {
+      const testId = item.path.replace(/^content\//, '');
+      const paused = this._pausedAttempts[testId];
+      const done = this._completedAttempts[testId];
+      const questions = item.questions?.length || 0;
+      const answered = paused?.responses ? Object.keys(paused.responses).length : 0;
+      const score = done && done.maxScore > 0 ? Math.round((done.totalScore / done.maxScore) * 100) : 0;
+      const status = paused ? 'paused' : (done ? 'finished' : 'ready');
+      out.push({
+        id: testId,
+        type: 'mock',
+        title: textOf(item.title) || item.path.split('/').pop().replace(/\.json$/i, ''),
+        subject: item.subject || 'science',
+        questions,
+        answered,
+        mins: item.durationMinutes || Math.max(10, Math.round(questions * 1.5)),
+        status,
+        score,
+        attempts: done ? 1 : 0,
+        lastAccessedAt: paused?.lastAccessedAt || 0,
+        completedAt: done?.completedAt || 0,
+        updatedAt: 0,
+        isCheck: false,
+        autoPlan: false,
+        missingCourse: null,
+        href: `#/test/${testId}`,
+      });
+    }
+    return out;
+  }
+
+  _derivePools(courses) {
+    const pools = [];
+    for (const [bundleId, stub] of Object.entries(this._bankStubsByBundle || {})) {
+      if (!stub.count) continue;
+      const course = courses.find((c) => c.id === bundleId) || null;
+      const coverInfo = this._coversByBundle[bundleId] || {};
+      pools.push({
+        id: `pool:${bundleId}`,
+        bundleId,
+        title: course?.title || stub.title || bundleId,
+        subject: course?.subject || stub.subject || 'science',
+        cover: course?.cover || coverInfo.cover || null,
+        coverFallback: course?.coverFallback || coverInfo.coverFallback || null,
+        status: course?.status || 'not_started',
+        lastAccessedAt: course?.lastAccessedAt || 0,
+        units: course?.units || [],
+        bankCount: stub.count,
+        questions: stub.questions,
+        loaded: !!stub.loaded,
+        chapters: stub.chapters || [],
+      });
+    }
+    return pools;
+  }
+
+  /* ── Interactions ───────────────────────────────────────────────────── */
+  _setTab(tab) {
+    if (!VALID_TABS.has(tab)) return;
+    this._tab = tab;
+    this._menuId = null;
+    this._libSheet = false;
+    this._pracSheet = false;
+    try { sessionStorage.setItem(TAB_STORAGE_KEY, tab); } catch { /* ignore */ }
+    history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/?tab=${tab}`);
+    window.scrollTo({ top: 0 });
+    if (tab === 'practice') this._ensureAllBanksLoaded();
+  }
+
+  async _shareCourse(course) {
+    this._menuId = null;
+    if (!course) return;
+    const first = course.parts?.[0];
+    const { shareCourse } = await import('../components/ShareSheet.js');
+    shareCourse({
+      bundleId: course.id,
+      moduleId: first?.moduleId || null,
+      title: course.title || '',
+    });
+  }
+
+  async _openWizard() {
+    if (!this._wizardReady) {
+      await import('../components/PracticeTestWizard.js');
+      this._wizardReady = true;
+      await this.updateComplete;
+    }
+    this.shadowRoot?.getElementById('practiceTestWizard')?.openWizard?.();
+  }
+
+  async _openPool(bundleId) {
+    this._pickerBundleId = bundleId;
+    if (!this._banksLoaded.has(bundleId)) {
+      this._pickerLoading = true;
+      await this._ensureBankLoaded(bundleId);
+      this._pickerLoading = false;
+    }
+  }
+
+  async _startBankPractice(pool, chapters, count = 10) {
+    if (!this.profileId || !chapters?.length || this._pickerBusy) return;
+    this._pickerBusy = true;
+    try {
+      const bankItems = chapters.map((ch) => ({
+        path: ch.path,
+        bundleId: ch.bundleId || pool.bundleId,
+        subject: pool.subject,
+        title: { en: ch.title },
+      }));
+      const qPool = await PracticeTestBuilder.loadQuestionPool(bankItems);
+      const chosen = samplePoolByCount(qPool, count);
+      if (!chosen.length) { this._pickerBusy = false; return; }
+      const titleText = chapters.length === 1
+        ? `${chapters[0].title} Practice`
+        : `${pool.title} (${chapters.length} chapters)`;
+      const def = PracticeTestBuilder.buildDefinition({
+        title: { en: titleText },
+        source: 'manual',
+        criteria: { subject: pool.subject, kind: 'bank-pick' },
+        durationMinutes: Math.max(5, Math.round(chosen.length * 1.5)),
+        chosenEntries: chosen,
+      });
+      const row = await PracticeTestBuilder.savePracticeTest(this.profileId, def);
+      this._pickerBundleId = null;
+      await this._loadPracticeTests();
+      window.location.hash = `#/test/practice:${row.practiceTestId}`;
+    } catch (e) {
+      console.warn('[home] bank practice start failed:', e?.message);
+    } finally {
+      this._pickerBusy = false;
+    }
+  }
+
+  _onRetake(e, testId) {
+    e.preventDefault();
+    showConfirm(
+      'You already completed this test. Retaking it will replace your previous result.',
+      'Test already attempted',
+      'Retake Test',
+      'Review Results',
+    ).then((retake) => {
+      window.location.hash = retake ? `#/test/${testId}` : `#/test/${testId}?review=1`;
+    });
+  }
+
+  _onFilterEvent(e) {
+    const { scope, facetId, value, open } = e.detail || {};
+    const isLib = scope === 'lib';
+    if (e.type === 'shelf-query') {
+      if (isLib) this._libQ = value; else this._pracQ = value;
+    } else if (e.type === 'shelf-facet') {
+      const facets = isLib ? LIBRARY_FACETS : PRACTICE_FACETS;
+      const f = facets.find((x) => x.id === facetId);
+      if (!f) return;
+      const cur = isLib ? { ...this._libSel } : { ...this._pracSel };
+      if (f.single) {
+        cur[facetId] = cur[facetId] === value ? '' : value;
+      } else {
+        const arr = cur[facetId] || [];
+        cur[facetId] = arr.includes(value) ? arr.filter((x) => x !== value) : [...arr, value];
+      }
+      if (isLib) this._libSel = cur; else this._pracSel = cur;
+    } else if (e.type === 'shelf-clear') {
+      if (isLib) this._libSel = { status: this._libSel.status, subject: [], course: [] };
+      else this._pracSel = { type: this._pracSel.type, subject: [] };
+    } else if (e.type === 'shelf-view') {
+      this._libView = value;
+    } else if (e.type === 'shelf-sort') {
+      this._libSort = value;
+    } else if (e.type === 'shelf-sheet-toggle') {
+      if (isLib) this._libSheet = !!open; else this._pracSheet = !!open;
+    }
+  }
+
+  /* ── Render helpers: notices & empty shelf ──────────────────────────── */
+  _renderSyncNote() {
+    const list = this._syncNote || [];
+    if (!list.length) return '';
+    const titles = list.map((a) => a.title).join(', ');
+    const from = [...new Set(list.map((a) => a.from).filter(Boolean))].join(', ');
+    return html`
+      <div class="sync-note" role="status">
+        ${iconBookClosed}
+        <span class="sync-note-text">${tr('home.sync_added_lead', 'New on your shelf:')} <b>${titles}</b>.
+          ${from ? html`<span class="sync-note-from">${tr('home.sync_added_from', 'Added from {from}.', { from })}</span>` : ''}</span>
+        <button type="button" class="sync-note-x" aria-label=${tr('home.sync_added_close', 'Close this note')} @click=${this._dismissSyncNote}>${iconClose}</button>
+      </div>
+    `;
+  }
+
+  _renderNameCard() {
+    if (!this._nameCard) return '';
+    return html`
+      <section class="name-card" aria-label="Add your name and class">
+        <button type="button" class="sync-note-x name-card-x" aria-label="Not now" title="Not now" @click=${this._dismissNameCard}>${iconClose}</button>
+        <h3 class="name-card-h">Add your name and class</h3>
+        <p class="name-card-sub">Nice work on your first lesson. Add your name so your progress is yours. Already use CoAuthor on another device? You can link it there too.</p>
+        <a class="btn-3d btn-primary name-card-go" href="#/start">Add my name</a>
+      </section>
+    `;
+  }
+
   _renderFlagNudge() {
     const n = this._flagWaiting;
     if (!n) return '';
@@ -780,255 +1299,588 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     return html`<a class="flag-nudge" href="#/parent?open=outbox">${iconFlag}<span>${text}</span></a>`;
   }
 
-  async firstUpdated() {
-    this._loadFlagWaiting(); // fire-and-forget, independent of the catalog
-    this._loadNameCard(); // fire-and-forget too (D49)
-    await this._loadCatalog();
+  _renderEmptyShelf() {
+    const tried = this._tried?.courseTitle ? this._tried : null;
+    return html`
+      <section class="shelf-empty" aria-labelledby="shelf-empty-h">
+        ${this.look !== 'plain' ? html`<companion-slot class="shelf-empty-q" size="sm" expression="happy" .act=${'point'} rest-after="6000"></companion-slot>` : ''}
+        <div class="shelf-empty-text">
+          <h3 id="shelf-empty-h">${tr('home.empty_title', 'Your shelf is empty.')}</h3>
+          <p>${tr('home.empty_body', 'Find a course to start.')}</p>
+          <div class="shelf-empty-actions">
+            ${tried ? html`<button type="button" class="btn-3d btn-primary" ?disabled=${this._triedBusy}
+              @click=${this._addTried}>${tr('home.empty_add', 'Add {course} to your shelf', { course: tried.courseTitle })}</button>` : ''}
+            <a class="btn-3d ${tried ? 'btn-secondary' : 'btn-primary'}" href="#/discover">${tr('home.empty_cta', 'Find a course')}</a>
+          </div>
+        </div>
+      </section>
+    `;
   }
 
-  async _loadCatalog() {
-    this._error = null;
-    try { this._triedLessonId = (await ProgressStore.get('meta', 'tried_lesson'))?.value?.lessonId || null; } catch { this._triedLessonId = null; }
-    // No local content/catalog.json any more — courses live in their own
-    // repo(s) and are discovered purely through CourseSourceManager
-    // (defaultCourseSources.js's auto-seeded library, see
-    // CourseSourceManager.seedDefaults(), plus anything a parent has added
-    // by hand). Best-effort: an unreachable source shouldn't blank the
-    // whole dashboard.
-    let items = [];
-    try {
-      items = await CourseSourceManager.listCatalogItems();
-    } catch { /* best-effort */ }
+  /* ── Study tab ──────────────────────────────────────────────────────── */
+  _renderLoading(label = 'Loading your shelf…') {
+    return html`
+      <div class="shelf-loading" role="status" aria-live="polite">
+        <app-loader size="64" label=${label}></app-loader>
+      </div>
+    `;
+  }
 
-    if (!items.length) {
-      this._loadTried();
-      this._error = "No published content found. Catalog is empty.";
-      this._catalog = [];
-      // Practice tests and completed-test lookups are independent of the
-      // module/test catalog (a profile can have parent-built practice
-      // tests with zero registered course sources — e.g. right after a
-      // backup restore that didn't bring courseSources with it, or a
-      // household that only ever uses question banks). This used to
-      // return before either loaded, so a real practice test silently
-      // never appeared just because the catalog was empty.
-      this._loadPracticeTests();
-      this._loadCompletedAttempts();
-      return;
+  _renderStudy(m) {
+    if (this._catalog === null) return this._renderLoading('Loading your shelf…');
+    const notices = [this._renderSyncNote(), this._renderNameCard(), this._renderFlagNudge()].filter(Boolean);
+    const isEmptyCatalog = Array.isArray(this._catalog) && !this._catalog.length;
+    if (isEmptyCatalog) {
+      return html`
+        ${notices.length ? html`<div class="notices">${notices}</div>` : ''}
+        ${this._renderEmptyShelf()}
+        <practice-today-card .profileId=${this.profileId}></practice-today-card>
+      `;
     }
 
-    // Enrollment scoping (bookshelf/identity-groundwork sprint): filters to
-    // what the active profile has actually enrolled in, once `enrollments`
-    // has any rows for this profile. See _applyEnrollmentFilter()'s own
-    // comment for the required backfill that keeps this from hiding
-    // anything on first load.
-    items = await this._applyEnrollmentFilter(items);
-    if (!items.length) this._loadTried();
-
-    // Same "fetch the real thing" step for every item regardless of which
-    // list it came from — ContentLoader.loadJSON already resolves a
-    // content/courses/<bundleId>/... path through CourseSourceManager, so
-    // a remote item's module/test JSON loads from its own origin here with
-    // no special-casing needed.
-    const loadedItems = await Promise.all(items.map(async item => {
-      try {
-        const res = await ContentLoader.loadJSON(`/${item.path}`);
-        return { ...res, ...item };
-      } catch { return item; }
-    }));
-
-    this._catalog = loadedItems;
-    LookManager.warmLooks(loadedItems.map((item) => item.look)); // for offline, never awaited
-    this._loadSyncNote(); // fire-and-forget
-    await this._loadProgress(loadedItems);
-    this._loadPracticeTests(); // fire-and-forget — never blocks the main catalog render
-    this._loadCompletedAttempts(); // fire-and-forget, same reason
-  }
-
-  /**
-   * Filters `items` to the active profile's active enrollments. A profile
-   * with zero enrollment rows at all — every profile that existed before
-   * this shipped, and any brand-new one before it's touched Discover — is
-   * treated as enrolled in everything currently visible (never filtered),
-   * and gets a one-time silent backfill so it acquires real enrollment rows
-   * going forward without ever losing visibility into anything it could
-   * already see. Fails open (returns `items` unfiltered) on any error, same
-   * posture as every other best-effort catalog read in firstUpdated().
-   */
-  async _applyEnrollmentFilter(items) {
-    if (!this.profileId) return items;
-    try {
-      const enrollments = await ProgressStore.listEnrollments(this.profileId);
-      if (!enrollments.length) {
-        // A source the first screen's Continue added is not on the shelf (D54) until enrolled.
-        const landing = new Set((await ProgressStore.get('meta', 'landing_sources').catch(() => null))?.value || []);
-        if (landing.size) {
-          items = items.filter((item) => !landing.has(CourseSourceManager.deriveBundleId('/' + String(item.path).replace(/^\//, ''))));
-        }
-        this._backfillEnrollments(items); // fire-and-forget — never blocks first render
-        return items;
-      }
-      const enrolledIds = new Set(enrollments.map((e) => e.courseId));
-      return items.filter((item) => {
-        const bundleId = CourseSourceManager.deriveBundleId('/' + String(item.path).replace(/^\//, ''));
-        return !bundleId || enrolledIds.has(bundleId);
-      });
-    } catch {
-      return items;
+    const hero = m.hero;
+    let heroEl = '';
+    if (hero) {
+      const p = hero.nextPart;
+      const li = hero.nextLessonIdx >= 0 ? hero.nextLessonIdx : 0;
+      const unit = hero.units.find((u) => u.code === p?.unit);
+      const where = hero.multi && p
+        ? `${unit ? `${unit.label} · ` : ''}Part ${p.index + 1} of ${hero.partsTotal}`
+        : `${hero.lessonsTotal} ${hero.lessonsTotal === 1 ? 'lesson' : 'lessons'}`;
+      const wave = m.heroIsStarter && !this._quillWaved;
+      if (wave) this._quillWaved = true;
+      heroEl = html`
+        <module-hero-card
+          variant="shelf"
+          .heading=${hero.title}
+          .subject=${hero.subject}
+          .cover=${hero.cover || ''}
+          .coverFallback=${hero.coverFallback || ''}
+          .coverSeed=${hero.path}
+          .courseHref=${hero.href}
+          .where=${where}
+          .starter=${m.heroIsStarter}
+          .waveOnce=${wave}
+          .recency=${relTime(hero.lastAccessedAt)}
+          .upNextCode=${hero.multi && p?.code ? p.code : String(li + 1)}
+          .upNextIsNum=${!(hero.multi && p?.code)}
+          .upNextLabel=${p ? `${hero.multi ? p.title : 'Up next'} · Lesson ${li + 1} of ${p.total}` : ''}
+          .upNextTitle=${hero.nextLesson?.title || ''}
+          .upNextDone=${p?.done || 0}
+          .upNextTotal=${p?.total || 0}
+          .progress=${hero.progress}
+          .ctaLabel=${m.heroIsStarter ? 'Start lesson 1' : hero.continueVerb}
+          .ctaHref=${hero.nextLessonHref}
+          .progressDoneLabel=${hero.multi ? `${hero.partsDone} of ${hero.partsTotal}` : `${hero.lessonsDone} of ${hero.lessonsTotal}`}
+          .progressUnitLabel=${hero.multi ? 'parts done' : 'lessons done'}
+          .starterMeta=${hero.multi ? `${hero.partsTotal} parts · ${hero.lessonsTotal} lessons` : `${hero.lessonsTotal} lessons`}
+        ></module-hero-card>
+      `;
     }
+
+    return html`
+      ${notices.length ? html`<div class="notices">${notices}</div>` : ''}
+      <div class="today ${heroEl ? '' : 'single-col'}">
+        ${heroEl}
+        <div class="lamp-wrap">
+          <practice-today-card .profileId=${this.profileId}></practice-today-card>
+        </div>
+      </div>
+
+      ${m.recent.length ? html`
+        <section class="sect">
+          <header class="sect-head">
+            <h2>Jump back in</h2>
+            ${m.recentTotal > m.recent.length ? html`
+              <button type="button" class="sect-link" @click=${() => { this._libSel = { ...this._libSel, status: 'in_progress' }; this._setTab('library'); }}>
+                See all ${m.recentTotal} ${shelfIcons.right}
+              </button>
+            ` : ''}
+          </header>
+          <div class="tiles"
+            @shelf-menu-toggle=${(e) => { this._menuId = this._menuId === e.detail.id ? null : e.detail.id; }}
+            @shelf-share=${(e) => this._shareCourse(e.detail.course)}
+          >
+            ${m.recent.map((entry) => html`
+              <shelf-tile .entry=${entry} .menuOpen=${entry.kind === 'course' && this._menuId === entry.course.id}></shelf-tile>
+            `)}
+          </div>
+        </section>
+      ` : ''}
+
+      ${m.waiting.length ? html`
+        <section class="sect">
+          <header class="sect-head">
+            <h2>Waiting on your shelf</h2>
+            <span class="sect-count">${m.waiting.length} not started</span>
+            <button type="button" class="sect-link" @click=${() => { this._libSel = { ...this._libSel, status: 'not_started' }; this._setTab('library'); }}>
+              Library ${shelfIcons.right}
+            </button>
+          </header>
+          <div class="ledge">
+            <div class="ledge-row">
+              ${m.waiting.map((c) => {
+                const sub = subjectOf(c.subject);
+                return html`
+                  <a class="book" href=${c.href} style=${toneStyle(c.subject)}>
+                    <span class="book-cover">
+                      <shelf-cover compact .cover=${c.cover || ''} .coverFallback=${c.coverFallback || ''} .subject=${c.subject} .heading=${c.title} .seed=${c.path}></shelf-cover>
+                    </span>
+                    <span class="book-title">${c.title}</span>
+                    <span class="book-meta">${subjectGlyph(sub.icon)} ${c.multi ? `${c.partsTotal} parts` : `${c.lessonsTotal} lessons`}</span>
+                  </a>
+                `;
+              })}
+            </div>
+          </div>
+        </section>
+      ` : ''}
+    `;
   }
 
-  /** Gated by a `meta` flag so this only ever runs once per profile — a
-   *  second call (e.g. a re-render before the flag write lands) would
-   *  otherwise just re-enroll the same bundles again, which `enroll()`'s
-   *  own idempotent-upsert already makes harmless, but there's no reason to
-   *  pay for it twice. */
-  async _backfillEnrollments(items) {
-    if (!this.profileId) return;
-    const flagKey = `enrollments_backfilled_${this.profileId}`;
-    try {
-      const flag = await ProgressStore.get('meta', flagKey);
-      if (flag?.value) return;
-      const bundleIds = new Set();
-      for (const item of items) {
-        const bundleId = CourseSourceManager.deriveBundleId('/' + String(item.path).replace(/^\//, ''));
-        if (bundleId) bundleIds.add(bundleId);
-      }
-      for (const bundleId of bundleIds) {
-        await ProgressStore.enroll(this.profileId, bundleId, { source: 'backfill' });
-      }
-      await ProgressStore.put('meta', { key: flagKey, value: true });
-    } catch { /* best-effort — a broken IDB write here must never surface to the student */ }
+  /* ── Library tab ────────────────────────────────────────────────────── */
+  _renderLibrary(parts, courses) {
+    if (this._catalog === null) return this._renderLoading('Loading your library…');
+    const m = libraryModel(parts, courses, {
+      query: this._libQ,
+      sel: this._libSel,
+      sort: this._libSort,
+      view: this._libView,
+    });
+    const nF = activeFacetCount(LIBRARY_FACETS, this._libSel);
+    const q = this._libQ.trim();
+    const filtering = !!q || nF > 0 || !!this._libSel.status;
+    const courseN = new Set(m.rows.map((r) => r.part.courseId)).size;
+    const resultText = filtering
+      ? `${m.rows.length} ${m.rows.length === 1 ? 'part' : 'parts'}${courseN > 1 ? ` in ${courseN} courses` : ''}${q ? ` for “${q}”` : ''}`
+      : '';
+
+    return html`
+      <shelf-filter-bar
+        scope="lib"
+        .facets=${LIBRARY_FACETS}
+        .options=${m.options}
+        .sel=${this._libSel}
+        .query=${this._libQ}
+        placeholder="Search titles, lessons or codes like V.6"
+        .sort=${this._libSort}
+        .view=${this._libView}
+        showViewToggle
+        showSort
+        .resultCountText=${resultText}
+        sheetTitle="Filter your library"
+        sheetCtaText="Show ${m.rows.length} parts"
+        .sheetOpen=${this._libSheet}
+        @shelf-query=${this._onFilterEvent}
+        @shelf-facet=${this._onFilterEvent}
+        @shelf-clear=${this._onFilterEvent}
+        @shelf-view=${this._onFilterEvent}
+        @shelf-sort=${this._onFilterEvent}
+        @shelf-sheet-toggle=${this._onFilterEvent}
+      >
+        ${!m.rows.length
+          ? this._renderEmptySearch('lib')
+          : q
+            ? m.tiers.map((t) => this._renderSearchTier(t))
+            : this._libView === 'flat'
+              ? html`<div class="rows card-list">${this._renderCappedFlat(m.flat)}</div>`
+              : this._renderLibraryGroups(m.groups, filtering)}
+      </shelf-filter-bar>
+    `;
   }
 
-  async _loadPracticeTests() {
-    if (!this.profileId) return;
-    // Once per profile per visit (and per day, inside cleanupPractice): drop
-    // abandoned practice runs and 2-minute checks (docs/practice-record-cleanup.md),
-    // then reload what the shelf shows if anything went. Never blocks.
-    if (this._tidiedFor !== this.profileId) {
-      this._tidiedFor = this.profileId;
-      const pid = this.profileId;
-      // Then fold answers older than ~90 days (P-143, practice/compact.js).
-      import('../../core/practice/cleanup.js')
-        .then(({ cleanupPractice }) => cleanupPractice(pid))
-        .then((n) => import('../../core/practice/compact.js')
-          .then(({ compactPractice }) => compactPractice(pid))
-          .catch(() => 0)
-          .then((m) => n + m))
-        .then((n) => { if (n && this.profileId === pid) { this._loadPracticeTests(); this._loadCompletedAttempts(); } })
-        .catch(() => {});
+  _renderEmptySearch(scope) {
+    const q = (scope === 'lib' ? this._libQ : this._pracQ).trim();
+    return html`
+      <div class="empty">
+        ${this.look !== 'plain' ? html`<companion-slot size="sm" expression="surprised" idle rest-after="8400"></companion-slot>` : ''}
+        <h3>${q ? `Nothing called “${q}” here` : 'Nothing matches these filters'}</h3>
+        <p>${scope === 'lib'
+          ? html`Try a lesson name, a word from a title, or a code like <b>V.6</b>.`
+          : 'Try a chapter name, or clear the filters.'}</p>
+        <button type="button" class="btn-ghost" @click=${() => {
+          if (scope === 'lib') { this._libQ = ''; this._libSel = { status: '', subject: [], course: [] }; }
+          else { this._pracQ = ''; this._pracSel = { type: '', subject: [] }; }
+        }}>Clear search and filters</button>
+      </div>
+    `;
+  }
+
+  _renderMoreBtn(key, hidden, courseTitle) {
+    return html`
+      <button type="button" class="more-row" @click=${() => {
+        const next = new Set(this._libMore); next.add(key); this._libMore = next;
+      }}>${shelfIcons.down}Show ${hidden} more from ${courseTitle}</button>
+    `;
+  }
+
+  _renderSearchTier(t) {
+    const total = t.groups.reduce((a, g) => a + g.rows.length, 0);
+    return html`
+      <section class="lib-sect tier">
+        <header class="sect-head"><h2>${t.title}</h2><span class="sect-count">${total}</span></header>
+        ${t.groups.map((g) => {
+          const c = g.course;
+          if (!c.multi) return html`<div class="rows card-list">${this._renderPartRow(g.rows[0], true)}</div>`;
+          const key = `${t.id}:${c.id}`;
+          const open = this._libMore.has(key);
+          const shown = open ? g.rows : g.rows.slice(0, CAP_PER_COURSE);
+          return html`
+            <div class="sgroup" style=${toneStyle(c.subject)}>
+              <div class="sgroup-head">
+                <span class="row-thumb"><shelf-cover compact .cover=${c.cover || ''} .coverFallback=${c.coverFallback || ''} .subject=${c.subject}></shelf-cover></span>
+                <b>${highlightMatch(c.title, this._libQ)}</b>
+                <em>${g.rows.length} ${g.rows.length === 1 ? 'match' : 'matches'}</em>
+              </div>
+              <div class="rows">
+                ${shown.map((r) => this._renderPartRow(r, false))}
+                ${g.rows.length > shown.length ? this._renderMoreBtn(key, g.rows.length - shown.length, c.title) : ''}
+              </div>
+            </div>
+          `;
+        })}
+      </section>
+    `;
+  }
+
+  _renderCappedFlat(flat) {
+    const seen = new Map();
+    const total = new Map();
+    for (const r of flat) total.set(r.part.courseId, (total.get(r.part.courseId) || 0) + 1);
+    const out = [];
+    for (const r of flat) {
+      const id = r.part.courseId;
+      const n = (seen.get(id) || 0) + 1;
+      seen.set(id, n);
+      const key = `flat:${id}`;
+      if (n > CAP_PER_COURSE && !this._libMore.has(key)) continue;
+      out.push(this._renderPartRow(r, true));
+      if (n === CAP_PER_COURSE && total.get(id) > CAP_PER_COURSE && !this._libMore.has(key)) {
+        out.push(this._renderMoreBtn(key, total.get(id) - CAP_PER_COURSE, r.part.courseTitle));
+      }
     }
-    try {
-      const rows = await PracticeTestBuilder.listPracticeTests(this.profileId);
-      this._practiceTests = rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      this._practiceMissing = await PracticeTestBuilder.missingCourses(rows);
-    } catch { /* best-effort — a broken IDB read shouldn't blank the dashboard */ }
+    return out;
   }
 
-  /**
-   * One row per testId: this profile's most recently completed attempt, so
-   * a test/practice-test card can offer "Review results" instead of only
-   * "Start/Retake" once something's actually been submitted. At most one
-   * attempt is ever kept per test (see TestEngine.js — a retake wipes the
-   * previous completed attempt), so "most recent" and "the only one" are
-   * the same thing in practice; sorting here is just defensive.
-   */
-  async _loadCompletedAttempts() {
-    if (!this.profileId) return;
-    try {
-      const rows = await ProgressStore.getAllFromIndex('testAttempts', 'by_profile', this.profileId);
-      const byTest = {};
-      // Continue Learning rail (bookshelf sprint): the most recently touched
-      // *paused* (no completedAt) attempt per testId — TestEngine.js's
-      // saveProgress() already writes lastAccessedAt on every in-progress
-      // save.
-      const paused = {};
-      for (const row of rows) {
-        if (row.completedAt) {
-          if (!byTest[row.testId] || row.completedAt > byTest[row.testId].completedAt) {
-            byTest[row.testId] = row;
-          }
-        } else if (row.lastAccessedAt && (!paused[row.testId] || row.lastAccessedAt > paused[row.testId])) {
-          paused[row.testId] = row.lastAccessedAt;
-        }
-      }
-      this._completedAttempts = byTest;
-      this._pausedTests = Object.entries(paused).map(([testId, lastAccessedAt]) => ({ testId, lastAccessedAt }));
-    } catch { /* best-effort — a broken IDB read shouldn't blank the dashboard */ }
-  }
-
-  /**
-   * Real per-module completion, for the card rings.
-   *
-   * lessonProgress rows are keyed by lessonId, so a module's percentage is
-   * "how many of ITS lessons have a completed row". The module JSON was already
-   * fetched above, so its lessons[] is in hand and this costs one extra IDB
-   * read for the whole page rather than one per card.
-   */
-  async _loadProgress(items) {
-    if (!this.profileId) return;
-    let rows = [];
-    try {
-      rows = await ProgressStore.getAllFromIndex('lessonProgress', 'by_profile', this.profileId);
-    } catch { return; }
-    this._lessonRows = rows;
-    const done = new Set(rows.filter(r => r.completed).map(r => String(r.lessonId).replace(/^\//, '')));
-    // Continue Learning rail (bookshelf sprint): last-touched time per
-    // lesson, keyed the same normalized way `done` is above.
-    const lastAccessedByLesson = {};
-    for (const r of rows) {
-      if (r.lastAccessedAt) lastAccessedByLesson[String(r.lessonId).replace(/^\//, '')] = r.lastAccessedAt;
+  _renderLibraryGroups(groups, filtering) {
+    if (filtering || this._libSort === 'az') {
+      return groups.map((g) => this._renderCourseBlock(g, filtering));
     }
-    const map = {};
-    const moduleLastAccessed = {};
-    // A grouped course (groupShelf()) is measured the same way over all its
-    // modules' lessons, under its own 'course:<bundleId>' key.
-    const courses = this._shelf(items).filter((e) => e.type === 'course');
-    for (const item of [...items, ...courses]) {
-      const lessons = item.lessons || [];
-      if (!lessons.length) continue;
-      const bundleId = item.bundleId || this._bundleOf(item);
-      let hits = 0;
-      let maxAccessed = 0;
-      for (const l of lessons) {
-        const ref = String(CourseSourceManager.expandRef(l.lessonRef || l, bundleId)).replace(/^\//, '');
-        if (done.has(ref)) hits++;
-        // A completed lesson still counts as the module being touched:
-        // "finished lesson 1 of 3" is exactly when the module should be on
-        // the rail. Only a fully complete module is excluded (below).
-        if (lastAccessedByLesson[ref]) maxAccessed = Math.max(maxAccessed, lastAccessedByLesson[ref]);
-      }
-      map[item.path] = hits / lessons.length;
-      if (maxAccessed && hits < lessons.length) moduleLastAccessed[item.path] = maxAccessed;
+    const labels = { in_progress: 'In progress', not_started: 'Not started yet', finished: 'Finished' };
+    return ['in_progress', 'not_started', 'finished'].map((st) => {
+      const gs = groups.filter((g) => g.course.status === st);
+      if (!gs.length) return '';
+      return html`
+        <section class="lib-sect">
+          <header class="sect-head">
+            <h2>${labels[st]}</h2>
+            <span class="sect-count">${gs.length} ${gs.length === 1 ? 'course' : 'courses'}</span>
+          </header>
+          ${gs.map((g) => this._renderCourseBlock(g, false))}
+        </section>
+      `;
+    });
+  }
+
+  _renderCourseBlock(g, filtering) {
+    const c = g.course;
+    const sub = subjectOf(c.subject);
+    const q = this._libQ;
+
+    if (!c.multi) {
+      const r = g.rows[0];
+      const p = r.part;
+      return html`
+        <article class="cblock is-single" style=${toneStyle(c.subject)}>
+          <a class="cb-head" href=${c.href}>
+            <span class="cb-thumb">
+              <shelf-cover compact .cover=${c.cover || ''} .coverFallback=${c.coverFallback || ''} .subject=${c.subject} .heading=${c.title} .seed=${c.path}></shelf-cover>
+            </span>
+            <span class="cb-text">
+              <span class="cb-title">${highlightMatch(c.title, q)}</span>
+              <span class="cb-meta">
+                ${subjectGlyph(sub.icon)} ${sub.label} · ${c.lessonsTotal} ${c.lessonsTotal === 1 ? 'lesson' : 'lessons'}
+                ${p.status === 'in_progress' && p.nextLesson ? html` · <span class="nextline">Next: ${p.nextLesson.title}</span>` : ''}
+                ${c.needsUpdate ? html`<span class="tag is-warn">${tr('course.needs_update_badge', 'Needs update')}</span>` : ''}
+              </span>
+              ${this._renderMatchReason(r.match, q)}
+            </span>
+            <span class="cb-side">
+              ${p.status === 'not_started' ? '' : html`${renderPips(p.done, p.total)}${this._renderStatusTag(p, false)}`}
+            </span>
+            <span class="chev">${shelfIcons.chev}</span>
+          </a>
+        </article>
+      `;
     }
-    this._moduleLastAccessed = moduleLastAccessed;
-    this._progress = map;
+
+    const open = this._libOpen.has(c.id);
+    const units = unitsOf(c, g.rows);
+    const statusWord = { in_progress: 'in progress', not_started: 'not started', finished: 'finished' }[this._libSel.status] || 'matching';
+    const pct = Math.round((c.progress || 0) * 100);
+
+    return html`
+      <article class="cblock is-multi ${open ? 'is-open' : ''}" style=${toneStyle(c.subject)}>
+        <div class="cb-head">
+          <a class="cb-thumb" href=${c.href} aria-label="Open ${c.title}">
+            <shelf-cover compact .cover=${c.cover || ''} .coverFallback=${c.coverFallback || ''} .subject=${c.subject} .heading=${c.title} .seed=${c.path}></shelf-cover>
+          </a>
+          <span class="cb-text">
+            <a class="cb-title" href=${c.href} style="text-decoration:none;color:inherit;">${highlightMatch(c.title, q)}</a>
+            <span class="cb-meta">
+              ${subjectGlyph(sub.icon)} ${sub.label} · ${c.partsTotal} parts · ${c.lessonsTotal} lessons
+              ${c.needsUpdate ? html`<span class="tag is-warn">${tr('course.needs_update_badge', 'Needs update')}</span>` : ''}
+            </span>
+            <span class="cb-prog">
+              ${renderMeter(c.progress)}
+              <span>${c.partsDone} of ${c.partsTotal} parts${this.gamified ? '' : ` · ${pct}%`}</span>
+            </span>
+            ${filtering && !open && units.some((u) => u.unit) ? html`
+              <span class="unit-strip">
+                <span class="us-label">${g.rows.length} ${statusWord}:</span>
+                ${units.map((u) => u.unit ? html`
+                  <button type="button" class="us-chip" title="${u.unit.label}${u.unit.title ? `: ${u.unit.title}` : ''}"
+                    @click=${() => {
+                      const nextOpen = new Set(this._libOpen); nextOpen.add(c.id); this._libOpen = nextOpen;
+                      const nextUnits = new Set(this._libUnits); nextUnits.add(`${c.id}/${u.unit.code}`); this._libUnits = nextUnits;
+                    }}>
+                    ${u.unit.code}<em>${u.rows.length}</em>
+                  </button>
+                ` : '')}
+              </span>
+            ` : ''}
+          </span>
+          <span class="cb-actions">
+            ${c.nextPart && c.status !== 'not_started' ? html`
+              <a class="btn-3d btn-primary btn-sm" href=${c.nextLessonHref}>Continue${c.nextPart.code ? ` ${c.nextPart.code}` : ''}</a>
+            ` : ''}
+            <button type="button" class="btn-ghost btn-sm" aria-expanded=${String(open)} @click=${() => {
+              const next = new Set(this._libOpen);
+              if (next.has(c.id)) next.delete(c.id); else next.add(c.id);
+              this._libOpen = next;
+            }}>
+              ${open ? 'Hide parts' : (filtering ? `Show ${g.rows.length}` : `Show ${c.partsTotal} parts`)}
+              ${shelfIcons.down}
+            </button>
+          </span>
+        </div>
+        ${open ? html`
+          <div class="cb-body">
+            ${units.map((u) => this._renderUnitGroup(c, u, filtering))}
+          </div>
+        ` : ''}
+      </article>
+    `;
   }
 
-  _bundleOf(item) {
-    return CourseSourceManager.deriveBundleId('/' + String(item.path).replace(/^\//, ''));
+  _renderUnitGroup(c, u, filtering) {
+    if (!u.unit) return html`<div class="rows">${u.rows.map((r) => this._renderPartRow(r, false))}</div>`;
+    const key = `${c.id}/${u.unit.code}`;
+    const open = this._libUnits.has(key);
+    const done = u.total > 0 && u.done === u.total;
+    return html`
+      <section class="unit ${open ? 'is-open' : ''}">
+        <button type="button" class="unit-head" aria-expanded=${String(open)} @click=${() => {
+          const next = new Set(this._libUnits);
+          if (next.has(key)) next.delete(key); else next.add(key);
+          this._libUnits = next;
+        }}>
+          <span class="unit-code ${done ? 'is-done' : ''}">${done ? shelfIcons.check : u.unit.code}</span>
+          <span class="unit-name"><b>${u.unit.label}</b> ${u.unit.title}</span>
+          <span class="unit-count">${filtering ? `${u.rows.length} of ${u.total}` : `${u.done}/${u.total}`}</span>
+          <span class="chev">${shelfIcons.chev}</span>
+        </button>
+        ${open ? html`<div class="rows">${u.rows.map((r) => this._renderPartRow(r, false))}</div>` : ''}
+      </section>
+    `;
   }
 
-  /** Shelf entries: modules, with a several-module bundle collapsed into one
-   *  course entry (lessonProgressRules.groupShelf()). */
-  _shelf(items = this._catalog || []) {
-    return groupShelf(items.filter((i) => i.type === 'module'), (m) => this._bundleOf(m));
+  _renderPartRow(r, flat) {
+    const p = r.part;
+    const q = this._libQ;
+    return html`
+      <a class="row s-${p.status}" href=${p.href} style=${toneStyle(p.subject)}>
+        ${flat
+          ? html`<span class="row-thumb"><shelf-cover compact .cover=${p.cover || ''} .coverFallback=${p.coverFallback || ''} .subject=${p.subject}></shelf-cover></span>`
+          : html`<span class="row-code s-${p.status}">${p.code || p.index + 1}</span>`}
+        <span class="row-text">
+          <span class="row-title">${flat && p.code ? html`<span class="row-code-inline">${p.code}</span>` : ''}${highlightMatch(p.title, q)}</span>
+          ${flat
+            ? html`<span class="row-sub">${p.multi ? p.courseTitle : `${subjectOf(p.subject).label} · ${p.total} lessons`}${p.lastAccessedAt ? ` · ${relTime(p.lastAccessedAt)}` : ''}</span>`
+            : (p.status === 'in_progress' && p.nextLesson ? html`<span class="row-sub nextline">Next: ${p.nextLesson.title}</span>` : '')}
+          ${this._renderMatchReason(r.match, q)}
+        </span>
+        <span class="row-side">
+          ${renderPips(p.done, p.total)}
+          <span class="pips-mini">${p.done}/${p.total}</span>
+          ${this._renderStatusTag(p, true)}
+        </span>
+      </a>
+    `;
   }
 
-  /** Share this course (Q-52), from its shelf card; the card link itself does not open. */
-  async _shareItem(e, item) {
-    e.preventDefault();
-    e.stopPropagation();
-    const bundleId = item.type === 'course' ? item.bundleId : this._bundleOf(item);
-    const first = item.type === 'course' ? item.modules?.[0] : item;
-    const moduleId = first?.id || String(first?.path || '').split('/').pop().replace(/\.json$/i, '') || null;
-    const { shareCourse } = await import('../components/ShareSheet.js');
-    shareCourse({ bundleId, moduleId, title: item.title?.en || item.title || '' });
+  _renderMatchReason(match, q) {
+    if (!match?.field || !String(q || '').trim() || match.field === 'title') return '';
+    const label = { lesson: 'Lesson', code: 'Code', course: 'Course', id: 'ID' }[match.field] || match.field;
+    return html`<span class="reason">${label}: ${highlightMatch(match.text, q)}</span>`;
   }
 
-  /** Where a shelf entry opens: a course page or the module page. */
-  _entryHref(item) {
-    return item.type === 'course' ? `#/course/${encodeURIComponent(item.bundleId)}` : `#/module/${item.path}`;
+  _renderStatusTag(p, compact) {
+    if (p.status === 'finished') return html`<span class="tag is-done">${shelfIcons.check}${compact ? '' : 'Finished'}</span>`;
+    if (p.status === 'in_progress') return html`<span class="tag is-going">In progress</span>`;
+    return compact ? '' : html`<span class="tag is-new">New</span>`;
+  }
+
+  /* ── Practice tab ───────────────────────────────────────────────────── */
+  _renderBuilderCard(inline = false) {
+    return html`
+      <div class="builder ${inline ? 'is-inline' : ''}">
+        <div class="builder-art">
+          ${this.look !== 'plain' ? html`<companion-slot size="sm" idle rest-after="8400"></companion-slot>` : ''}
+          <span class="qcards" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="builder-text">
+          <h3>Make a practice test</h3>
+          <p>Pick chapters and how long you have. Questions come from your banks.</p>
+        </div>
+        <button type="button" class="btn-3d btn-primary btn-sm builder-cta" @click=${this._openWizard}>
+          ${shelfIcons.plus} New test
+        </button>
+      </div>
+    `;
+  }
+
+  _renderPractice(tests, pools) {
+    if (this._catalog === null || (this._practiceLoading && !tests.length && !pools.length)) {
+      return this._renderLoading('Loading practice…');
+    }
+    const m = practiceModel(tests, pools, { query: this._pracQ, sel: this._pracSel });
+    const nF = activeFacetCount(PRACTICE_FACETS, this._pracSel);
+    const totalResults = m.paused.length + m.ready.length + m.finished.length + m.pools.length;
+    const totalBankQ = m.pools.reduce((a, x) => a + (x.questions || 0), 0);
+    const showPools = this._pracAllPools || this._pracQ.trim() || nF ? m.pools : m.pools.slice(0, 6);
+
+    const sect = (title, items) => (items.length ? html`
+      <section class="sect tight">
+        <header class="sect-head"><h2>${title}</h2><span class="sect-count">${items.length}</span></header>
+        <div class="tests">${items.map((t) => this._renderTestCard(t))}</div>
+      </section>
+    ` : '');
+
+    return html`
+      <shelf-filter-bar
+        scope="prac"
+        .facets=${PRACTICE_FACETS}
+        .options=${m.options}
+        .sel=${this._pracSel}
+        .query=${this._pracQ}
+        placeholder="Search tests and question bank chapters"
+        sheetTitle="Filter practice"
+        sheetCtaText="Show ${totalResults} results"
+        .sheetOpen=${this._pracSheet}
+        @shelf-query=${this._onFilterEvent}
+        @shelf-facet=${this._onFilterEvent}
+        @shelf-clear=${this._onFilterEvent}
+        @shelf-sheet-toggle=${this._onFilterEvent}
+      >
+        <div slot="rail-top">${this._renderBuilderCard(false)}</div>
+        <div slot="main-top">${this._renderBuilderCard(true)}</div>
+
+        ${m.empty ? this._renderEmptySearch('prac') : ''}
+        ${sect('Paused', m.paused)}
+        ${sect('Ready to take', m.ready)}
+        ${sect('Finished', m.finished)}
+
+        ${m.pools.length ? html`
+          <section class="sect tight">
+            <header class="sect-head">
+              <h2>Question banks</h2>
+              <span class="sect-count">${totalBankQ > 0 ? `${totalBankQ.toLocaleString('en-IN')} questions` : `${m.pools.length} ${m.pools.length === 1 ? 'course' : 'courses'}`}</span>
+            </header>
+            <div class="pools">${showPools.map((x) => this._renderPoolCard(x))}</div>
+            ${!this._pracAllPools && !this._pracQ.trim() && !nF && m.pools.length > 6 ? html`
+              <button type="button" class="btn-ghost show-all" @click=${() => { this._pracAllPools = true; }}>
+                Show all ${m.pools.length} banks ${shelfIcons.down}
+              </button>
+            ` : ''}
+          </section>
+        ` : ''}
+      </shelf-filter-bar>
+    `;
+  }
+
+  _renderTestCard(t) {
+    const sub = subjectOf(t.subject);
+    const q = this._pracQ;
+    const kind = t.type === 'mock' ? 'Mock exam' : 'Practice test';
+    const statusLine = t.status === 'paused'
+      ? html`<span class="tstat">${renderMeter(t.questions ? t.answered / t.questions : 0)}<span>${t.answered} of ${t.questions} answered${t.lastAccessedAt ? ` · paused ${relTime(t.lastAccessedAt).toLowerCase()}` : ''}</span></span>`
+      : t.status === 'finished'
+        ? html`<span class="tstat"><span>Last attempt ${relTime(t.completedAt || t.updatedAt).toLowerCase() || 'completed'}</span></span>`
+        : html`<span class="tstat"><span>${shelfIcons.clock} About ${t.mins} min</span></span>`;
+
+    let cta;
+    if (t.missingCourse) {
+      cta = html`<span class="needs-course" aria-disabled="true">${PracticeTestBuilder.needsCourseText(t.missingCourse, this.adult)}</span>`;
+    } else if (t.status === 'paused') {
+      cta = html`<a class="btn-3d btn-primary btn-sm" href=${t.href}>Resume</a>`;
+    } else if (t.status === 'finished') {
+      cta = html`
+        <a class="btn-ghost btn-sm" href="${t.href}?review=1">Review</a>
+        <a class="btn-ghost btn-sm" href=${t.href} @click=${(e) => this._onRetake(e, t.id)}>Retake</a>
+      `;
+    } else {
+      cta = html`<a class="btn-3d btn-primary btn-sm" href=${t.href}>Start</a>`;
+    }
+
+    return html`
+      <article class="tcard s-${t.status}" style=${toneStyle(t.subject)}>
+        <span class="tcard-art">${renderTestArt(t)}</span>
+        <span class="tcard-text">
+          <span class="kicker">${subjectGlyph(sub.icon)} ${kind}<span class="k-sub"> · ${sub.label}</span></span>
+          <span class="tcard-title">${highlightMatch(t.title, q)}</span>
+          <span class="tcard-meta">${t.questions} question${t.questions === 1 ? '' : 's'}${t.status !== 'ready' ? ` · ${t.mins} min` : ''}</span>
+          ${statusLine}
+        </span>
+        <span class="tcard-cta">${cta}</span>
+      </article>
+    `;
+  }
+
+  _renderPoolCard(x) {
+    const sub = subjectOf(x.subject);
+    const q = this._pracQ;
+    const chLabel = x.bankCount > 1 ? `${x.bankCount} chapters` : '1 chapter';
+    const qLabel = x.questions > 0 ? ` · ${x.questions.toLocaleString('en-IN')} questions` : '';
+    return html`
+      <article class="pool" style=${toneStyle(x.subject)}>
+        <button type="button" class="pool-head" @click=${() => this._openPool(x.bundleId)}>
+          <span class="pool-thumb">
+            <shelf-cover compact .cover=${x.cover || ''} .coverFallback=${x.coverFallback || ''} .subject=${x.subject} .heading=${x.title} .seed=${x.id}></shelf-cover>
+          </span>
+          <span class="pool-text">
+            <span class="pool-title">${highlightMatch(x.title, q)}</span>
+            <span class="pool-meta">${subjectGlyph(sub.icon)} ${chLabel}${qLabel}</span>
+          </span>
+          <span class="chev">${shelfIcons.chev}</span>
+        </button>
+        ${x.hits?.length ? html`
+          <ul class="pool-hits">
+            ${x.hits.slice(0, 4).map((h) => html`
+              <li>
+                ${h.code ? html`<span class="row-code-inline">${h.code}</span>` : ''}
+                ${highlightMatch(h.title, q)}
+                ${h.q ? html`<em>${h.q} q</em>` : ''}
+                <button type="button" class="btn-ghost btn-xs" @click=${() => this._startBankPractice(x, [h], 10)}>Practice</button>
+              </li>
+            `)}
+            ${x.hits.length > 4 ? html`
+              <li><button type="button" class="link-btn" @click=${() => this._openPool(x.bundleId)}>See all ${x.hits.length} matching chapters</button></li>
+            ` : ''}
+          </ul>
+        ` : ''}
+      </article>
+    `;
   }
 
   getGreeting() {
@@ -1038,520 +1890,62 @@ export class HomeDashboard extends LookMixin(GamificationMixin(LitElement)) {
     return 'Good evening';
   }
 
-  getSubjectIcon(subject) {
-    const sub = (subject || '').toLowerCase();
-    if (sub.includes('bio')) return subjectIcons.biology;
-    if (sub.includes('phys')) return subjectIcons.physics;
-    if (sub.includes('chem')) return subjectIcons.chemistry;
-    if (sub.includes('math')) return subjectIcons.math;
-    if (sub.includes('sci')) return subjectIcons.science;
-    return subjectIcons.default;
-  }
-
-  // `.card-banner`'s colored backgrounds only exist for biology/physics/
-  // chemistry/math (see static styles); every other subject code (e.g.
-  // "science", the most common one — see content/subjects.json) matched none
-  // of them and fell through to the near-white `--gradient-card` default,
-  // making the white progress-ring stroke and its rgba(255,255,255,0.3) track
-  // invisible in light theme. Bucket by substring, same convention as
-  // getSubjectIcon() above, instead of using the raw subject string as the
-  // CSS class name.
-  getSubjectClass(subject) {
-    const sub = (subject || '').toLowerCase();
-    if (sub.includes('bio')) return 'biology';
-    if (sub.includes('phys')) return 'physics';
-    if (sub.includes('chem')) return 'chemistry';
-    if (sub.includes('math')) return 'math';
-    return 'default';
-  }
-
-  /** Groups by literal `subject` field (matching the existing filter-bar's
-   *  own grouping, not the bucketed getSubjectClass() used only for banner
-   *  color) — a Map so insertion order (roughly catalog order) is stable. */
-  _groupBySubject(items) {
-    const groups = new Map();
-    for (const item of items) {
-      const key = item.subject || 'Other';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(item);
-    }
-    return groups;
-  }
-
-  _toggleSubjectExpanded(subject) {
-    const next = new Set(this._expandedSubjects);
-    if (next.has(subject)) next.delete(subject); else next.add(subject);
-    this._expandedSubjects = next;
-  }
-
-  /**
-   * Continue Learning rail entries — an in-progress module (via
-   * `_moduleLastAccessed`, computed in `_loadProgress()`) or a paused test/
-   * practice-test attempt (via `_pausedTests`, computed in
-   * `_loadCompletedAttempts()`), merged and sorted by recency. Computed on
-   * every render rather than cached in state: it's a handful of small array
-   * operations over data already in memory, and doing it here avoids having
-   * to manually re-invalidate a cached rail whenever any of its three
-   * source states (`_catalog`/`_moduleLastAccessed`/`_pausedTests`/
-   * `_practiceTests`) load independently and out of order.
-   */
-  _getContinueRailEntries() {
-    const entries = [];
-    const shelf = this._shelf();
-    for (const [path, lastAccessedAt] of Object.entries(this._moduleLastAccessed || {})) {
-      // A module inside a grouped course is not a shelf entry; its course is.
-      const item = shelf.find((i) => i.path === path);
-      if (item) entries.push({ kind: 'module', item, lastAccessedAt });
-    }
-    for (const { testId, lastAccessedAt } of this._pausedTests || []) {
-      if (testId.startsWith('practice:')) {
-        const ptId = testId.slice('practice:'.length);
-        const pt = this._practiceTests?.find((p) => p.practiceTestId === ptId);
-        // A half-done 2-minute check can only be reopened from here (the
-        // chapter page always starts a fresh one), so it stays for 2 days,
-        // then drops off; cleanupPractice removes it after 21.
-        const staleCheck = pt?.criteria?.kind === 'check' && Date.now() - lastAccessedAt > 2 * 864e5;
-        if (pt && !staleCheck && !this._practiceMissing.has(ptId)) entries.push({ kind: 'practice', pt, testId, lastAccessedAt });
-      } else {
-        const item = this._catalog?.find((i) => i.type === 'test' && i.path.replace(/^content\//, '') === testId);
-        if (item) entries.push({ kind: 'test', item, testId, lastAccessedAt });
-      }
-    }
-    return entries.sort((a, b) => b.lastAccessedAt - a.lastAccessedAt).slice(0, 6);
-  }
-
-  /** A module's progress on its banner: the ring, or just the percent while
-   *  gamification is off (nothing yet = nothing shown). */
-  _renderProgress(item) {
-    const value = this._progress[item.path] ?? 0;
-    if (this.gamified) {
-      return html`<progress-ring .value=${value} label="${item.title?.en || 'Course'} progress"></progress-ring>`;
-    }
-    const pct = Math.round(value * 100);
-    return pct ? html`<span class="banner-pct">${pct}%</span>` : '';
-  }
-
-  /** A look's course cover for a card banner (plain); nothing under Quill. */
-  _cover(seed, subject, heading) {
-    if (this.look !== 'plain') return '';
-    const sub = subject ? String(subject).charAt(0).toUpperCase() + String(subject).slice(1) : '';
-    return html`<look-cover seed=${seed || ''} subject=${sub} heading=${heading || ''}></look-cover>`;
-  }
-
-  /**
-   * A shelf card's blurb: the course manifest's description (a course) or
-   * the module's own (a module), clamped to three lines. A course without a
-   * description shows its first part instead, never a list of every title.
-   */
-  _cardBlurb(item) {
-    const text = (d) => (d && typeof d === 'object' ? d.en : d) || '';
-    let blurb = text(item.description);
-    if (!blurb && item.type === 'course') {
-      const first = text(item.modules?.[0]?.title);
-      blurb = first ? `Starts with ${first}` : '';
-    }
-    return html`<p class="card-blurb" title=${blurb}><span>${blurb}</span></p>`;
-  }
-
-  /** plain: "N lessons" after a card's kind, and a meter in its footer. */
-  _lessonCount(item) {
-    const n = item.lessons?.length || 0;
-    return this.look === 'plain' && n ? ` \u00b7 ${n} ${n === 1 ? 'lesson' : 'lessons'}` : '';
-  }
-
-  _cardMeter(item) {
-    const n = item.lessons?.length || 0;
-    if (this.look !== 'plain' || !n || this.gamified) return null;
-    const value = this._progress[item.path] ?? 0;
-    const done = Math.round(value * n);
-    return html`
-      <span class="card-meter">
-        <span>${done ? html`<b>${done}</b> of ${n} done` : 'Not started'}</span>
-        <span class="bar" aria-hidden="true"><i style="width: ${Math.round(value * 100)}%"></i></span>
-      </span>
-    `;
-  }
-
-  /** plain: a count at the right of a section rule. */
-  _count(n, one, many) {
-    return this.look === 'plain' && n ? html`<span class="section-count">${n} ${n === 1 ? one : many}</span>` : '';
-  }
-
-  /** Smaller variant of the module/test cards below — same `.card`/
-   *  `.card-banner`/`progress-ring` markup, no new visual language, just a
-   *  denser grid (`.rail-grid`) and no tags/description/footer. */
-  _renderRailCard(entry) {
-    if (entry.kind === 'module') {
-      const icon = this.getSubjectIcon(entry.item.subject);
-      const bannerClass = this.getSubjectClass(entry.item.subject);
-      return html`
-        <a href=${this._entryHref(entry.item)} class="card">
-          <div class="card-banner ${bannerClass}">
-            ${this._cover(entry.item.path, entry.item.subject, entry.item.title?.en || entry.item.title)}
-            <span class="banner-icon">${icon}</span>
-            ${this._renderProgress(entry.item)}
-          </div>
-          <div class="card-body">
-            <div class="card-type">Continue</div>
-            <h3>${entry.item.title?.en || entry.item.title || 'Module'}</h3>
-          </div>
-        </a>
-      `;
-    }
-    if (entry.kind === 'test') {
-      return html`
-        <a href="#/test/${entry.testId}" class="card">
-          <div class="card-banner math">${this._cover(entry.testId, entry.item.subject || 'Test', entry.item.title?.en || entry.item.title)}<span class="banner-icon">${subjectIcons.test}</span></div>
-          <div class="card-body">
-            <div class="card-type">Resume Test</div>
-            <h3>${entry.item.title?.en || entry.item.title || 'Test'}</h3>
-          </div>
-        </a>
-      `;
-    }
-    return html`
-      <a href="#/test/${entry.testId}" class="card">
-        <div class="card-banner default">${this._cover(entry.testId, 'Practice', entry.pt.title?.en || entry.pt.title)}<span class="banner-icon">${subjectIcons.target}</span></div>
-        <div class="card-body">
-          <div class="card-type">Resume Practice</div>
-          <h3>${entry.pt.title?.en || entry.pt.title || 'Practice Test'}</h3>
-        </div>
-      </a>
-    `;
-  }
-
-  /** The module the hero card features: the most recently touched one with
-   *  lessons left, else (first visit) the first module on the shelf. */
-  _heroModule(modules) {
-    const recent = Object.entries(this._moduleLastAccessed || {})
-      .sort((a, b) => b[1] - a[1])
-      .map(([path]) => modules.find((m) => m.path === path))
-      .find(Boolean);
-    return recent || modules[0] || null;
-  }
-
-  _renderHero(modules) {
-    const item = this._heroModule(modules);
-    if (!item || !(item.lessons || []).length) return '';
-    // A course entry continues across its modules in order; a module is a
-    // course of one.
-    const parts = item.type === 'course' ? item.modules : [item];
-    const expand = CourseSourceManager.expandRef.bind(CourseSourceManager);
-    const partRefs = parts.map((m) => moduleLessonRefs(m, this._bundleOf(m), expand));
-    const byRef = {};
-    for (const r of this._lessonRows || []) byRef[String(r.lessonId).replace(/^\//, '')] = r;
-    const { done, total, next } = courseProgress(partRefs, byRef);
-    let at = next || { moduleIndex: 0, lessonIndex: 0 };
-    // D56: a course added from the empty card starts at the lesson the first screen opened.
-    const tried = this._triedLessonId;
-    if (tried && !done) {
-      const m = partRefs.findIndex((refs) => refs.some((r) => String(r).replace(/^\//, '') === tried));
-      if (m >= 0) at = { moduleIndex: m, lessonIndex: partRefs[m].findIndex((r) => String(r).replace(/^\//, '') === tried) };
-    }
-    const part = parts[at.moduleIndex];
-    const ref = partRefs[at.moduleIndex][at.lessonIndex];
-    const i = at.lessonIndex;
-    const lessonTitle = part.lessons[i]?.title?.en || `Lesson ${i + 1}`;
-    const verb = !next ? 'Review' : (byRef[ref]?.currentIndex > 0 ? 'Continue' : 'Start');
-    const subject = item.subject ? item.subject.charAt(0).toUpperCase() + item.subject.slice(1) : '';
-    const partsLabel = item.type === 'course' ? `${parts.length} parts` : '';
-    return html`
-      <module-hero-card
-        .kicker=${[subject, gradeLabel(item.grade), partsLabel].filter(Boolean).join(' \u00b7 ')}
-        .heading=${item.title?.en || item.title || 'Module'}
-        .tagline=${item.type === 'course' ? `Part ${at.moduleIndex + 1}: ${part.title?.en || part.title || ''}` : (item.description?.en || item.description || '')}
-        .progress=${total ? done / total : 0}
-        .done=${done}
-        .total=${total}
-        .ctaLabel=${`${verb}: ${lessonTitle}`}
-        .ctaHref=${`#/lesson/${ref}?module=${encodeURIComponent(part.path)}`}
-        .coverSeed=${item.path}
-        .coverSubject=${subject}
-      ></module-hero-card>
-    `;
-  }
-
   render() {
-    // Shelf entries (modules, and courses grouping a bundle's modules).
-    const modules = this._shelf();
-    const tests = this._catalog?.filter(item => item.type === 'test') || [];
-    // A banks-only course source (see CourseSourceManager.listCatalogItems())
-    // has no modules/tests of its own — without its own section here, adding
-    // one produced zero cards anywhere on this screen, making it look like
-    // the add silently failed even though it registered correctly and is
-    // already available to the parent's Practice Test wizard
-    // (PracticeTestBuilder.listAvailableBanks() already handles this type
-    // fine — this was purely a rendering gap, not a data/registration bug).
-    const banks = this._catalog?.filter(item => item.type === 'bank') || [];
-
-    const uniqueSubjects = [...new Set(this._catalog?.map(i => i.subject).filter(Boolean))].sort();
-    const uniqueGrades = [...new Set(this._catalog?.map(i => i.grade).filter(g => g != null && String(g).trim() !== ''))].sort(compareGrades);
-
-    let activeModules = modules;
-    let activeTests = tests;
-    let activeBanks = banks;
-
-    if (this._subjectFilter) {
-      activeModules = activeModules.filter(m => m.subject === this._subjectFilter);
-      activeTests = activeTests.filter(t => t.subject === this._subjectFilter);
-      activeBanks = activeBanks.filter(b => b.subject === this._subjectFilter);
-    }
-    if (this._gradeFilter) {
-      activeModules = activeModules.filter(m => String(m.grade) === this._gradeFilter);
-      activeTests = activeTests.filter(t => String(t.grade) === this._gradeFilter);
-      activeBanks = activeBanks.filter(b => String(b.grade) === this._gradeFilter);
-    }
-
-    const renderTags = (item) => html`
-      <div class="tags-container">
-        ${item._needsUpdate || needsNewerEngine(item) || (item.modules || []).some((m) => m._needsUpdate || needsNewerEngine(m)) ? html`<span class="tag-pill">${tr('course.needs_update_badge', 'Needs update')}</span>` : ''}
-        ${item.subject ? html`<span class="tag-pill">${item.subject}</span>` : ''}
-        ${gradeLabel(item.grade) ? html`<span class="tag-pill grade">${gradeLabel(item.grade)}</span>` : ''}
-        ${item._remoteSource && item.type !== 'course' ? html`<span class="tag-pill" title="Hosted outside this app — added under Parent Dashboard → Course Content Sources">${brandIcon('remote')} ${item._remoteTitle}</span>` : ''}
-      </div>
-    `;
-
-    // A completed attempt (see _loadCompletedAttempts()) means this test can
-    // be reviewed as-submitted, not just started fresh — retaking it later
-    // wipes that record (TestEngine.js), so this link is the only way back
-    // to it once a new attempt begins.
-    const renderReviewLink = (testId) => {
-      const attempt = this._completedAttempts[testId];
-      if (!attempt) return '';
-      const pct = attempt.maxScore > 0 ? Math.round((attempt.totalScore / attempt.maxScore) * 100) : 0;
-      // A <button>, not a nested <a> — the card itself is already an <a>,
-      // and an anchor-inside-an-anchor gets silently split/hoisted by the
-      // HTML parser. preventDefault+stopPropagation keeps a click here from
-      // also triggering the card's own "start a fresh attempt" navigation.
-      const goToReview = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        window.location.hash = `#/test/${testId}?review=1`;
-      };
-      return html`
-        <button type="button" class="review-link" @click=${goToReview}>
-          Review last attempt (${pct}%)
-        </button>
-      `;
-    };
-
-    // Clicking the card itself (not the "Review last attempt" link) used to
-    // silently start a brand-new attempt over an already-completed one, with
-    // the only way back to the old result being the easy-to-miss review link
-    // above. Once a completed attempt exists, intercept the navigation and
-    // make the choice explicit instead.
-    const handleCardClick = (e, testId) => {
-      const attempt = this._completedAttempts[testId];
-      if (!attempt) return;
-      e.preventDefault();
-      showConfirm(
-        'You already completed this test. Retaking it will replace your previous result.',
-        'Test already attempted',
-        'Retake Test',
-        'Review Results'
-      ).then(retake => {
-        window.location.hash = retake ? `#/test/${testId}` : `#/test/${testId}?review=1`;
-      });
-    };
-
-    const initial = (this.userName || 'S').charAt(0).toUpperCase();
-
-    // Auto daily/weekly practice (practice-today-card) is started from its own
-    // card, and a new row is saved each day. The list keeps an auto row only
-    // while it has a result from the last 7 days to review; a paused one is
-    // already in "Also in progress".
-    const weekAgo = Date.now() - 7 * 864e5;
-    // Only the daily/weekly plan rows (criteria.auto, see
-    // practice/plan.js) are hidden. A parent's wizard "build it for me" test
-    // is also source 'auto' but has no criteria.auto and must always show.
-    // A 2-minute chapter check (C1, criteria.kind 'check') lives on its chapter page, not the shelf.
-    const listedPractice = this._practiceTests.filter((pt) => pt.criteria?.kind !== 'check').filter((pt) => pt.source !== 'auto'
-      || !pt.criteria?.auto
-      || (this._completedAttempts[`practice:${pt.practiceTestId}`] && (pt.updatedAt || 0) >= weekAgo));
+    const { parts, courses } = this._deriveShelf();
+    const tests = this._deriveTests();
+    const pools = this._derivePools(courses);
+    const stud = studyModel(courses, tests, { cap: this._isPhone ? 3 : 4 });
+    const pracSummary = practiceModel(tests, pools, { query: '', sel: {} });
+    const pracCount = pracSummary.paused.length + pracSummary.ready.length + pracSummary.finished.length + pracSummary.pools.length;
+    const activePool = this._pickerBundleId ? pools.find((p) => p.bundleId === this._pickerBundleId) || null : null;
 
     return html`
-      <div class="greet">
-        ${this.look === 'plain' ? html`<div class="dateline">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div>` : ''}
-        <h1>${this.getGreeting()}, ${this.userName}</h1>
+      <section class="greet">
+        <div>
+          <p class="dateline">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <h1>${this.getGreeting()}, ${this.userName}</h1>
+        </div>
         ${this.gamified ? html`<streak-badge></streak-badge>` : ''}
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Shelf">
+        <button type="button" class="tab" role="tab" aria-selected=${String(this._tab === 'study')} @click=${() => this._setTab('study')}>
+          ${shelfIcons.study}<span>Study</span>
+        </button>
+        <button type="button" class="tab" role="tab" aria-selected=${String(this._tab === 'library')} @click=${() => this._setTab('library')}>
+          ${shelfIcons.library}<span>Library</span>${parts.length ? html`<em>${parts.length}</em>` : ''}
+        </button>
+        <button type="button" class="tab" role="tab" aria-selected=${String(this._tab === 'practice')} @click=${() => this._setTab('practice')}>
+          ${shelfIcons.practice}<span>Practice</span>${pracCount ? html`<em>${pracCount}</em>` : ''}
+        </button>
+      </nav>
+
+      <div class="tab-panel" role="tabpanel">
+        ${this._tab === 'study'
+          ? this._renderStudy(stud)
+          : this._tab === 'library'
+            ? this._renderLibrary(parts, courses)
+            : this._renderPractice(tests, pools)}
       </div>
 
-      ${Array.isArray(this._catalog) && !this._catalog.length ? this._renderEmptyShelf() : ''}
-      ${this._renderSyncNote()}
-      ${this._renderHero(activeModules)}
-      ${this._renderNameCard()}
+      <bank-picker
+        .open=${!!this._pickerBundleId}
+        .pool=${activePool}
+        .loading=${this._pickerLoading}
+        .busy=${this._pickerBusy}
+        @bank-picker-close=${() => { this._pickerBundleId = null; }}
+        @bank-picker-start=${(e) => this._startBankPractice(e.detail.pool, e.detail.chapters, e.detail.count)}
+      ></bank-picker>
 
-      <practice-today-card .profileId="${this.profileId}"></practice-today-card>
-      ${this._renderFlagNudge()}
-
-      ${(() => {
-        // Renders nothing on a first visit — an empty rail would just be a
-        // second, redundant empty-state band above the real content below.
-        const heroPath = this._heroModule(activeModules)?.path;
-        const railEntries = this._getContinueRailEntries().filter((e) => e.item?.path !== heroPath);
-        return railEntries.length ? html`
-          <h3 class="section-title">Also in progress${this._count(railEntries.length, 'item', 'items')}</h3>
-          <div class="grid rail-grid">
-            ${railEntries.map((entry) => this._renderRailCard(entry))}
-          </div>
-        ` : '';
-      })()}
-
-      ${this._catalog && this._catalog.length > 0 ? html`
-        <div class="filter-bar">
-          <span class="filter-label">Show</span>
-          <button class="ftab" aria-pressed=${!this._subjectFilter && !this._gradeFilter}
-            @click=${() => { this._subjectFilter = ''; this._gradeFilter = ''; }}>Everything</button>
-          ${uniqueSubjects.map(sub => html`
-            <button class="ftab" aria-pressed=${this._subjectFilter === sub}
-              @click=${() => { this._subjectFilter = this._subjectFilter === sub ? '' : sub; }}>${sub}</button>`)}
-          ${uniqueGrades.map(g => html`
-            <button class="ftab" aria-pressed=${this._gradeFilter === String(g)}
-              @click=${() => { this._gradeFilter = this._gradeFilter === String(g) ? '' : String(g); }}>${gradeLabel(g)}</button>`)}
-        </div>
-      ` : ''}
-
-      ${activeModules.length ? html`
-        <h3 class="section-title">Your courses${this._count(activeModules.length, 'course', 'courses')}</h3>
-        ${[...this._groupBySubject(activeModules).entries()].map(([subject, subjectItems]) => {
-          const expanded = this._expandedSubjects.has(subject);
-          const visible = expanded ? subjectItems : subjectItems.slice(0, 6);
-          return html`
-            <h4 class="subject-group-title">${subject}</h4>
-            <div class="grid">
-              ${visible.map(item => {
-                const icon = this.getSubjectIcon(item.subject);
-                const bannerClass = this.getSubjectClass(item.subject);
-                return html`
-                  <a href=${this._entryHref(item)} class="card">
-                    <div class="card-banner ${bannerClass}">
-                      ${this._cover(item.path, item.subject, item.title?.en || item.title)}
-                      <span class="banner-icon">${icon}</span>
-                      ${this._renderProgress(item)}
-                    </div>
-                    <div class="card-body">
-                      <div class="card-type">${item.type === 'course' ? `Course \u00b7 ${item.modules.length} parts` : 'Module'}${this._lessonCount(item)}</div>
-                      <h3>${item.title?.en || item.title || item.path.split('/').pop().replace('.json', '')}</h3>
-                      ${renderTags(item)}
-                      ${this._cardBlurb(item)}
-                      <div class="card-footer">
-                        ${this._cardMeter(item) || html`<span style="font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--text-muted);">${brandCopy('cardKind', '')}</span>`}
-                        <span class="card-actions">
-                          <button class="card-share" type="button" aria-label=${`Share ${item.title?.en || item.title || 'this course'}`} title="Share this course"
-                            @click=${(e) => this._shareItem(e, item)}>${iconShare}</button>
-                          <span class="btn-3d btn-primary btn-sm">${brandCopy('cardCta', 'Open')}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </a>
-                `;
-              })}
-            </div>
-            ${subjectItems.length > 6 ? html`
-              <button class="ftab" style="margin: -1rem 0 2rem;" @click=${() => this._toggleSubjectExpanded(subject)}>
-                ${expanded ? 'Show less' : `Show ${subjectItems.length - 6} more`}
-              </button>
-            ` : ''}
-          `;
-        })}
-      ` : ''}
-
-      ${activeBanks.length ? html`
-        <h3 class="section-title">Question banks</h3>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin: -0.5rem 0 1rem;">
-          These are pools of practice questions, not ready-to-take tests — ${this.adult ? 'build one into a Practice Test from Progress and settings → Practice.' : 'ask a parent to build one into a Practice Test from Parent Area → Practice Tests.'}
-        </p>
-        <div class="grid">
-          ${activeBanks.map(item => {
-            const icon = this.getSubjectIcon(item.subject);
-            const bannerClass = this.getSubjectClass(item.subject);
-            return html`
-              <div class="card">
-                <div class="card-banner ${bannerClass}">
-                  ${this._cover(item.path, item.subject, item.title?.en || item.title)}
-                  <span class="banner-icon">${icon}</span>
-                </div>
-                <div class="card-body">
-                  <div class="card-type">Question Bank</div>
-                  <h3>${item.title?.en || item.title || item.path.split('/').pop().replace('.json', '')}</h3>
-                  ${renderTags(item)}
-                  <p>${item.questions?.length || 0} question${item.questions?.length === 1 ? '' : 's'} available</p>
-                </div>
-              </div>
-            `;
-          })}
-        </div>
-      ` : ''}
-
-      <h3 class="section-title">Practice tests and quizzes${this._count(listedPractice.length + activeTests.length, 'test', 'tests')}</h3>
-      ${!listedPractice.length ? html`
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin: -0.5rem 0 1rem;">
-          ${this.adult ? 'Build your own practice tests from Progress and settings → Practice. They will show up here.' : 'Custom practice tests are built by a parent from Parent Area → Practice Tests. Any they create for you will show up here.'}
-        </p>
-      ` : ''}
-      <div class="grid">
-          ${listedPractice.map(pt => {
-            const testId = `practice:${pt.practiceTestId}`;
-            // Synced here before (or without) its course: name the course, and
-            // do not start a test whose questions would all score zero.
-            const missing = this._practiceMissing.get(pt.practiceTestId);
-            return html`
-            <a href="#/test/${testId}" class="card" aria-disabled=${missing ? 'true' : 'false'}
-              @click=${(e) => (missing ? e.preventDefault() : handleCardClick(e, testId))}>
-              <div class="card-banner default">
-                ${this._cover(testId, 'Practice', pt.title?.en || pt.title)}
-                <span class="banner-icon">${subjectIcons.target}</span>
-              </div>
-              <div class="card-body">
-                <div class="card-type">Practice Test · ${pt.source === 'auto' ? 'Auto-built' : 'Your picks'}</div>
-                <h3>${pt.title?.en || pt.title || 'Practice Test'}</h3>
-                <p>${pt.questions?.length || 0} question${pt.questions?.length === 1 ? '' : 's'}${pt.durationMinutes ? ` · ~${pt.durationMinutes} min` : ''}</p>
-                ${renderReviewLink(testId)}
-                <div class="card-footer">
-                  ${missing ? html`
-                    <span class="needs-course">${PracticeTestBuilder.needsCourseText(missing, this.adult)}</span>
-                  ` : html`
-                    <span style="font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--text-muted);">Saved on this device</span>
-                    <span class="btn-3d btn-primary btn-sm">${this._completedAttempts[testId] ? 'Retake Test →' : 'Start Test →'}</span>
-                  `}
-                </div>
-              </div>
-            </a>
-          `; })}
-          ${activeTests.map(item => {
-            const icon = subjectIcons.test;
-            const testId = item.path.replace(/^content\//, '');
-            return html`
-              <a href="#/test/${testId}" class="card" @click=${(e) => handleCardClick(e, testId)}>
-                <div class="card-banner math">
-                  ${this._cover(testId, item.subject || 'Test', item.title?.en || item.title)}
-                  <span class="banner-icon">${icon}</span>
-                </div>
-                <div class="card-body">
-                  <div class="card-type">Mock Exam</div>
-                  <h3>${item.title?.en || item.title || item.path.split('/').pop().replace('.json', '')}</h3>
-                  ${renderTags(item)}
-                  <p>${item.questions ? `${item.questions.length} Questions` : 'Self-assessment quiz'}</p>
-                  ${renderReviewLink(testId)}
-                  <div class="card-footer">
-                    <span style="font-size: 0.8rem; font-weight: var(--fw-medium); color: var(--text-muted);">Timed Quiz</span>
-                    <span class="btn-3d btn-primary btn-sm">${this._completedAttempts[testId] ? 'Retake Test →' : 'Start Test →'}</span>
-                  </div>
-                </div>
-              </a>
-            `;
-          })}
-        </div>
-
-      ${this._catalog?.length > 0 && activeModules.length === 0 && activeTests.length === 0 && activeBanks.length === 0 ? html`
-        <div class="empty-state">
-          <h3>No matches found</h3>
-          <p>Try clearing your filters to see more content.</p>
-        </div>
+      ${this._wizardReady ? html`
+        <practice-test-wizard
+          id="practiceTestWizard"
+          .profileId=${this.profileId}
+          @practice-test-created=${() => this._loadPracticeTests()}
+        ></practice-test-wizard>
       ` : ''}
     `;
   }
 }
 
 customElements.define('home-dashboard', HomeDashboard);
-

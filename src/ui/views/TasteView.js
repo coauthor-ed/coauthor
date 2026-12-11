@@ -478,7 +478,12 @@ export class TasteView extends LookMixin(LitElement) {
       && (window.innerWidth <= CONSTRAINED_W || window.innerHeight <= CONSTRAINED_H);
   }
 
+  get _comicFocusLocked() {
+    return this._info?.look === 'comic';
+  }
+
   get _focusActive() {
+    if (this._comicFocusLocked) return true;
     return this._focusManual !== null ? this._focusManual : this._focusAuto;
   }
 
@@ -516,12 +521,14 @@ export class TasteView extends LookMixin(LitElement) {
   }
 
   _toggleFocus() {
+    if (this._comicFocusLocked) return;
     this._focusManual = !this._focusActive;
     if (this._focusActive) this._stopAutoplay();
     this._frame?.setFocusMode(this._focusActive);
   }
 
   _onFocusMode(e) {
+    if (this._comicFocusLocked) return;
     const on = Boolean(e.detail?.focusMode);
     this._focusManual = on;
     if (on) this._stopAutoplay();
@@ -892,7 +899,7 @@ export class TasteView extends LookMixin(LitElement) {
             <span class="focus-label">Autoplay</span>
           </button>
         ` : ''}
-        ${isReady && !this._end ? html`
+        ${isReady && !this._end && !this._comicFocusLocked ? html`
           <button
             type="button"
             class="tool-btn ${this._focusActive ? 'active' : ''}"

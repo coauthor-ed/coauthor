@@ -44,13 +44,13 @@ export class MolecularBondScene extends CanvasSimulation {
 
   _tick(ctx, dt) {
     this._time += dt;
-    ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+    ctx.clearRect(0, 0, this.constructor.WIDTH, this.constructor.HEIGHT);
     this._drawScene(ctx, this._time);
   }
 
   _drawScene(ctx, t) {
-    const W = this._canvas.width;
-    const H = this._canvas.height;
+    const W = this.constructor.WIDTH;
+    const H = this.constructor.HEIGHT;
 
     // Background
     ctx.fillStyle = '#0f172a';

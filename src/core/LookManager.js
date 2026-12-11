@@ -428,9 +428,10 @@ export const LookManager = {
     const look = typeof manifest?.look === 'string' && manifest.look ? manifest.look : null;
     const gamification = typeof manifest?.gamification === 'boolean' ? manifest.gamification : null;
     const accent = accentOf(manifest?.accent);
+    const hadBundleLook = !manifest && _bundleLook !== null;
     // Leaving every course also forgets the bundle's accent, look and cast.
     if (!manifest) { _bundleAccent = null; _bundleLook = null; _bundleReq = null; dropCast(); }
-    if (look === _course && gamification === _courseGamification && accent === _courseAccent) {
+    if (!hadBundleLook && look === _course && gamification === _courseGamification && accent === _courseAccent) {
       applyAccent();
       return;
     }

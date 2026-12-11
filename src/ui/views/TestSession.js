@@ -455,6 +455,15 @@ export class TestSession extends LookMixin(LitElement) {
     /* Error */
     .error-box { color: var(--error-text); padding: 2rem; }
     .notice-box { color: var(--text-main); padding: 2rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+    /* Initial load (first time, resume, or past-attempt review): keep the
+       host in layout so #block-container exists for TestEngine to mount into,
+       while hiding incomplete chrome ("Question 0 of 1", half-built results)
+       until init completes and #content-loader (the mascot overlay) hides. */
+    :host([data-loading]) {
+      visibility: hidden;
+      opacity: 0;
+    }
   `];
 
   static properties = {
@@ -478,6 +487,7 @@ export class TestSession extends LookMixin(LitElement) {
     // Homework from an assignment link (P-141 WP2): criteria.kind 'assignment'.
     _isAssignment:      { type: Boolean, state: true },
     _asgTries:          { type: Array,  state: true },
+    _loading:           { type: Boolean, state: true },
   };
 
   constructor() {
@@ -504,6 +514,12 @@ export class TestSession extends LookMixin(LitElement) {
     this._touchStartY = 0;
     this._isAssignment = false;
     this._asgTries = null;
+    this._loading = true;
+    this._pendingReviewGoto = null;
+  }
+
+  willUpdate() {
+    this.toggleAttribute('data-loading', this._loading);
   }
 
   connectedCallback() {
@@ -611,8 +627,10 @@ export class TestSession extends LookMixin(LitElement) {
   }
 
   async firstUpdated() {
+    EventBus.emit('content:loading', { loading: true });
     try {
       await this._openCourse();
+      if (!this.isConnected) return;
       const container = this.shadowRoot.getElementById('block-container');
       this._engine = new TestEngine(this.profileId, this.testId, container);
 
@@ -643,6 +661,7 @@ export class TestSession extends LookMixin(LitElement) {
       };
 
       await this._engine.init({ itemIndex: this.itemIndex, reviewMode: this.reviewMode });
+      if (!this.isConnected) return;
       this._isCheck = this._engine.testData?.criteria?.kind === 'check';
       this._isAssignment = this._engine.testData?.criteria?.kind === 'assignment';
 
@@ -654,11 +673,16 @@ export class TestSession extends LookMixin(LitElement) {
       // review (e.g. a stale link), same as the engine's own fallback.
       if (this._engine.reviewResults) {
         this._restoreResults(this._engine.reviewResults);
+        await this.updateComplete;
+        if (this._pendingReviewGoto) await this._pendingReviewGoto;
       }
     } catch (err) {
       // needs-course is a plain notice, not a fault: shown as the shelf says it.
       this._notice = err.code === 'needs-course';
       this._error = err.message;
+    } finally {
+      this._loading = false;
+      EventBus.emit('content:loading', { loading: false });
     }
   }
 
@@ -690,7 +714,7 @@ export class TestSession extends LookMixin(LitElement) {
        const newContainer = this.shadowRoot.getElementById('block-container');
        if (this._engine && newContainer) {
          this._engine.container = newContainer;
-         this._reviewGoto(this.reviewMode && Number.isInteger(this.itemIndex) ? this.itemIndex : this._reviewIndex);
+         this._pendingReviewGoto = this._reviewGoto(this.reviewMode && Number.isInteger(this.itemIndex) ? this.itemIndex : this._reviewIndex);
        }
        if (this._isAssignment) this._keepAssignmentTry(this._results);
     } else if (this._results && changedProperties.has('itemIndex') && Number.isInteger(this.itemIndex)) {
@@ -739,7 +763,7 @@ export class TestSession extends LookMixin(LitElement) {
   _publishHeaderNav() {
     const isLastQuestion = this._currentBlockIndex >= this._totalBlocks;
     EventBus.emit('test:header-nav', {
-      active: !this._error && !this._results,
+      active: !this._loading && !this._error && !this._results,
       canGoBack: this._currentBlockIndex > 1,
       canGoForward: !isLastQuestion,
       isLastQuestion,

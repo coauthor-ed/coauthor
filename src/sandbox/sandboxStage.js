@@ -215,10 +215,12 @@ function makeFragmentEngine() {
     setNarrated(on) { curEl()?.setNarrated?.(on); },
     setAutoplay() {},
     setNarrationPromptHold() {},
-    narrationPhrase(i, n) { curEl()?.setFocusPhrase?.(i, n); },
-    narrationWord(seg, ms) { curEl()?.setNarrationWord?.(seg, ms); },
+    setNarrationReading(on) { curEl()?.setNarrationReading?.(on); },
+    narrationPhrase(seg, k) { curEl()?.narrationPhrase?.(seg, k); },
+    narrationWord(seg, wi) { curEl()?.narrationWord?.(seg, wi); },
+    focusRanges(seg) { return curEl()?.focusRanges?.(seg) || null; },
     fireSceneCue(id) { curEl()?.fireCue?.(id); },
-    seekScene(beat, ms) { curEl()?.seekNarration?.(beat, ms); },
+    seekScene(beat, ms, opts) { curEl()?.narrationSeek?.(beat, ms, opts); },
     revealAllSteps() {
       const el = curEl();
       if (el?.onAskBeat?.() === true) return;
@@ -265,8 +267,9 @@ function syncFocusStripProps() {
   _focusStripEl.canBack = _fragmentCanBack || (Number(st?.step) || 0) > 0;
   _focusStripEl.compact = compact;
   _focusStripEl.full = _focusFull;
-  _focusStripEl.canFull = true;
+  _focusStripEl.canFull = !el?.showsOwnWords?.();
   _focusStripEl.noFlag = true;
+  _focusStripEl.focusLocked = look === 'comic';
   _focusStripEl.tools = typeof el?.sceneToolsState === 'function' ? el.sceneToolsState() : null;
   _focusStripEl.setAttribute('data-look', look);
   if (_focusCaptionsEl) {
@@ -320,6 +323,7 @@ function handleFocusAction(e) {
   } else if (action === 'menu') {
     syncFocusStripProps();
   } else if (action === 'read') {
+    if ((LookManager.getLook?.() || initData.look) === 'comic') return;
     _focusMode = false;
     stopFragmentFocus();
     post('focus-mode', { focusMode: false });
@@ -371,10 +375,11 @@ async function applyFragmentFocus() {
       bus: EventBus,
       auto: _focusAuto,
       phrasing: (seg) => {
-        if (_focusFull) return { whole: true };
         const cur = _fragmentEl?.pluginElement;
+        if (_focusFull && !cur?.showsOwnWords?.()) return { whole: true };
         const ranges = cur?.focusRanges?.(seg);
         if (ranges) return { ranges };
+        if ((LookManager.getLook?.() || initData.look) === 'comic') return { whole: true };
         const narrow = window.innerWidth <= 600;
         return { shortBeat: 0, longSentence: narrow ? 18 : 25, tail: 0 };
       },
@@ -478,7 +483,10 @@ function handleStep(msg) {
           _focusPacer.onPosition(_focusPacer.engine.narrationPosition());
         }
       }
-      if (consumed && typeof el?.stepText === 'function') stepText = String(el.stepText() || '').slice(0, 400);
+      if (consumed) {
+        syncFocusStripProps();
+        if (typeof el?.stepText === 'function') stepText = String(el.stepText() || '').slice(0, 400);
+      }
     } else if (msg.dir === 'next' && typeof el?.advanceStep === 'function') {
       consumed = Boolean(el.advanceStep());
       if (consumed && typeof el.stepText === 'function') stepText = String(el.stepText() || '').slice(0, 400);
@@ -611,10 +619,14 @@ window.addEventListener('hashchange', () => {
 // ── Unhandled navigation key bubbling ────────────────────────────────────────
 window.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Escape') return;
+  const isSpace = e.key === ' ' && _focusMode && !_lessonEl && !_testEl;
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Escape' && !isSpace) return;
   const t = e.composedPath?.()[0] || e.target;
   const tag = (t?.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'math-field' || t?.isContentEditable) return;
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'math-field' || tag === 'canvas' || t?.isContentEditable) return;
+  if (isSpace && tag === 'button') return;
+  if (_fragmentEl?.pluginElement?.ownsNavigationKeys?.(e)) return;
+  if (isSpace) { e.preventDefault(); post('key-edge', { key: 'ArrowRight' }); return; }
   post('key-edge', { key: e.key });
 });
 

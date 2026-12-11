@@ -77,23 +77,29 @@ export const PracticeTestBuilder = {
     if (opts.fresh) _bankCache.clear();
     await CourseSourceManager.init();
     const items = (await CourseSourceManager.listCatalogItems()).filter((i) => i.type === 'bank');
-    const listed = await Promise.all(items.map(async (item) => {
-      try {
-        const bank = await this.loadBankIndex(item, { fresh: !!opts.fresh });
-        if (!isPracticeBank(bank)) return null;
-        const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
-        return {
-          ...item,
-          title: bank.title,
-          questionCount: (bank.questions || []).length,
-          subject: bank.subject || item.subject,
-          grade: bank.grade ?? item.grade,
-          chapterIds,
-          chapterLabels: await this.resolveChapterLabels(bank, chapterIds),
-        };
-      } catch (e) {
-        const draft = e?.code === 'draft-content';
-        return { ...item, title: item._remoteTitle, questionCount: 0, _unreachable: true, ...(draft ? { _draft: true } : {}) };
+    const listed = new Array(items.length);
+    let cursor = 0;
+    await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        const item = items[idx];
+        try {
+          const bank = await this.loadBankIndex(item, { fresh: !!opts.fresh });
+          if (!isPracticeBank(bank)) { listed[idx] = null; continue; }
+          const chapterIds = bank.chapterIds || (bank.chapterId ? [bank.chapterId] : []);
+          listed[idx] = {
+            ...item,
+            title: bank.title,
+            questionCount: (bank.questions || []).length,
+            subject: bank.subject || item.subject,
+            grade: bank.grade ?? item.grade,
+            chapterIds,
+            chapterLabels: await this.resolveChapterLabels(bank, chapterIds),
+          };
+        } catch (e) {
+          const draft = e?.code === 'draft-content';
+          listed[idx] = { ...item, title: item._remoteTitle, questionCount: 0, _unreachable: true, ...(draft ? { _draft: true } : {}) };
+        }
       }
     }));
     return listed.filter(Boolean);

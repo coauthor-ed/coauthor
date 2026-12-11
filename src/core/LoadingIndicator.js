@@ -20,6 +20,7 @@ export const LoadingIndicator = {
   _showTimer: null,
   _el: null,
   _started: false,
+  _depth: 0,
 
   /** Idempotent — safe to call from more than one bootstrap path. */
   start() {
@@ -30,12 +31,19 @@ export const LoadingIndicator = {
   },
 
   _show() {
-    clearTimeout(this._showTimer);
-    this._showTimer = setTimeout(() => this._el?.classList.add('is-visible'), SHOW_DELAY_MS);
+    if (this._depth === 0) {
+      clearTimeout(this._showTimer);
+      this._showTimer = setTimeout(() => this._el?.classList.add('is-visible'), SHOW_DELAY_MS);
+    }
+    this._depth++;
   },
 
   _hide() {
-    clearTimeout(this._showTimer);
-    this._el?.classList.remove('is-visible');
+    if (this._depth > 0) this._depth--;
+    if (this._depth === 0) {
+      clearTimeout(this._showTimer);
+      this._showTimer = null;
+      this._el?.classList.remove('is-visible');
+    }
   },
 };

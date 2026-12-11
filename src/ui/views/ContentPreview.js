@@ -154,6 +154,8 @@ export class ContentPreview extends LitElement {
     const tag = el?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
     if (e.key === ' ' && tag === 'button') return;
+    if (tag === 'canvas' || el?.closest?.('[data-owns-keys], [role="application"]')) return;
+    if (this._mountedEl?.ownsNavigationKeys?.(e)) return;
 
     if (e.key === 'ArrowRight' || e.key === ' ') {
       e.preventDefault();

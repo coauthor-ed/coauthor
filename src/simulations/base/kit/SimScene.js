@@ -149,13 +149,6 @@ export class SimScene extends CanvasSimulation {
     const cv = this._canvas;
     const k = this._k;
     const C = this.constructor;
-    k.dpr = 1;
-    fitBackingStore(this);
-    // Re-fit when the shown box changes size (rotation, side panel, window resize).
-    if (C.HIDPI && cv && typeof ResizeObserver === 'function') {
-      k.ro = new ResizeObserver(() => { if (fitBackingStore(this) && this.colors) drawFrame(this, this._ctx); });
-      k.ro.observe(cv);
-    }
     const drag = C.DRAGGABLE ?? (this.pointerDown !== SimScene.prototype.pointerDown);
     if (drag) cv.style.touchAction = 'none';
     cv.addEventListener('pointerdown', k.onDown);
@@ -190,8 +183,6 @@ export class SimScene extends CanvasSimulation {
       cv.removeEventListener('pointerup', k.onUp);
       cv.removeEventListener('pointercancel', k.onUp);
     }
-    k.ro?.disconnect();
-    k.ro = null;
     k.mqPortrait?.removeEventListener?.('change', k.onPortrait);
     k.mqPortrait = null;
     k.timers = [];
@@ -391,37 +382,6 @@ function runTimers(scene) {
   scene.requestUiUpdate?.();
 }
 
-/**
- * Backing store = the device pixels the canvas is shown at, between 1x and
- * 2x the design size (Q-46: a 680-wide scene shown 264 px wide on a 3x phone
- * drew 1360 x 1040 = 2.9x the pixels on screen). Before layout (width 0) it
- * falls back to min(2, devicePixelRatio). Returns true when the size changed
- * (the canvas is then blank and needs a frame).
- */
-function fitBackingStore(scene) {
-  const cv = scene._canvas;
-  const C = scene.constructor;
-  const k = scene._k;
-  if (!cv || !scene._ctx) return false;
-  const real = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
-  const cap = C.HIDPI ? Math.min(2, real) : 1;
-  const shown = cv.clientWidth;
-  if (!shown && k.fitted) return false;   // hidden (display: none): keep the last fit
-  let s = cap;
-  if (C.HIDPI && shown > 0) s = Math.min(cap, Math.max(1, (shown * real) / C.WIDTH));
-  const w = Math.round(C.WIDTH * s);
-  const h = Math.round(C.HEIGHT * s);
-  if (cv.width === w && cv.height === h) { k.dpr = w / C.WIDTH; return false; }
-  // Ignore tiny jitters (a scrollbar, sub-pixel layout): only re-fit on a 4 percent change.
-  if (k.fitted && Math.abs(w - cv.width) / cv.width < 0.04) return false;
-  k.fitted = true;
-  k.dpr = w / C.WIDTH;
-  cv.width = w;
-  cv.height = h;
-  scene._ctx.setTransform(k.dpr, 0, 0, k.dpr, 0, 0);
-  return true;
-}
-
 function drawFrame(scene, ctx) {
   const C0 = scene.constructor;
   setFrame(C0.WIDTH, C0.HEIGHT);   // the full-canvas SimLook helpers paint THIS scene's frame, not the 680 x 520 default
@@ -436,7 +396,8 @@ function drawFrameInner(scene, ctx) {
   const c = scene.colors;
   const C = scene.constructor;
   const w = C.WIDTH, h = C.HEIGHT;
-  if (k.dpr !== 1) ctx.setTransform(k.dpr, 0, 0, k.dpr, 0, 0);
+  const dpr = scene._dpr || 1;
+  if (dpr !== 1) ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   ctx.save();
   if (k.shake > 0) ctx.translate(Math.sin(k.clock * 61) * k.shake, Math.cos(k.clock * 47) * k.shake * 0.6);

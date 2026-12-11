@@ -757,6 +757,25 @@ export class LessonEngine {
     return typeof el?.narrationHold === 'function' ? el.narrationHold() !== false : true;
   }
 
+  /** True when the current slide is a full-width simulation/game stage. */
+  isFullWidthStage() {
+    if (typeof this._mountedEl?.isFullWidthStage === 'function') {
+      return this._mountedEl.isFullWidthStage() === true;
+    }
+    const sim = this._blockData?.simulation;
+    return !!(sim?.fullWidth && sim.position !== 'right' && sim.position !== 'left');
+  }
+
+  /** True when the mounted slide (e.g. a full-width Canvas game, arcade
+   *  cabinet, mini-game, or scene with `static OWNS_KEYS = true`) owns
+   *  Space / Arrow keys so LessonSession does not turn the page. */
+  ownsNavigationKeys(e) {
+    const el = this._mountedEl;
+    if (!el) return false;
+    if (typeof el.ownsNavigationKeys === 'function') return !!el.ownsNavigationKeys(e);
+    return /^mini-game@/.test(String(this._blockData?.type || ''));
+  }
+
   /** Shows every staged beat of the mounted block (a question's whole card). */
   revealAllSteps() {
     const el = this._mountedEl;

@@ -1277,6 +1277,7 @@ export const comicLookStyles = css`
   :host([narr-calm]) .th-cap:has(.cx-in-lens) { opacity: 1; }
   .cx-in-lens { --cx-cap-size: 15.5px; --cx-bubble-size: 16.5px; display: flex; flex-direction: column; align-items: flex-start; max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; background: var(--comic-lens-fill); padding-bottom: 4px; }
   .cx-in-lens .cx-bubble { margin: 16px 10px 22px 12px; padding: 12px 14px 9px; }
+  .cx-in-lens .cx-bubble.think { margin-bottom: 30px; }
   /* The phone page layout's scene frame is the Lens panel too. */
   :host([data-look="comic"]) .cb-sim-wrap > .cb-stage-head { background: var(--comic-lens-rim); color: var(--comic-lens-rim-ink); border-color: var(--comic-ink); border-radius: 0; }
   :host([data-look="comic"]) .cb-sim-wrap > .cb-stage-head + .cx-stack + .sim-host-container,
@@ -1284,6 +1285,7 @@ export const comicLookStyles = css`
   /* The page layout of a tall scene on a phone: the line sits in the frame, so no band above it. */
   :host([data-look="comic"]) [class*="cb-layout-"] > .cb-sim-wrap:has(.cx-in-lens) { margin-top: 0; }
   .cb-sim-wrap > .cx-stack > .cx-in-lens { border-inline: var(--comic-ink-w) solid var(--comic-ink); }
+  .cb-sim-wrap > .cx-stack:first-child > .cx-in-lens { border-top: var(--comic-ink-w) solid var(--comic-ink); }
   /* Every step of the panel, stacked in one cell, only the one being read seen (owner r11):
      the cell is the tallest step's, so the panel never shifts between steps. */
   .cx-stack { display: grid; min-width: 0; }
@@ -1339,6 +1341,7 @@ export const comicLookStyles = css`
   .th.lbx .cx-in-lens.phone > .cx-cap { border: var(--comic-ink-w-thin) solid var(--comic-ink); }
   /* 16 px over a bubble: its speaker's tag stands 12 px above it, inside this scrolling box (r11: it was clipped). */
   .th.lbx .cx-in-lens.phone > .cx-bubble { margin: 16px 6px 22px 8px; }
+  .th.lbx .cx-in-lens.phone > .cx-bubble.think { margin-bottom: 30px; }
   /* Lettering (a key line, no box) never touches the panel (r11): a clear gap, not the caption box's overlap. */
   .th.lbx .cx-stack > .cx-in-lens:has(> .cx-title) { margin-bottom: 14px; }
   .th.lbx .cx-in-lens > .cx-title { padding: 6px 12px 2px 14px; }
@@ -1352,6 +1355,8 @@ export const comicLookStyles = css`
   .th.lbx .cx-in-lens.desk { background: none; padding: 0 5px 5px 0; max-height: calc(var(--lbx-cap-max, 30vh) + 48px); align-items: flex-start; }
   .th.lbx .cx-in-lens.desk > .cx-cap { border: var(--comic-ink-w-thin) solid var(--comic-ink); }
   .th.lbx .cx-in-lens.desk > .cx-bubble { margin: 16px 6px 22px 8px; }
+  .th.lbx .cx-in-lens.desk > .cx-bubble.think { margin-bottom: 30px; }
+  .th.lbx .cx-stack > .cx-in-lens.desk:has(> .cx-bubble.think) { margin-bottom: -32px; }
   .th.lbx .cx-stack > .cx-in-lens.desk:has(> .cx-title) { margin-bottom: 16px; }
   /* A bubble with its speaker standing beside it: the figure's feet stay off the panel. */
   .th.lbx .cx-stack > .cx-in-lens.desk:has(> .cx-said) { margin-bottom: 8px; }

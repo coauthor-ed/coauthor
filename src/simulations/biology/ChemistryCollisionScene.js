@@ -32,8 +32,8 @@ export class ChemistryCollisionScene extends ParticleSimulation {
     
     for (let i = 0; i < 40; i++) {
       this.addParticle({
-        x: Math.random() * this.canvas.width,
-        y: Math.random() * this.canvas.height,
+        x: Math.random() * this.constructor.WIDTH,
+        y: Math.random() * this.constructor.HEIGHT,
         vx: (Math.random() - 0.5) * 100,
         vy: (Math.random() - 0.5) * 100,
         r: 6,
@@ -209,8 +209,8 @@ export class ChemistryCollisionScene extends ParticleSimulation {
   }
 
   _drawOceanBackground(ctx) {
-    const w = this.canvas.width;
-    const h = this.canvas.height;
+    const w = this.constructor.WIDTH;
+    const h = this.constructor.HEIGHT;
     
     // Calculate hue based on temperature: cold (190) to hot (280)
     const hue = 190 + (this.temperature / 100) * 90;
@@ -259,8 +259,8 @@ export class ChemistryCollisionScene extends ParticleSimulation {
     ctx.fillText(`Stable molecules: ${currentStable}`, 20, 33);
 
     if (this.isSuccess) {
-      const w = this.canvas.width;
-      const h = this.canvas.height;
+      const w = this.constructor.WIDTH;
+      const h = this.constructor.HEIGHT;
       
       ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
       ctx.fillRect(0, h/2 - 40, w, 80);

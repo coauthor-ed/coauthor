@@ -221,8 +221,8 @@ export class OrganelleZoomSimulation extends CanvasSimulation {
 
   _toCanvasCoords(e) {
     const rect = this._canvas.getBoundingClientRect();
-    const scaleX = this._canvas.width / (rect.width || this._canvas.width);
-    const scaleY = this._canvas.height / (rect.height || this._canvas.height);
+    const scaleX = this.constructor.WIDTH / (rect.width || this.constructor.WIDTH);
+    const scaleY = this.constructor.HEIGHT / (rect.height || this.constructor.HEIGHT);
     return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
   }
 

@@ -2,6 +2,16 @@
 
 Notable changes to the CoAuthor web app (`coauthor-ed/coauthor`).
 
+## 2026-12-11 (sw v450)
+
+### Added
+- **Revamped home shelf (`HomeDashboard`, `shelfModel`, `src/ui/components/shelf/*`)**: Redesigned the student home screen with structured shelf tiles, covers, artwork, filter bar, and a dedicated question-bank picker (`BankPicker`).
+
+### Changed
+- **HiDPI & full-width Canvas simulations**: Added HiDPI and full-width Canvas scaling (`CanvasSimulation`, `SimScene`), yielded game keys cleanly, and fitted `fullWidth` stages across lesson, preview, and sandbox views.
+- **Comic Focus & Focus mode fixes**: Unified comic Focus behavior across `#/review`, `#/taste`, and lesson playback (`comicLook`, `content-block`, `sandboxStage`, `TasteView`), and fixed Focus mode, test session (`TestEngine`, `TestSession`), shelf/home, and loading indicator issues.
+- **Service worker**: Updated shell cache to `coauthor-shell-v450` and added the new shelf modules to `SHELL_ASSETS`.
+
 ## 2026-12-10 (sw v449)
 
 ### Added

@@ -2032,7 +2032,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     const footerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lesson-chrome-bottom')) || 0;
     // Story's diorama head strip sits above the scene (_renderSimulation).
     const sim = this._data?.simulation;
-    const stageHeadH = sim?.src && (this.isStoryMode || !sim.fullWidth || sim.title) ? 44 : 0;
+    const stageHeadH = sim?.src && (!this.isFullWidthStage() || sim.title) ? 44 : 0;
     // Focus mode on a portrait phone (Q-105): no prose shares the column, only
     // the caption band above the picture (84px, see the narrated styles).
     if (this.focusMode && this.narrated && this._isNarrowViewport && this._isPortrait) {
@@ -2051,7 +2051,15 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
    *  always proportional to its width. Never below FOCUS_FIT_MIN of the
    *  column or the scene's MIN_SCALE; past that floor the page scrolls.
    *  The width lives on the host's inline style, which no template binds. */
+  get _isFullWidthDesktopFit() {
+    return !!(this._data?.simulation?.src && this.isFullWidthStage()
+      && !this._theatreOn && !this._theatre?.isMax
+      && !this._isNarrowViewport && !this._isShortLandscape
+      && typeof window !== 'undefined');
+  }
+
   get _focusFitOn() {
+    if (this._isFullWidthDesktopFit) return true;
     return !!(this.focusMode && this.narrated && this._data?.simulation?.src
       && !this._theatreOn && !this._theatre?.isMax && !this.hasAttribute('focus-card')
       && typeof window !== 'undefined' && window.matchMedia?.(FOCUS_FIT_MQ).matches);
@@ -2094,7 +2102,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // MIN_SCALE is a desktop side-panel floor; a phone column is often below
     // it already, so it only counts where it is still reachable.
     const minW = (this._simSceneClass?.MIN_SCALE || 0) * (dims?.w || 0);
-    const floor = Math.max(full * FOCUS_FIT_MIN, minW < full ? minW : 0);
+    const floor = this._isFullWidthDesktopFit
+      ? Math.min(full, Math.max(480, minW < full ? minW : 0))
+      : Math.max(full * FOCUS_FIT_MIN, minW < full ? minW : 0);
     const de = document.documentElement;
     let w = this._focusFitApplied ? held : full;
     for (let i = 0; i < 3; i++) {
@@ -2171,7 +2181,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       // comment on wideMaxWidthPx. 1400 leaves a little margin inside the
       // lesson shell's own `min(1600px, 94vw)` cap rather than matching it
       // exactly, so a full-width game still reads as inset, not edge-to-edge.
-      wideMaxWidthPx: simulation.fullWidth ? 1400 : undefined,
+      wideMaxWidthPx: this.isFullWidthStage() ? 1400 : undefined,
     });
     // Q-57: on a phone a stacked scene takes the full column width. Fitted
     // to the height budget, a tall (portrait) design came out 238-268 px
@@ -2649,7 +2659,30 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   /** Focus mode (Q-105): an arcade game slide is a card the learner plays,
    *  shown with no caption (LessonEngine narrationPosition().card). */
   focusCard() {
-    return this._simSceneClass?.FRAME_STYLE === 'cabinet' || !!this._data?.simulation?.fullWidth || !!this._askAt?.();
+    return this._simSceneClass?.FRAME_STYLE === 'cabinet' || this.isFullWidthStage() || !!this._askAt?.();
+  }
+
+  /** True when this block is a full-width simulation/game stage (`simulation.fullWidth: true`
+   *  without a side-by-side `position: "right" | "left"` prose layout). */
+  isFullWidthStage() {
+    const sim = this._data?.simulation;
+    return !!(sim?.fullWidth && sim.position !== 'right' && sim.position !== 'left');
+  }
+
+  /**
+   * True when this block's mounted simulation/game owns keyboard input
+   * (Space / Arrow keys) so the lesson shell must not treat those keys as
+   * page-turns. Passive non-game slides return false.
+   */
+  ownsNavigationKeys(e) {
+    const sim = this._data?.simulation;
+    const fullWidth = !!(sim?.fullWidth && sim.position !== 'right' && sim.position !== 'left');
+    if (!this._scene && !fullWidth) return false;
+    const C = this._scene?.constructor || this._sceneClass || this._simSceneClass || null;
+    if (C?.OWNS_KEYS === false) return false;
+    if (typeof this._scene?.ownsKeys === 'function') return !!this._scene.ownsKeys(e);
+    if (C?.OWNS_KEYS === true) return true;
+    return fullWidth || C?.FRAME_STYLE === 'cabinet';
   }
 
   /** Focus (E-F1): any beat of this card carries a CUE anchor in its prose. */
@@ -3679,8 +3712,9 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     const leverRow = this._renderLeverRow();
     // The theatre's strip buttons (Viewing options, Full view) in the
     // scrolling-page layout too, so either look can switch back to the split.
-    // Classic's fullWidth games keep their plain title strip.
-    const thHead = this.isStoryMode || !simulation.fullWidth;
+    // Full-width games have no theatre split, so they omit the DIORAMA · LIVE
+    // strip (keeping a plain title strip only if simulation.title is set).
+    const thHead = !this.isFullWidthStage();
     const title = simulation.title?.en || simulation.title;
 
     return html`
@@ -3923,7 +3957,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // windows, no Quill). `fullWidth` games keep the plain stage: the game IS the slide.
     this._theatre.plain = !this.isStoryMode;
     this._theatre.editorial = this.look === 'plain' && !this.isStoryMode;
-    this._theatreOn = !!simulation?.src && !showImage && !simulation.fullWidth && this._theatre.wants() && !this._tallForPhoneStage();
+    this._theatreOn = !!simulation?.src && !showImage && !this.isFullWidthStage() && this._theatre.wants() && !this._tallForPhoneStage();
     if (this._theatreOn) {
       const stageW = this._theatre.stageWidth;
       this._activeImageLayout = { layout: 'theatre', widthPx: stageW };

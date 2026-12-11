@@ -447,8 +447,12 @@ export class AppShell extends LitElement {
     // LessonSession → this bar. See _setImmersive()'s comment and the
     // .session-nav-group styles above.
     EventBus.on('lesson:header-nav', (state) => {
-      this._headerNav = { ...this._headerNav, ...state };
-      this.toggleAttribute('data-lesson-nav', this._headerNav.active);
+      // Ignore late active emissions from an outgoing LessonSession after
+      // the route has already left 'lesson-session' (e.g. triggered by
+      // LessonModeManager/LookManager resets during _applyRoute).
+      if (state?.active && this._route !== 'lesson-session') return;
+      this._headerNav = { ...this._headerNav, ...state, ...(this._route !== 'lesson-session' ? { active: false } : {}) };
+      this.toggleAttribute('data-lesson-nav', !!this._headerNav.active);
       // Narrated and only listening (LessonSession _setNarrCalm): the header fades back.
       this.toggleAttribute('data-narr-calm', !!(this._headerNav.active && this._headerNav.narrated && this._headerNav.calm));
       this._updateAppbarOffset();
@@ -456,8 +460,9 @@ export class AppShell extends LitElement {
 
     // TestSession → this bar, same mechanism as lesson's own nav above.
     EventBus.on('test:header-nav', (state) => {
-      this._testNav = { ...this._testNav, ...state };
-      this.toggleAttribute('data-test-nav', this._testNav.active);
+      if (state?.active && this._route !== 'test-session') return;
+      this._testNav = { ...this._testNav, ...state, ...(this._route !== 'test-session' ? { active: false } : {}) };
+      this.toggleAttribute('data-test-nav', !!this._testNav.active);
       this._updateAppbarOffset();
     });
 
@@ -627,14 +632,18 @@ export class AppShell extends LitElement {
     }
     
     const isDirectContentRoute = ['lesson-session', 'module-dashboard', 'course-dashboard', 'test-session', 'content-preview'].includes(route);
+    // Returning to the home shelf from any lesson always opens the Study tab.
+    if (route === 'lesson-session') {
+      try { sessionStorage.setItem('coauthor.shelf.returnToStudy', '1'); } catch { /* ignore */ }
+    }
+    // Clear the course look BEFORE unforcing lessonMode so LessonModeManager
+    // sees the profile/site look's modes immediately when unforcing.
+    if (route !== 'lesson-session' && route !== 'module-dashboard' && route !== 'course-dashboard' && route !== 'test-session') LookManager.setCourse(null);
     // Only a module or a lesson can belong to a story-only module; both
     // re-force once their module JSON loads. Everywhere else, unforce.
     // A preview that asks for a mode (?mode=) keeps it: ContentPreview forces it,
     // and a repeated route event must not undo that on the same element.
     if (route !== 'lesson-session' && route !== 'module-dashboard' && !(route === 'content-preview' && params?.mode)) LessonModeManager.setForced(null);
-    // Same lifecycle for a course's own look and gamification (module JSON),
-    // and a test finds its course too (TestSession._openCourse()).
-    if (route !== 'lesson-session' && route !== 'module-dashboard' && route !== 'course-dashboard' && route !== 'test-session') LookManager.setCourse(null);
     // A session draws its own always-visible nav bar, so the floating pill
     // stops being sticky and gives the viewport back to the slide — except
     // a lesson or test session, whose own nav controls are merged into
@@ -643,11 +652,12 @@ export class AppShell extends LitElement {
     // disconnectedCallback: leaving the route synchronously here means the
     // merged controls never flash stale/enabled for a frame while the new
     // view is still loading.
-    if (route !== 'lesson-session' && this._headerNav.active) {
+    if (route !== 'lesson-session' && (this._headerNav.active || this.hasAttribute('data-lesson-nav') || this.hasAttribute('data-narr-calm'))) {
       this._headerNav = { ...this._headerNav, active: false };
       this.toggleAttribute('data-lesson-nav', false);
+      this.toggleAttribute('data-narr-calm', false);
     }
-    if (route !== 'test-session' && this._testNav.active) {
+    if (route !== 'test-session' && (this._testNav.active || this.hasAttribute('data-test-nav'))) {
       this._testNav = { ...this._testNav, active: false };
       this.toggleAttribute('data-test-nav', false);
     }
@@ -1037,7 +1047,7 @@ export class AppShell extends LitElement {
           <app-logo></app-logo>
         </h1>
         <nav>
-          ${this._headerNav.active ? html`
+          ${this._route === 'lesson-session' && this._headerNav.active ? html`
             <div class="session-nav-group" role="toolbar" aria-label="Lesson controls">
               <button
                 class="btn-3d btn-secondary btn-sm"
@@ -1057,7 +1067,7 @@ export class AppShell extends LitElement {
                    (Classic) or floating round buttons (Story) now. -->
             </div>
           ` : ''}
-          ${this._testNav.active ? html`
+          ${this._route === 'test-session' && this._testNav.active ? html`
             <div class="session-nav-group" role="toolbar" aria-label="Test controls">
               <button
                 class="btn-3d btn-secondary btn-sm"

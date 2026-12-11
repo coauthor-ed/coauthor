@@ -1152,6 +1152,16 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       }
       :host([focus-on][compact-nav]) .narr-bar .narr-check { min-height: 44px; padding: 8px 16px; margin: 0 4px 0 0; white-space: nowrap; }
     }
+
+    /* Full-width game slides in Focus mode: the bottom Focus strip already shows
+       lesson progress and nav, so collapse the top lesson header/dots to give
+       16:9 game canvases maximum stage height (keep .lesson-head sr-only for h1). */
+    :host([focus-on][game-stage]) .lesson-head {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+    :host([focus-on][game-stage]) .sticky-header { display: none; }
+    :host([focus-on][game-stage]) .content-area { padding-top: 8px; }
   `];
 
   static properties = {
@@ -1580,6 +1590,14 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     // Space on a focused button is that button's own activation.
     if (e.key === ' ' && tag === 'button') return;
 
+    // A focused canvas / interactive widget or a keyboard-owning simulation/game
+    // slide (e.g. full-width Canvas game, arcade cabinet, mini-game, or scene
+    // with `static OWNS_KEYS = true`) owns Space and Arrow keys so comic-look /
+    // Focus page-turns never hijack gameplay.
+    const isNavKey = e.key === ' ' || e.key === 'ArrowRight' || e.key === 'ArrowLeft'
+      || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+    if (isNavKey && (this._arrowOwned(e) || this._engine?.ownsNavigationKeys?.(e))) return;
+
     // Focus (pilot 2026-11-26; the comic look's only view, D54): Space is Next, as the page view did.
     if (e.key === ' ' && this._narr?.focus) {
       e.preventDefault();
@@ -1700,11 +1718,19 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       else if (this._prevBlockIndex !== null && this._prevBlockIndex !== this._currentBlockIndex) {
         this._scrollContentIntoView();
       }
+      // If the learner clicked Next/Previous to land on a keyboard-owning game
+      // slide, release focus from the nav button so pressing Space to play does
+      // not immediately re-activate Next and skip the game.
+      if (this._prevBlockIndex !== null && this._prevBlockIndex !== this._currentBlockIndex
+          && this._engine?.ownsNavigationKeys?.() && this.shadowRoot?.activeElement?.matches?.('button')) {
+        this.shadowRoot.activeElement.blur();
+      }
       this._prevBlockIndex = this._currentBlockIndex;
     } else if (changedProperties.has('_stepState') && this._narr?.focus) {
       this._focusSettle();
     }
     if (changedProperties.has('_focusOn')) this.toggleAttribute('focus-on', !!this._focusOn);
+    this.toggleAttribute('game-stage', !!this._engine?.isFullWidthStage?.());
     this._syncSideNav();
     // The comic look (or story mode) can arrive after the first block: a phone then goes into Focus.
     if ((changedProperties.has('look') || changedProperties.has('lessonMode')) && this._engine && !(this._narr && !this._narr.focus)) {
@@ -2623,13 +2649,13 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   /**
-   * The comic look in story mode: Focus is its only view, at every size
-   * (owner D54, Q-106 r4; r3 had it on phones only). The page view stays in
-   * the code for other looks; the comic look never reaches it.
+   * The comic look: Focus is its only view, at every size and in both
+   * Classic and Story modes (owner D54). The page view stays in the code
+   * for other looks; the comic look never reaches it.
    */
   _comicPhone() {
     const look = this.look || LookManager.getLook?.();
-    return look === 'comic' && !!this.isStoryMode;
+    return look === 'comic';
   }
 
   /** Comic Focus on a short landscape screen (owner r8): Home joins the strip, no floating rail. */
@@ -2749,6 +2775,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
 
   /** In place of the Focus toggle when Focus is the only view (comic, D54): the keys that turn the page. */
   _renderFocusKeys() {
+    if (this._engine?.ownsNavigationKeys?.()) return '';
     return html`<p class="focus-keys" aria-hidden="true"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd class="word">Space</kbd> turn the page</p>`;
   }
 
@@ -3000,13 +3027,14 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this._narrBlank = on;
   }
 
-  /** Does a control on this key's path own the arrow (and page) keys? A slider,
-   *  a spin box, a list, a radio group, a tab list, a grid or a menu does. */
+  /** Does a control on this key's path own the arrow (and Space/page) keys?
+   *  A canvas, application widget, slider, spin box, list, radio group, tab
+   *  list, grid or menu does. */
   _arrowOwned(e) {
     for (const node of e.composedPath()) {
       if (node === this || node === window || node === document) break;
       if (!(node instanceof Element)) continue;
-      if (node.matches('input, select, textarea, [contenteditable=""], [contenteditable="true"], [role="slider"], [role="spinbutton"], [role="listbox"], [role="radiogroup"], [role="tablist"], [role="grid"], [role="tree"], [role="menu"], [role="menubar"], [role="scrollbar"]')) return true;
+      if (node.matches('canvas, input, select, textarea, [contenteditable=""], [contenteditable="true"], [data-owns-keys], [role="application"], [role="slider"], [role="spinbutton"], [role="listbox"], [role="radiogroup"], [role="tablist"], [role="grid"], [role="tree"], [role="menu"], [role="menubar"], [role="scrollbar"]')) return true;
     }
     return false;
   }

@@ -93,10 +93,19 @@ export class CanvasSimulation extends SimulationBase {
    fontFloorFor): on a 390 phone that is about 25 design px, so check the scene's layout at 390 when you opt in. */
   static SHOWN_FONT_FLOOR = 0;
 
+  /** Crisp rendering on high-density screens and full-width stages: the backing
+   *  buffer matches the physical pixels the canvas is shown at (`shownWidth * dpr`),
+   *  clamped to [1x, 2x] the logical design size, with `ctx.setTransform(s, 0, 0, s, 0, 0)`
+   *  so subclasses keep drawing in logical `WIDTH x HEIGHT` coordinates. Re-fits
+   *  automatically on resize. Opt out with `static HIDPI = false`. */
+  static HIDPI = true;
+
   constructor(container) {
     super(container);
-    this._canvas   = null;
-    this._ctx      = null;
+    this._canvas     = null;
+    this._ctx        = null;
+    this._dpr        = 1;
+    this._backingFit = null;
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -117,8 +126,17 @@ export class CanvasSimulation extends SimulationBase {
     if (this.constructor.TOUCH_AUTO !== false) guardInteractiveCanvas(this._canvas);
 
     this._ctx = this._canvas.getContext('2d');
+    this._dpr = 1;
+    this._backingFit = { fitted: false, ro: null };
+    this._fitBackingStore();
     capCorners(this._ctx);
     const C = this.constructor;
+    if (C.HIDPI && this._canvas && typeof ResizeObserver === 'function') {
+      this._backingFit.ro = new ResizeObserver(() => {
+        if (this._fitBackingStore()) this.refreshTheme();
+      });
+      this._backingFit.ro.observe(this._canvas);
+    }
     if (Number(C.SHOWN_FONT_FLOOR) > 0) {
       const sf = this._shownFloor = { px: fontFloorFor(C, this._canvas.clientWidth), ro: null };
       installFontFloor(this._ctx, undefined, () => sf.px);
@@ -141,12 +159,49 @@ export class CanvasSimulation extends SimulationBase {
     await super.setup();
   }
 
+  /**
+   * Fit the canvas backing buffer to the physical pixels it is shown at
+   * (`shownWidth * devicePixelRatio`), clamped to [1x, 2x] logical design size.
+   * Before layout (`clientWidth === 0`), falls back to `min(2, devicePixelRatio)`.
+   * Returns true when the backing buffer resized (clearing the canvas).
+   */
+  _fitBackingStore() {
+    const cv = this._canvas;
+    const C = this.constructor;
+    if (!cv || !this._ctx) return false;
+    const state = this._backingFit || (this._backingFit = { fitted: false, ro: null });
+    const real = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
+    const shown = cv.clientWidth;
+    if (!shown && state.fitted) return false;   // hidden (display: none): keep the last fit
+    const s = C.HIDPI
+      ? (shown > 0 ? Math.min(2, Math.max(1, (shown * real) / C.WIDTH)) : Math.min(2, real))
+      : 1;
+    const w = Math.round(C.WIDTH * s);
+    const h = Math.round(C.HEIGHT * s);
+    if (cv.width === w && cv.height === h) {
+      state.fitted = true;
+      this._dpr = w / C.WIDTH;
+      if (this._dpr !== 1) this._ctx.setTransform?.(this._dpr, 0, 0, this._dpr, 0, 0);
+      return false;
+    }
+    // Ignore tiny jitters (a scrollbar, sub-pixel layout): only re-fit on a 4 percent change.
+    if (state.fitted && Math.abs(w - cv.width) / cv.width < 0.04) return false;
+    state.fitted = true;
+    this._dpr = w / C.WIDTH;
+    cv.width = w;
+    cv.height = h;
+    this._ctx.setTransform?.(this._dpr, 0, 0, this._dpr, 0, 0);
+    return true;
+  }
+
   step(dtMs) {
     if (!this.allowResume || !this._ctx) return;
+    if (this._dpr !== 1) this._ctx.setTransform?.(this._dpr, 0, 0, this._dpr, 0, 0);
     this._tick(this._ctx, dtMs / 1000);
   }
 
   destroy() {
+    this._backingFit?.ro?.disconnect();
     this._shownFloor?.ro?.disconnect();
     if (this._canvas) this._canvas.remove();
     super.destroy();   // calls pause(), disconnects observer
@@ -159,6 +214,7 @@ export class CanvasSimulation extends SimulationBase {
    */
   refreshTheme() {
     if (!this._ctx) return;
+    if (this._dpr !== 1) this._ctx.setTransform?.(this._dpr, 0, 0, this._dpr, 0, 0);
     if (this._hasStarted) {
       // Idempotent repaint of current state — advances nothing (dt=0), just
       // redraws with the freshly-reloaded this.colors. Requires _tick() to
@@ -192,4 +248,5 @@ export class CanvasSimulation extends SimulationBase {
 
   get canvas() { return this._canvas; }
   get ctx()    { return this._ctx; }
+  get dpr()    { return this._dpr; }
 }

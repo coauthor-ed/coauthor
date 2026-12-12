@@ -2,6 +2,15 @@
 
 Notable changes to the CoAuthor web app (`coauthor-ed/coauthor`).
 
+## 2026-12-12 (sw v451)
+
+### Added
+- **Opt-in completion gating for `content-block@1` simulations**: Added `simulation.requireComplete` (default `false`) and a `config.onComplete()` hook that emits `contentblock:sim-complete`, reusing the existing `isAnswered()` / `hasUnansweredQuestion()` skip-confirm funnel across `LessonSession`, `NarrationPacer`, and `#/review` (`sandboxStage.js`).
+
+### Changed
+- **Activity skip-confirm dialog & sandbox keyboard guard**: Updated the skip-confirm dialog copy in `LessonSession` to read naturally for games and activities (`"Skip This Activity?"`), synced Story mode's `Skip`/`Next` aria-label, and guarded `sandboxStage.js` key forwarding while a `<dialog>` is open.
+- **Service worker**: Updated shell cache to `coauthor-shell-v451`.
+
 ## 2026-12-11 (sw v450)
 
 ### Added

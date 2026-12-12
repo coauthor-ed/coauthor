@@ -322,6 +322,7 @@ export class NarrationPacer {
       this.bus.on('ask:answered', this._onAsk);
       this.bus.on('question:graded', this._onGraded);
       this.bus.on('minigame:solved', this._onGameSolved);
+      this.bus.on('contentblock:sim-complete', this._onGameSolved);
       this.bus.on('poe:prediction-submitted', this._onPredict);
       this.bus.on('cue:found', this._onInteract);
       this.bus.on('cue:game-solved', this._onInteract);
@@ -1352,6 +1353,7 @@ export class NarrationPacer {
       this.bus.off(SIM_BUSY, this._onSimBusy);
       this.bus.off('question:graded', this._onGraded);
       this.bus.off('minigame:solved', this._onGameSolved);
+      this.bus.off('contentblock:sim-complete', this._onGameSolved);
       this.bus.off('poe:prediction-submitted', this._onPredict);
       this.bus.off('ask:answered', this._onAsk);
       this.bus.off('cue:found', this._onInteract);

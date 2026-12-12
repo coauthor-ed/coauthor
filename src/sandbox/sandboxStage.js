@@ -619,6 +619,7 @@ window.addEventListener('hashchange', () => {
 // ── Unhandled navigation key bubbling ────────────────────────────────────────
 window.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (document.querySelector('dialog[open]')) return;
   const isSpace = e.key === ' ' && _focusMode && !_lessonEl && !_testEl;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Escape' && !isSpace) return;
   const t = e.composedPath?.()[0] || e.target;

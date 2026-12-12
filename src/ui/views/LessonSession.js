@@ -1325,6 +1325,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     EventBus.on('poe:reason-confirmed', this._blockAnsweredListener);
     EventBus.on('minigame:solved', this._blockAnsweredListener);
     EventBus.on('ask:answered', this._blockAnsweredListener);
+    EventBus.on('contentblock:sim-complete', this._blockAnsweredListener);
     EventBus.on('semantic-descriptive:tier3-complete', this._blockAnsweredListener);
 
     // AppShell's merged header bar → this session. Back/Autoplay/Previous/
@@ -1438,6 +1439,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     EventBus.off('poe:reason-confirmed', this._blockAnsweredListener);
     EventBus.off('minigame:solved', this._blockAnsweredListener);
     EventBus.off('ask:answered', this._blockAnsweredListener);
+    EventBus.off('contentblock:sim-complete', this._blockAnsweredListener);
     EventBus.off('semantic-descriptive:tier3-complete', this._blockAnsweredListener);
     this._dialogAbort?.abort();
     EventBus.off('lesson:header-action', this._headerActionListener);
@@ -2150,9 +2152,15 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       this._confirmingSkip = true;
       let ok;
       try {
+        const el = this._engine?._mountedEl;
+        const isActivity = (typeof el?.skipConfirmKind === 'function' && el.skipConfirmKind() === 'activity')
+          || el?.tagName === 'MINI-GAME-V1';
         ok = await showConfirm(
-          "You haven't answered this yet — skip it and continue?",
-          'Skip This Question?', 'OK', 'Cancel', { signal: this._dialogAbort?.signal }
+          isActivity
+            ? "You haven't finished this activity yet — skip it and continue?"
+            : "You haven't answered this yet — skip it and continue?",
+          isActivity ? 'Skip This Activity?' : 'Skip This Question?',
+          'OK', 'Cancel', { signal: this._dialogAbort?.signal }
         );
       } finally {
         this._confirmingSkip = false;
@@ -3498,7 +3506,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     const willSkip = canCheck || compositeUnanswered;
     const last = this._isLastStop();
     if (this._narrOn && this._narr) return this._renderNarrBar(canCheck, panelCheck);
-    if (this.isStoryMode) return this._renderTurnNav(canCheck, last);
+    if (this.isStoryMode) return this._renderTurnNav(canCheck, last, willSkip);
     return html`
       <div class="action-bar" role="toolbar" aria-label="Lesson navigation">
         ${this._renderFocusOffer()}
@@ -3573,7 +3581,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    * (_flipPage) only ever transforms #block-container, never an ancestor.
    * Same measured --lesson-chrome-bottom as Classic's bar.
    */
-  _renderTurnNav(canCheck, last) {
+  _renderTurnNav(canCheck, last, willSkip = canCheck) {
     const { step = 0, steps = 1 } = this._stepState || {};
     return html`
       <p class="turn-hint" aria-hidden="true"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> turn the page</p>
@@ -3596,7 +3604,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
           class="roundbtn next ${last ? 'finish' : ''}"
           @click="${this._handleNext}"
           ?disabled="${this._stepState?.canGoForward === false}"
-          aria-label="${last ? 'Finish lesson' : canCheck ? 'Skip' : 'Next'}"
+          aria-label="${last ? 'Finish lesson' : willSkip ? 'Skip' : 'Next'}"
         >${last ? (this.gamified ? iconStar(true) : iconCheck) : iconArrowRight}</button>
       </div>
     `;

@@ -50,9 +50,12 @@ import { comicLookStyles, comicOn, renderComicPage, renderComicStrip, comicInPla
 /**
  * A basic content block that renders markdown payload data.
  * Supports an optional `image` field: { src, alt, caption, position? }
- * Supports an optional `simulation` field: { src, position? } — `src` is a
+ * Supports an optional `simulation` field: { src, position?, requireComplete? } — `src` is a
  * bundle-relative (or root-absolute, for an engine-bundled generic scene)
  * path to the scene's own .js module, resolved the same way `image.src` is.
+ * When `simulation.requireComplete` is true (default false), `isAnswered()` stays
+ * false until the mounted simulation invokes `config.onComplete()`, gating Next
+ * through the same skip-confirm funnel as `mini-game@1`.
  * position: "right" (default) | "left" | "above" | "below"
  * Sim worlds (Q-135c S3), all optional: `simulation.world: "<id>"` (start world),
  * `simulation.worlds: true | ["<id>", ...]` (the world lever), `simulation.breakIt:
@@ -1157,6 +1160,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._scene = null;
     this._sceneClass = null;
     this._sceneHost = null; // the #sim-canvas-host element _scene is currently mounted into
+    this._simCompleted = false;
     // Sim worlds (Q-135c S3): simulation.world / worlds (the lever) / breakIt. Field shapes and
     // behaviour: core/components/thinking/simWorlds.js header.
     this._worlds = new SimWorldsHost(this, {
@@ -1745,6 +1749,14 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         // The course field guide and the learner's saved collection (games; see CollectionService).
         fieldGuide: () => guide,
         collection,
+        onComplete: () => {
+          if (this._sceneHost !== host || this._simCompleted) return;
+          this._simCompleted = true;
+          EventBus.emit('contentblock:sim-complete', {
+            blockId: this._data?.id ?? null,
+            src: this._data?.simulation?.src ?? null,
+          });
+        },
       });
       this._scene.requestUiUpdate = () => this.requestUpdate();
       this._scene.allowResume = true;
@@ -1818,6 +1830,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     }
     this._data = data;
     this._ctx = ctx || null;
+    this._simCompleted = false;
     this._worlds.setSimulation(data.simulation);
     this._whatIf.setData(data);
     // Lesson and preview only: a test never mounts content blocks, and the grid is not shown there.
@@ -3445,12 +3458,21 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
 
   /**
    * Optional plugin-contract method (LessonEngine.hasUnansweredQuestion,
-   * narrationPosition): false only while the current beat is an `ask` the
-   * learner has not tapped, so the shell confirms before skipping it and
-   * narration holds there like a prompt. Every ordinary slide stays true.
+   * narrationPosition): false while an opted-in `simulation.requireComplete`
+   * game has not yet called `onComplete()`, or while the current beat is an
+   * `ask` the learner has not tapped, so the shell confirms before skipping it
+   * and narration holds there like a prompt. Every ordinary slide stays true.
    */
   isAnswered() {
+    if (this._data?.simulation?.requireComplete && !this._simCompleted) return false;
     return !this._askAt() || this._askAnswered();
+  }
+
+  /** Distinguishes an incomplete simulation activity from an unanswered ask beat for skip-confirm copy. */
+  skipConfirmKind() {
+    if (this._askAt() && !this._askAnswered()) return 'question';
+    if (this._data?.simulation?.requireComplete && !this._simCompleted) return 'activity';
+    return 'question';
   }
 
   /**

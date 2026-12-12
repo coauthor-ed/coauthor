@@ -2,6 +2,16 @@
 
 Notable changes to the CoAuthor web app (`coauthor-ed/coauthor`).
 
+## 2026-12-12 (sw v453)
+
+### Fixed
+- **Full-width simulation sizing in phone landscape mode (`content-block@1`)**: Enabled `_focusFit()` for `simulation.fullWidth` stages on short-landscape viewports (with a 240 px width floor and tightened short-landscape vertical margin/gap) so full-width cold opens and games fit completely inside the viewport without scrolling.
+- **Offline caching of simulation-referenced narration audio and media (`OfflinePrefetcher`)**: Extended `parseModule()` and `Run.module()` to discover bundle-relative `media|audio|narration/...` image and audio paths referenced in course simulation modules and prefetch them through the service worker so voiced character narration works offline.
+- **Overlapping simulation/audio race on rapid re-renders (`LessonEngine`, `content-block@1`)**: Added `_destroyed` and `_renderSeq` guards around `LessonEngine.init()` / `_render()` / `destroy()` and pre-mount host/connection checks in `content-block._mountSimulation()` so concurrent renders can never stack two blocks or play overlapping voice tracks.
+
+### Changed
+- **Service worker**: Updated shell cache to `coauthor-shell-v453`.
+
 ## 2026-12-12 (sw v451)
 
 ### Added

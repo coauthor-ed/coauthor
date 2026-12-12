@@ -1126,8 +1126,13 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       :host([narrated]) [class*="cb-layout-"] > .cb-image-wrap { margin-top: 84px; }
     }
     /* A short landscape phone: the narration strip takes the bottom, so the
-       theatre fits above it (its 320px floor would slide under the strip). */
+       theatre fits above it (its 320px floor would slide under the strip).
+       Full-width game/cold-open stages drop excess vertical margin/gap so
+       _focusFit() gives the canvas maximum height. */
     @media (max-height: 600px) and (orientation: landscape) {
+      :host([full-width-stage]) { margin-bottom: 0; }
+      :host([full-width-stage]) .cb-layout-below,
+      :host([full-width-stage]) .cb-layout-above { gap: 4px; }
       :host([narrated]) .th {
         min-height: 0;
         height: calc(100dvh - var(--lesson-sticky-header-h, 0px) - var(--lesson-chrome-bottom, 0px) - 16px);
@@ -1409,6 +1414,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // Story's bubble is one reused element; replay its entrance on each new
     // beat (Lit keeps the node, so a CSS animation would otherwise run once).
     this.toggleAttribute('fit-scene', this._fitPortrait);
+    this.toggleAttribute('full-width-stage', this.isFullWidthStage());
     if (this._fitPortrait) {
       // The narration's height sets the scene's height, which can rewrap the
       // narration: at some viewport sizes the two never agree and this used to
@@ -1735,6 +1741,12 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
         GlossaryService.load(bundleId), readsGuide ? CollectionService.loadGuide(bundleId) : null, CollectionService.load(bundleId),
         SimulationLoader.markHost(host, bundleId),
       ]);
+      if (this._sceneHost !== host || !this.isConnected) return;
+      if (this._scene) {
+        this._scene.stop && this._scene.stop();
+        this._scene.destroy();
+        this._scene = null;
+      }
       this._scene = new SceneClass(host, {
         isPortrait: this._isPortrait,
         // This block sized the panel from the viewport's orientation, so a
@@ -1761,7 +1773,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       this._scene.requestUiUpdate = () => this.requestUpdate();
       this._scene.allowResume = true;
       await this._scene.setup();
-      if (this._sceneHost !== host) {
+      if (this._sceneHost !== host || !this.isConnected) {
         // Moved on again during setup() itself — tear down what we just
         // built rather than leaving it running against a detached host.
         this._scene.stop && this._scene.stop();
@@ -2067,7 +2079,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
   get _isFullWidthDesktopFit() {
     return !!(this._data?.simulation?.src && this.isFullWidthStage()
       && !this._theatreOn && !this._theatre?.isMax
-      && !this._isNarrowViewport && !this._isShortLandscape
+      && !this._isNarrowViewport
       && typeof window !== 'undefined');
   }
 
@@ -2116,7 +2128,7 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     // it already, so it only counts where it is still reachable.
     const minW = (this._simSceneClass?.MIN_SCALE || 0) * (dims?.w || 0);
     const floor = this._isFullWidthDesktopFit
-      ? Math.min(full, Math.max(480, minW < full ? minW : 0))
+      ? Math.min(full, this._isShortLandscape ? 240 : Math.max(480, minW < full ? minW : 0))
       : Math.max(full * FOCUS_FIT_MIN, minW < full ? minW : 0);
     const de = document.documentElement;
     let w = this._focusFitApplied ? held : full;

@@ -60,6 +60,8 @@ export class LessonEngine {
     this._currentIndex = 0;         // linear mode
     this._currentNodeId = null;     // flow mode
     this._mountedEl = null;
+    this._destroyed = false;
+    this._renderSeq = 0;
     this._saveTimer = null;
     this._startTime = Date.now();
     // Total active time on this lesson across visits (core/activeClock.js);
@@ -205,6 +207,7 @@ export class LessonEngine {
     } finally {
       EventBus.emit('content:loading', { loading: false });
     }
+    if (this._destroyed) return;
 
     if (!this.lessonData) {
       this.container.innerHTML = '<p role="alert">Lesson data is empty.</p>';
@@ -1010,6 +1013,7 @@ export class LessonEngine {
     } finally {
       EventBus.emit('content:loading', { loading: false });
     }
+    if (this._destroyed) return;
     const blocks = detourBlocksOf(data);
     this._pendingFork = null;
     if (!blocks.length) {
@@ -1149,6 +1153,8 @@ export class LessonEngine {
   // ── Rendering ────────────────────────────────────────────────────────────────
 
   async _render() {
+    if (this._destroyed) return;
+    const seq = ++this._renderSeq;
     // Narrated: a scene's control values survive leaving and coming back
     // (optional getState()/setState(), feature-detected by the block).
     if (this._narrated && this._mode === 'linear' && !this._mountedInDetour && typeof this._mountedEl?.sceneState === 'function') {
@@ -1217,6 +1223,7 @@ export class LessonEngine {
       }
     }
 
+    if (this._destroyed || seq !== this._renderSeq) return;
     if (!blockData) {
       // A draft-status block (see ContentLoader.js) isn't a load failure —
       // it's the review pipeline correctly withholding unpublished content.
@@ -1290,6 +1297,9 @@ export class LessonEngine {
       // block through the synchronous advanceStep/retreatStep/stepState
       // contract; an async init() would report steps:0 on the first frame.
       this._blockData = await hydrateProseRefs(blockData.data ?? blockData, this._bundleId, blockData.type);
+      if (this._destroyed || seq !== this._renderSeq) return;
+      // Clear again right before mount so two concurrent renders can never stack two blocks in container.
+      this.container.innerHTML = '';
       const boundary = mountPlugin(blockData.type, this._blockData, this.container, ctx);
       this._mountedEl = boundary?.firstElementChild ?? null;
       if (replay) this._replayAnswered(this._mountedEl, replay, mount);
@@ -1743,6 +1753,8 @@ export class LessonEngine {
   }
 
   destroy() {
+    this._destroyed = true;
+    this._renderSeq++;
     if (this._gradedListener) EventBus.off('question:graded', this._gradedListener);
     if (this._predictionListener) EventBus.off('poe:prediction-submitted', this._predictionListener);
     if (this._holdAskListener) { EventBus.off('lesson:explanation-hold?', this._holdAskListener); EventBus.emit('lesson:explanation-hold', { hold: false }); }
@@ -1750,5 +1762,6 @@ export class LessonEngine {
     this._clearAutoTimer();
     document.removeEventListener('visibilitychange', this._visibilityListener);
     this.container.innerHTML = '';
+    this._mountedEl = null;
   }
 }

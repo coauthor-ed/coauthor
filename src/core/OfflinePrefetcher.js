@@ -85,6 +85,9 @@ const STATIC_IMPORT_RE = /\b(?:import|export)\s*(?:[\w*${}\s,]*?\s*from\s*)?["']
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*(?:\/\*[^*]*\*\/\s*)?["']([^"'\n]+)["']\s*\)(?!\s*\.\s*[A-Z])/g;
 // new URL('./x.png', import.meta.url)
 const META_URL_RE = /new\s+URL\(\s*["']([^"'\n]+)["']\s*,\s*import\.meta\.url\s*\)/g;
+// Bundle-relative media paths passed to hostConfig.resolveMedia() in course
+// simulation modules (e.g. sprite sheets and character voiceover MP3s).
+const BUNDLE_MEDIA_RE = /["']((?:media|audio|narration)\/[^\s"'<>`]+\.(?:png|jpe?g|webp|gif|svg|avif|mp3|m4a|aac|ogg|oga|opus|wav|weba))["']/gi;
 
 // Never pulled in by a crawl: large optional libraries only a few
 // authoring or AI features use, far too heavy to fetch speculatively.
@@ -100,6 +103,8 @@ const KATEX_FONTS = [
 ];
 
 const APP_ROOT = appUrl('');
+const SRC_ROOT = appUrl('src/');
+const VENDOR_ROOT = appUrl('vendor/');
 const MATHLIVE_URL = appUrl('vendor/mathlive.js');
 const MATHLIVE_CONFIG_URL = appUrl('src/core/mathliveConfig.js');
 const MATH_RENDERER_URL = appUrl('src/core/components/MathRenderer.js');
@@ -307,7 +312,12 @@ function parseModule(url, text) {
     // new URL('./', import.meta.url) is a module's own folder (a base for later joins), not a file.
     if (asset && !MODULE_RE.test(asset) && !new URL(asset).pathname.endsWith('/')) assets.push(asset);
   }
-  return { deps, assets, math };
+  const mediaRefs = [];
+  const seenMedia = new Set();
+  for (const m of code.matchAll(BUNDLE_MEDIA_RE)) {
+    if (!seenMedia.has(m[1])) { seenMedia.add(m[1]); mediaRefs.push(m[1]); }
+  }
+  return { deps, assets, mediaRefs, math };
 }
 
 // ---- cache-only probing (OfflineAvailability) ----
@@ -374,7 +384,7 @@ class Run {
       if (!url) return;
       if (/\.json$/i.test(ref)) this.add(this.json(url, bundleId));
       else if (/\.md$/i.test(ref)) this.add(this.text(url));
-      else if (MODULE_RE.test(ref)) { this.roots.add(absolute(url)); this.add(this.module(url)); }
+      else if (MODULE_RE.test(ref)) { this.roots.add(absolute(url)); this.add(this.module(url, bundleId)); }
       else if (AUDIO_RE.test(ref)) this.add(this.audio(url));
       else this.add(this.w(url, PRIO_MEDIA));
       return;
@@ -433,7 +443,7 @@ class Run {
   }
 
   /** Fetches a module and, from its source text, everything it imports. */
-  async module(url) {
+  async module(url, bundleId = null) {
     url = absolute(url);
     if (!url || this.modules.has(url) || this.modules.size >= this.maxModules || isDenied(url)) return;
     this.modules.add(url);
@@ -448,8 +458,19 @@ class Run {
       parsedModules.set(url, info);
     }
     if (info.math) this.math = true;
-    for (const dep of info.deps) this.add(this.module(dep));
-    for (const asset of info.assets) this.add(this.w(asset, PRIO_MEDIA));
+    for (const dep of info.deps) this.add(this.module(dep, bundleId));
+    for (const asset of info.assets) {
+      if (AUDIO_RE.test(new URL(asset).pathname)) this.add(this.audio(asset));
+      else this.add(this.w(asset, PRIO_MEDIA));
+    }
+    if (bundleId && info.mediaRefs?.length && !url.startsWith(SRC_ROOT) && !url.startsWith(VENDOR_ROOT)) {
+      for (const ref of info.mediaRefs) {
+        const asset = refToUrl(ref, bundleId);
+        if (!asset) continue;
+        if (AUDIO_RE.test(ref)) this.add(this.audio(asset));
+        else this.add(this.w(asset, PRIO_MEDIA));
+      }
+    }
   }
 
   async plugins() {
@@ -768,7 +789,7 @@ export const OfflinePrefetcher = {
         }
         if (typeof ch.element === 'string') {
           const el = refToUrl(ch.element, cast.bundleId);
-          if (el) run.add(run.module(el));
+          if (el) run.add(run.module(el, cast.bundleId));
         }
       }
       await run.settle();

@@ -43,7 +43,7 @@ import { readShowcase, deriveFacts, syllabusAlignment, INDEPENDENCE_NOTE } from 
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(HERE, '..', '..');
-const DEFAULT_FOLDERS = ['cbse-grade9-science', 'cbse-grade9-science-advanced', 'cbse-grade9-maths', 'cbse-grade9-maths-advanced', 'cbse-grade9-sst', 'college-epidemiology', 'flame-and-seed', 'meaning-map'];
+const DEFAULT_FOLDERS = ['cbse-grade9-science', 'cbse-grade9-science-advanced', 'cbse-grade9-maths', 'cbse-grade9-maths-advanced', 'cbse-grade9-sst', 'college-epidemiology', 'flame-and-seed', 'meaning-map', 'curiosity-arcade'];
 
 // ---------- args ----------
 const args = process.argv.slice(2);

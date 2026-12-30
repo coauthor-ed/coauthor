@@ -6,9 +6,9 @@ import { bundleEvents } from './metacog/museum.js';
  * P-086). Read only: the record is computed from calibrationEvents on read.
  *
  *   catalog(bundleId?)              -> Promise<Map>  id -> { label, subject }
- *        kit lists (engine copy of content-repo-template/docs/*.json, when the
- *        engine serves it) first, then the bundle's misconceptions.json. Any
- *        file missing is skipped; labels then fall back to the id as words.
+ *        shipped engine lists (registry/misconceptions/*.json) first, then the
+ *        bundle's misconceptions.json. Any file missing is skipped; labels then
+ *        fall back to the id as words.
  *   events(profileId)               -> Promise<rows>  one profile, all bundles
  *   forBundle(profileId, bundleId)  -> Promise<card|null>  ideasCard() of one bundle
  *   forParent(profileId)            -> Promise<Array>  parentIdeas(), all subjects
@@ -32,7 +32,7 @@ async function getJson(url) {
 function kitLists() {
   if (!_kit) {
     _kit = Promise.all(KIT.map(async ([subject, f]) => ({
-      subject, raw: await getJson(new URL(`../../content-repo-template/docs/${f}`, import.meta.url).href),
+      subject, raw: await getJson(new URL(`../../registry/misconceptions/${f}`, import.meta.url).href),
     })));
   }
   return _kit;

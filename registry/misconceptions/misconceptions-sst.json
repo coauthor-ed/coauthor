@@ -1,0 +1,775 @@
+{
+  "version": "2026-12-15",
+  "status": "provisional",
+  "note": "Drafted from well documented social-science teaching notes on CBSE class 9-10 topics, no teacher review. Revised from real misconception tags in answers: ids that never fire get merged. Do not add an id without a real wrong belief it names. card = the museum theory card (title + what retired it).",
+  "ids": [
+    {
+      "id": "all-deserts-are-hot",
+      "topic": "geography",
+      "en": "All deserts are hot and sandy",
+      "example": "Sahara as the only desert",
+      "card": {
+        "title": "Hot-sand desert",
+        "killedBy": "The Gobi and Antarctica are deserts because they get very little rain, and they are cold."
+      }
+    },
+    {
+      "id": "height-means-snow-only",
+      "topic": "geography",
+      "en": "High mountains are snowy only because they are high",
+      "example": "Himalaya snow",
+      "card": {
+        "title": "Height-is-snow idea",
+        "killedBy": "Air gets cooler with height, but snow also needs moisture, so some high places stay dry."
+      }
+    },
+    {
+      "id": "equator-is-hottest-always",
+      "topic": "geography",
+      "en": "Places on the equator are always the hottest",
+      "example": "Equator drawn as a red line",
+      "card": {
+        "title": "Equator-heat rule",
+        "killedBy": "Height and sea nearby change temperature; equatorial mountains can be cold."
+      }
+    },
+    {
+      "id": "rivers-flow-south",
+      "topic": "geography",
+      "en": "Rivers always flow from north to south",
+      "example": "Map with north on top",
+      "card": {
+        "title": "North-to-south rivers",
+        "killedBy": "Rivers flow downhill; the Ganga flows east and many Indian rivers flow west."
+      }
+    },
+    {
+      "id": "weather-is-climate",
+      "topic": "geography",
+      "en": "Weather and climate are the same",
+      "example": "Hot day means hot climate",
+      "card": {
+        "title": "Weather-is-climate idea",
+        "killedBy": "Weather is today; climate is the pattern over thirty years or more."
+      }
+    },
+    {
+      "id": "monsoon-is-just-rain",
+      "topic": "geography",
+      "en": "The monsoon is only a heavy rain",
+      "example": "Rain season",
+      "card": {
+        "title": "Monsoon-is-rain idea",
+        "killedBy": "The monsoon is a seasonal reversal of wind, and the rain is one result."
+      }
+    },
+    {
+      "id": "india-is-all-tropical-same",
+      "topic": "geography",
+      "en": "All of India has the same climate",
+      "example": "One map shows one colour",
+      "card": {
+        "title": "Same-climate-India idea",
+        "killedBy": "India has desert, mountain and wet coast climates in different parts."
+      }
+    },
+    {
+      "id": "earth-flat-map-true",
+      "topic": "geography",
+      "en": "Flat maps show true sizes of countries",
+      "example": "Greenland looks as big as Africa",
+      "card": {
+        "title": "Flat-map-size idea",
+        "killedBy": "A sphere cannot be flattened without stretching, so Greenland is much smaller than Africa."
+      }
+    },
+    {
+      "id": "more-people-always-poverty",
+      "topic": "economics",
+      "en": "A country with more people is always poorer",
+      "example": "Population and poverty",
+      "card": {
+        "title": "More-people-poorer idea",
+        "killedBy": "Many large-population countries have grown fast; what matters is skills, jobs and use of resources."
+      }
+    },
+    {
+      "id": "money-is-wealth",
+      "topic": "economics",
+      "en": "Money alone is the wealth of a country",
+      "example": "Printing more money",
+      "card": {
+        "title": "Money-is-wealth idea",
+        "killedBy": "Printing more money without more goods only raises prices."
+      }
+    },
+    {
+      "id": "more-gdp-means-happier",
+      "topic": "economics",
+      "en": "Higher national income always means everyone is better off",
+      "example": "Per-capita income",
+      "card": {
+        "title": "Income-equals-wellbeing idea",
+        "killedBy": "Averages hide inequality; health and schooling also matter."
+      }
+    },
+    {
+      "id": "all-development-is-same",
+      "topic": "economics",
+      "en": "Development means the same for everyone",
+      "example": "Cars for all",
+      "card": {
+        "title": "Single-meaning development",
+        "killedBy": "Different people want different goals, such as jobs, safety or a clean river."
+      }
+    },
+    {
+      "id": "imports-always-bad",
+      "topic": "economics",
+      "en": "Importing goods is always bad for a country",
+      "example": "Buy local only",
+      "card": {
+        "title": "Imports-are-bad idea",
+        "killedBy": "Countries trade because each makes some goods better or cheaper."
+      }
+    },
+    {
+      "id": "prices-set-by-sellers-only",
+      "topic": "economics",
+      "en": "Sellers alone decide the price",
+      "example": "Shopkeeper sets the rate",
+      "card": {
+        "title": "Seller-price idea",
+        "killedBy": "Demand and supply together push the price up or down."
+      }
+    },
+    {
+      "id": "more-supply-raises-price",
+      "topic": "economics",
+      "en": "More stock left unsold pushes the price up instead of down",
+      "example": "18 kg offered vs 6 kg wanted -> price rises above Rs 150",
+      "card": {
+        "title": "More-stock-higher-price idea",
+        "killedBy": "When sellers bring more than buyers want, unsold stock stays on the stall until sellers lower the price."
+      }
+    },
+    {
+      "id": "equilibrium-adds-both-sides",
+      "topic": "economics",
+      "en": "Equilibrium quantity or a market gap is found by adding quantity demanded and quantity supplied",
+      "example": "12 kg wanted and 12 kg offered -> 24 kg equilibrium quantity",
+      "card": {
+        "title": "Add-both-sides quantity idea",
+        "killedBy": "The same 12 kg passes from sellers to buyers at equilibrium, and a surplus or shortage is the difference between the two quantities."
+      }
+    },
+    {
+      "id": "surplus-shortage-reversed",
+      "topic": "economics",
+      "en": "Confusing surplus and shortage, or thinking a shortage lowers the price and a surplus raises it",
+      "example": "Low price shortage -> price falls further",
+      "card": {
+        "title": "Swapped surplus and shortage",
+        "killedBy": "Surplus means extra unsold stock so sellers cut the price; shortage means buyers cannot get enough so they bid the price up."
+      }
+    },
+    {
+      "id": "forests-only-for-wood",
+      "topic": "geography",
+      "en": "Forests are useful only for wood",
+      "example": "Cutting trees for timber",
+      "card": {
+        "title": "Wood-only forests",
+        "killedBy": "Forests hold soil, rain, medicines and homes for people and animals."
+      }
+    },
+    {
+      "id": "natural-resources-never-end",
+      "topic": "geography",
+      "en": "Natural resources will never run out",
+      "example": "Unlimited water",
+      "card": {
+        "title": "Endless-resource idea",
+        "killedBy": "Coal and groundwater are used faster than they form."
+      }
+    },
+    {
+      "id": "events-have-one-cause",
+      "topic": "history",
+      "en": "A war has one cause, such as one assassination",
+      "example": "Spark of the First World War",
+      "card": {
+        "title": "Single-cause history",
+        "killedBy": "Alliances, rivalry and empires built up pressure over years, so the spark was one cause among many."
+      }
+    },
+    {
+      "id": "history-is-just-dates-and-kings",
+      "topic": "history",
+      "en": "History is only dates, kings and battles",
+      "example": "Memorising rulers",
+      "card": {
+        "title": "Kings-only history",
+        "killedBy": "Farmers, workers and women shaped events too, and sources about them exist."
+      }
+    },
+    {
+      "id": "past-people-were-simple",
+      "topic": "history",
+      "en": "People in the past were less clever than us",
+      "example": "Old tools look crude",
+      "card": {
+        "title": "Simple-ancestors idea",
+        "killedBy": "Ancient people built cities, calendars and water systems with the knowledge they had."
+      }
+    },
+    {
+      "id": "one-source-tells-the-truth",
+      "topic": "history",
+      "en": "One old book tells the whole true story",
+      "example": "Single chronicle",
+      "card": {
+        "title": "One-source idea",
+        "killedBy": "Different sources give different views; historians compare them."
+      }
+    },
+    {
+      "id": "revolution-is-a-day",
+      "topic": "history",
+      "en": "A revolution happens on one day",
+      "example": "Storming of the Bastille",
+      "card": {
+        "title": "One-day revolution",
+        "killedBy": "The French Revolution unfolded over about ten years."
+      }
+    },
+    {
+      "id": "independence-by-one-leader",
+      "topic": "history",
+      "en": "India won freedom through one leader alone",
+      "example": "Gandhi alone",
+      "card": {
+        "title": "Lone-leader history",
+        "killedBy": "Many movements, leaders and ordinary people took part over decades."
+      }
+    },
+    {
+      "id": "democracy-is-just-voting",
+      "topic": "civics",
+      "en": "Democracy only means voting once in five years",
+      "example": "Election day only",
+      "card": {
+        "title": "Voting-only democracy",
+        "killedBy": "Rights, free press and courts keep power in check between elections."
+      }
+    },
+    {
+      "id": "majority-always-right",
+      "topic": "civics",
+      "en": "The majority is always right in a democracy",
+      "example": "51 percent vote",
+      "card": {
+        "title": "Majority-is-right idea",
+        "killedBy": "Rights of minorities are protected even if most vote otherwise."
+      }
+    },
+    {
+      "id": "rights-mean-no-duties",
+      "topic": "civics",
+      "en": "Having rights means no duties",
+      "example": "Rights only",
+      "card": {
+        "title": "Rights-without-duties idea",
+        "killedBy": "Your rights depend on others respecting them, so they come with duties."
+      }
+    },
+    {
+      "id": "constitution-is-a-law-list",
+      "topic": "civics",
+      "en": "The Constitution is just a list of laws",
+      "example": "Book of laws",
+      "card": {
+        "title": "Law-list idea",
+        "killedBy": "It sets up the rules for making laws and limits on those who rule."
+      }
+    },
+    {
+      "id": "government-is-one-body",
+      "topic": "civics",
+      "en": "The government means one person or office",
+      "example": "Prime Minister is the government",
+      "card": {
+        "title": "One-body government idea",
+        "killedBy": "Government has the legislature, executive and judiciary with separate roles."
+      }
+    },
+    {
+      "id": "secular-means-anti-religion",
+      "topic": "civics",
+      "en": "Secular means being against religion",
+      "example": "No religion state",
+      "card": {
+        "title": "Anti-religion secularism",
+        "killedBy": "A secular state treats all religions alike and has no state religion."
+      }
+    },
+    {
+      "id": "fences-protect-forests-best",
+      "topic": "geography",
+      "en": "Only fences and guards can protect a forest; local people only harm it",
+      "example": "Keep villagers out and the forest will be safe",
+      "card": {
+        "title": "Fence-only forest",
+        "killedBy": "Community-managed forests, such as sacred groves and village forest councils, have often stayed healthier than fenced-off ones."
+      }
+    },
+    {
+      "id": "mountain-cold-from-latitude",
+      "topic": "geography",
+      "en": "A mountain is cold only because it lies near the poles",
+      "example": "The Himalaya is cold because it is far north",
+      "card": {
+        "title": "Near-the-poles mountain",
+        "killedBy": "The Himalaya lies in the subtropics, far from the poles. Its high slopes are cold because air gets colder with height."
+      }
+    },
+    {
+      "id": "cold-land-grows-conifers",
+      "topic": "geography",
+      "en": "Every cold place grows conifer forest",
+      "example": "The Gobi must be coniferous forest because its winters freeze",
+      "card": {
+        "title": "Cold-means-conifers idea",
+        "killedBy": "The tundra is cold, but its soil stays frozen; the Gobi is cold, but too dry. Conifers need soil that thaws and enough rain."
+      }
+    },
+    {
+      "id": "energy-cycles-like-nutrients",
+      "topic": "geography",
+      "en": "Energy returns to the soil and is reused by plants, just like nutrients",
+      "example": "Dead leaves give energy back to roots",
+      "card": {
+        "title": "Recycling-energy idea",
+        "killedBy": "Fungi and bacteria return nutrients to the soil for roots to reuse, but living things lose energy as heat, so new energy must arrive as sunlight every day."
+      }
+    },
+    {
+      "id": "same-rupees-same-power",
+      "topic": "personal-finances",
+      "en": "Assumed that keeping the same number of rupees in cash preserves the ability to buy the same item a year later, ignoring rising prices",
+      "example": "\u20b91,000 in a gullak still buys a \u20b91,000 school bag a year later even at 6% inflation",
+      "card": {
+        "title": "Same rupees always buy the same thing",
+        "killedBy": "At 6% yearly price rise, the bag climbs to \u20b91,060 while the gullak stays at \u20b91,000, leaving a \u20b960 shortfall."
+      }
+    },
+    {
+      "id": "old-stock-gets-cheaper",
+      "topic": "personal-finances",
+      "en": "Assumed general shop prices fall over a year to clear old stock, confusing clearance discounts with economy-wide inflation",
+      "example": "A \u20b91,000 bag drops below \u20b91,000 after a year so Meera gets change back",
+      "card": {
+        "title": "Shop items always get cheaper after a year",
+        "killedBy": "When general prices rise by 6% a year, replacement stock costs \u20b91,060 instead of dropping below \u20b91,000."
+      }
+    },
+    {
+      "id": "cash-grows-with-prices",
+      "topic": "personal-finances",
+      "en": "Assumed idle cash kept aside in a gullak automatically grows in step with rising prices",
+      "example": "\u20b91,000 in a gullak becomes \u20b91,060 when prices rise by 6%",
+      "card": {
+        "title": "Idle cash grows along with prices",
+        "killedBy": "A sealed gullak pays 0% interest, so \u20b91,000 stays \u20b91,000 while prices climb."
+      }
+    },
+    {
+      "id": "inflation-shrinks-rupees",
+      "topic": "personal-finances",
+      "en": "Assumed rising prices physically reduce the number of rupees inside a gullak, confusing falling purchasing power with missing money",
+      "example": "At 10% inflation, \u20b9100 disappears from the \u20b91,000 gullak leaving \u20b9900",
+      "card": {
+        "title": "Inflation takes coins out of the gullak",
+        "killedBy": "All \u20b91,000 in coins remain inside the gullak; what shrinks is the share of the \u20b91,100 bag those coins can buy."
+      }
+    },
+    {
+      "id": "time-scales-linearly",
+      "topic": "personal-finances",
+      "en": "Assumed savings under compound interest scale linearly with years invested (e.g. 30 years yields 75% of 40 years, or 2 years at 10% adds flat 20%)",
+      "example": "Dhruv saves for 30 of Bhavisha's 40 years at 7%, so he should end up with 75% of her total",
+      "card": {
+        "title": "Saving for 75% of the years gives 75% of the money",
+        "killedBy": "At 7% yearly compounding, 30 years yields \u20b994,461 \u2014 only 47% (less than half) of 40 years' \u20b91,99,635."
+      }
+    },
+    {
+      "id": "gap-equals-missed-deposits",
+      "topic": "personal-finances",
+      "en": "Assumed starting later only costs the missed principal deposits, ignoring the decades of interest those early deposits would have earned",
+      "example": "Missing ten \u20b91,000 deposits leaves Dhruv only \u20b910,000 behind Bhavisha at age 65",
+      "card": {
+        "title": "Starting 10 years late only costs the 10 missed deposits",
+        "killedBy": "Bhavisha paid in only \u20b910,000 more than Dhruv, yet finished \u20b91,05,174 ahead because her early money earned interest on interest."
+      }
+    },
+    {
+      "id": "same-deposit-same-total",
+      "topic": "personal-finances",
+      "en": "Assumed depositing the same yearly amount at the same interest rate produces the same final total regardless of how early you start",
+      "example": "Both Bhavisha and Dhruv put in \u20b91,000 a year at 7%, so they finish with about the same amount",
+      "card": {
+        "title": "Same yearly deposit gives the same final total",
+        "killedBy": "Starting at 25 instead of 35 more than doubles the age-65 total (\u20b91,99,635 vs \u20b994,461) even with the exact same \u20b91,000/yr deposit."
+      }
+    },
+    {
+      "id": "smaller-balance-lower-rate",
+      "topic": "personal-finances",
+      "en": "Assumed a saver who finishes with less than half must have received a lower percentage interest rate rather than fewer years of compounding",
+      "example": "Dhruv ended up with 47% of Bhavisha's balance because his smaller account earned a lower percentage rate",
+      "card": {
+        "title": "A smaller balance must earn a lower percentage rate",
+        "killedBy": "Both cousins earn the exact same 7% every year; Bhavisha's larger total comes from 10 extra years of interest earning 7%."
+      }
+    },
+    {
+      "id": "sea-wind-always-onshore",
+      "topic": "atmosphere-climate",
+      "en": "Assumed coastal winds always blow from the sea onto the land in every season, bringing rain year-round",
+      "example": "Even in January, Mumbai gets a wet wind blowing in from the Arabian Sea"
+    },
+    {
+      "id": "cold-land-draws-wind",
+      "topic": "atmosphere-climate",
+      "en": "Assumed cold winter land forms low pressure or pulls air in from the milder sea, reversing the pressure gradient",
+      "example": "Cold land at 14 degrees Celsius pulls warm air in from the 27 degrees Celsius sea"
+    },
+    {
+      "id": "sea-wind-is-dry-in-winter",
+      "topic": "atmosphere-climate",
+      "en": "Assumed wind blows from the sea onto land in winter while staying dry, separating a wind's moisture from the surface it crosses",
+      "example": "January brings a sea-to-land wind that is dry because it is winter"
+    },
+    {
+      "id": "poles-cold-from-distance",
+      "topic": "atmosphere-climate",
+      "en": "Assumed the Arctic and poles are cold mainly because they are farther from the Sun than the equator",
+      "example": "The Arctic is freezing because Earth curves away from the Sun there",
+      "card": {
+        "title": "Poles are cold because they are farther from the Sun",
+        "killedBy": "The Sun is about 15 crore km away, so a few thousand km extra at the poles is far too small to matter; slanting sunlight spreading over more ground drives the cold."
+      }
+    },
+    {
+      "id": "poles-cold-from-thin-air",
+      "topic": "atmosphere-climate",
+      "en": "Assumed high latitudes are cold because the air over the poles is thinner or blocks more sunlight",
+      "example": "The Arctic is cold because the air over the Arctic is thinner",
+      "card": {
+        "title": "Thinner polar air makes the Arctic cold",
+        "killedBy": "Thinner air would stop less sunlight, and slanted beams at 60\u00b0N actually cross twice as much air as straight beams at the equator."
+      }
+    },
+    {
+      "id": "slant-beam-same-patch",
+      "topic": "atmosphere-climate",
+      "en": "Assumed two equal-width beams of sunlight light equal areas of ground regardless of latitude or slant angle",
+      "example": "Equal beams from the Sun light equal patches at the equator and 60\u00b0N",
+      "card": {
+        "title": "Equal beams always light equal ground patches",
+        "killedBy": "On a curved Earth, a slanted beam at 60\u00b0N spreads over a ground patch twice as wide as the same beam hitting straight on at the equator."
+      }
+    },
+    {
+      "id": "slant-beam-smaller-patch",
+      "topic": "atmosphere-climate",
+      "en": "Assumed a slanted beam of sunlight hits a smaller patch of ground or delivers less total light from the Sun",
+      "example": "At 60\u00b0N the slanted beam clips a smaller spot, so less sunlight hits the ground",
+      "card": {
+        "title": "Slanted light hits a smaller patch",
+        "killedBy": "Slanting stretches the lit patch wider (twice as wide at 60\u00b0N), spreading the exact same total energy thinner over more ground."
+      }
+    },
+    {
+      "id": "air-presses-only-down",
+      "topic": "atmosphere-climate",
+      "en": "Assumed atmospheric air pressure only pushes straight downward from above, rather than pressing inward from all sides",
+      "example": "Air only presses down on the top of your head and shoulders, not sideways or from below",
+      "card": {
+        "title": "Air only pushes downward",
+        "killedBy": "Air presses in from every direction\u2014down on your head, sideways on your chest, and even upward under your hands."
+      }
+    },
+    {
+      "id": "air-too-light-to-press",
+      "topic": "atmosphere-climate",
+      "en": "Assumed air is too light or thin to exert real pressure on people, thinking only solid objects push",
+      "example": "You cannot feel the air because air is almost weightless and barely pushes on your body",
+      "card": {
+        "title": "Air is too light to press on people",
+        "killedBy": "Air presses with about 1 kg on every square centimetre\u2014about 100 kg on a palm\u2014and pushes in firmly from all sides."
+      }
+    },
+    {
+      "id": "skin-blocks-air-pressure",
+      "topic": "atmosphere-climate",
+      "en": "Assumed we do not feel air pressure because tough skin, bones, or habit simply block or ignore the outside push",
+      "example": "Our skin is thick and used to air, so it blocks the outside pressure without anything pushing back from inside",
+      "card": {
+        "title": "Skin blocks or ignores air pressure",
+        "killedBy": "Skin easily feels unbalanced pushes; we feel nothing in open air because internal body pressure pushes outward equally to cancel the outside push."
+      }
+    },
+    {
+      "id": "body-has-no-outward-push",
+      "topic": "atmosphere-climate",
+      "en": "Assumed only outside air pushes on the body with no equal outward counter-pressure from inside",
+      "example": "Outside air presses on us, while the inside of the body does not push back outward",
+      "card": {
+        "title": "The body does not push back outward",
+        "killedBy": "Pressure inside our bodies equals atmospheric pressure and pushes outward at every point, cancelling the inward push of air."
+      }
+    },
+    {
+      "id": "moon-pulls-near-side-only",
+      "topic": "geography",
+      "en": "Assumed the Moon raises a tidal bulge only on the side of Earth facing it, giving one high tide a day",
+      "example": "The Moon lifts water on the near side only, so the far side stays flat",
+      "card": {
+        "title": "One-bulge tide idea",
+        "killedBy": "The Moon pulls near water most, Earth's centre less, and far water least, stretching the sea into two opposite bulges."
+      }
+    },
+    {
+      "id": "moon-pulls-equally-everywhere",
+      "topic": "geography",
+      "en": "Assumed the Moon pulls equally hard on near water, Earth's centre, and far water, so no tidal bulge forms",
+      "example": "Gravity pulls the whole Earth and all its water by the exact same amount",
+      "card": {
+        "title": "Equal-pull ocean idea",
+        "killedBy": "Gravity weakens with distance, so near water is pulled ahead and far water is left behind into two bulges."
+      }
+    },
+    {
+      "id": "bulges-at-right-angles",
+      "topic": "geography",
+      "en": "Assumed tidal bulges form on the two sides at right angles to the Moon rather than along the Earth-Moon line",
+      "example": "Water gets squeezed sideways to the top and bottom edges, 90 degrees from the Moon",
+      "card": {
+        "title": "Sideways-bulge idea",
+        "killedBy": "The two bulges line up toward and away from the Moon, while the two sides at right angles have low tide."
+      }
+    },
+    {
+      "id": "moon-orbits-twice-daily",
+      "topic": "geography",
+      "en": "Assumed two high tides happen each day because the Moon circles Earth twice a day rather than Earth spinning once under two bulges",
+      "example": "The Moon rushes around Earth twice every 24 hours to lift the coast twice",
+      "card": {
+        "title": "Fast-orbiting Moon idea",
+        "killedBy": "The Moon stays nearly in one spot during a day while Earth turns once, carrying each coast through both opposite bulges."
+      }
+    },
+    {
+      "id": "latitude-alone-sets-sea-temp",
+      "topic": "geography",
+      "en": "Assumed a coast's latitude alone decides how warm or cold its sea is, ignoring warm and cold ocean currents",
+      "example": "Norway must be closer to the Equator than Labrador because Norway's sea is ice-free",
+      "card": {
+        "title": "Latitude-only sea idea",
+        "killedBy": "Norway sits near 65\u00b0 N yet stays ice-free because the warm Gulf Stream reaches it, while Labrador at 54\u00b0 N gets the cold Labrador Current."
+      }
+    },
+    {
+      "id": "ocean-water-sits-still",
+      "topic": "geography",
+      "en": "Assumed ocean water stays in one place except for local waves, so distant warm or cold water cannot reach a coast",
+      "example": "Sea water sits still in each place, so only local sunshine or mountains affect sea ice",
+      "card": {
+        "title": "Still-ocean idea",
+        "killedBy": "Ocean currents are continuous streams that carry warm or cold water thousands of kilometres across ocean basins."
+      }
+    },
+    {
+      "id": "all-currents-bring-warmth",
+      "topic": "geography",
+      "en": "Assumed every ocean current warms the coast it passes, overlooking cold currents from polar seas",
+      "example": "Any moving ocean current brings warmth to the coast beside it",
+      "card": {
+        "title": "All-currents-warm idea",
+        "killedBy": "Cold currents such as the Labrador Current and Humboldt Current bring cold water from polar regions and cool nearby coasts."
+      }
+    },
+    {
+      "id": "current-temp-from-direction-not-origin",
+      "topic": "geography",
+      "en": "Assumed a current's compass direction (such as flowing north) determines whether it is warm or cold rather than where its water came from",
+      "example": "The Humboldt Current flows northward like the Gulf Stream, so it must warm South America's coast",
+      "card": {
+        "title": "Direction-sets-temperature idea",
+        "killedBy": "A current's temperature depends on where its water originates: flowing north from cold southern seas makes the Humboldt Current cold."
+      }
+    },
+    {
+      "id": "plates-always-fold-mountains",
+      "topic": "geography",
+      "en": "Assumed every head-on plate collision folds both plates upward into mountains regardless of crust type",
+      "example": "Whenever two plates push together, both crumple upward into fold mountains",
+      "card": {
+        "title": "All collisions fold upward",
+        "killedBy": "Two light continents fold into mountains, but thin, dense oceanic crust sinks beneath a continent instead."
+      }
+    },
+    {
+      "id": "plates-always-subduct",
+      "topic": "geography",
+      "en": "Assumed one tectonic plate always sinks underneath the other in every head-on collision",
+      "example": "Even when two continents collide, one plate must dive deep into the mantle",
+      "card": {
+        "title": "One plate always sinks",
+        "killedBy": "Two thick, light continental plates are too buoyant to sink far, so the rock bends and folds upward into mountains."
+      }
+    },
+    {
+      "id": "plates-melt-and-fuse",
+      "topic": "geography",
+      "en": "Assumed colliding plate edges melt from friction and weld into one flat, solid slab",
+      "example": "Two pushing plates melt at the seam and join smoothly into one flat plate",
+      "card": {
+        "title": "Colliding plates weld flat",
+        "killedBy": "Colliding plates do not weld flat: continents fold into high mountains, while dense ocean crust dives into the mantle."
+      }
+    },
+    {
+      "id": "continent-sinks-under-ocean",
+      "topic": "geography",
+      "en": "Assumed thick continental crust is heavier and sinks beneath thin oceanic crust at an ocean-continent boundary",
+      "example": "The tall, thick continent sinks underneath the thin ocean floor",
+      "card": {
+        "title": "Thick continent sinks under ocean",
+        "killedBy": "Oceanic crust is thinner but denser than continental crust, so the dense oceanic plate sinks while the lighter continent stays on top."
+      }
+    },
+    {
+      "id": "revenue-equals-profit",
+      "topic": "startups",
+      "en": "Assumed total customer sales (revenue) is the business profit, ignoring monthly expenses and tax",
+      "example": "ABC Bakery collected \u20b92,95,000 from customers, so its profit is \u20b92,95,000",
+      "card": {
+        "title": "Total sales = profit",
+        "killedBy": "Out of \u20b92,95,000 in sales, \u20b92,22,000 goes to running expenses and \u20b913,000 to tax, leaving \u20b960,000 in profit after tax."
+      }
+    },
+    {
+      "id": "ingredients-only-cost",
+      "topic": "startups",
+      "en": "Subtracted only raw materials (such as flour and sugar) from sales, overlooking rent, salaries, utilities, and other running costs",
+      "example": "After paying \u20b91,00,000 for flour and sugar, the bakery keeps \u20b91,95,000 as profit",
+      "card": {
+        "title": "Only ingredients count as expenses",
+        "killedBy": "Rent (\u20b940,000), salaries (\u20b930,000), and smaller bills (\u20b952,000) add another \u20b91,22,000 in expenses on top of flour and sugar."
+      }
+    },
+    {
+      "id": "profit-ignores-tax",
+      "topic": "startups",
+      "en": "Treated profit before tax as the money the business keeps, overlooking tax paid to the government",
+      "example": "\u20b92,95,000 sales minus \u20b92,22,000 expenses gives \u20b973,000, so the bakery keeps all \u20b973,000",
+      "card": {
+        "title": "Business keeps profit before tax",
+        "killedBy": "Tax (\u20b913,000) is paid to the government out of the \u20b973,000 profit before tax, leaving \u20b960,000 as profit after tax."
+      }
+    },
+    {
+      "id": "fair-rule-ends-scarcity",
+      "topic": "economics",
+      "en": "Assumed switching to a fairer sharing rule such as a lottery or taking turns removes scarcity so nobody has to wait",
+      "example": "A lottery lets everyone get the storybook without waiting",
+      "card": {
+        "title": "A fairer rule removes scarcity",
+        "killedBy": "Rules like first come, lottery, or taking turns only decide who reads first; with 5 copies and 20 wants, 15 students still wait."
+      }
+    },
+    {
+      "id": "buying-more-is-free",
+      "topic": "economics",
+      "en": "Assumed buying extra copies or supplies simply removes scarcity without giving up anything else the budget could buy",
+      "example": "The library can just buy more copies without giving anything else up",
+      "card": {
+        "title": "Buying more has no trade-off",
+        "killedBy": "Buying extra copies spends limited money that could otherwise buy other books, benches, or school supplies."
+      }
+    },
+    {
+      "id": "scarcity-means-zero-stock",
+      "topic": "economics",
+      "en": "Assumed scarcity only occurs when zero items exist on the shelf, rather than whenever wants exceed available supply",
+      "example": "There is no scarcity because 5 copies are sitting on the shelf",
+      "card": {
+        "title": "Scarcity only means zero stock",
+        "killedBy": "Scarcity happens whenever wants are greater than what is available, even when several copies are right there on the shelf."
+      }
+    },
+    {
+      "id": "ppc-only-curve-points-possible",
+      "topic": "economics",
+      "en": "Assumed only combinations lying directly on the production possibility curve can be produced, treating points inside the curve as impossible",
+      "example": "The farmer cannot grow 50 kg of barley and 50 kg of wheat because it is not on the curve",
+      "card": {
+        "title": "Only points on the PPC are possible",
+        "killedBy": "Points inside the curve like F (50, 50) lie within the feasible region below C (50, 70): they can be produced, though some land or labour stays idle."
+      }
+    },
+    {
+      "id": "ppc-inside-uses-all-resources",
+      "topic": "economics",
+      "en": "Assumed a combination inside the production possibility curve still uses all available land, water, and labour",
+      "example": "Growing 50 kg of barley and 50 kg of wheat uses all of the farmer's resources",
+      "card": {
+        "title": "Inside points use all resources",
+        "killedBy": "At 50 kg of barley, full use yields 70 kg of wheat on the curve, so producing only 50 kg of wheat leaves 20 kg of wheat worth of resources idle."
+      }
+    },
+    {
+      "id": "ppc-outside-possible-with-effort",
+      "topic": "economics",
+      "en": "Assumed extra effort allows the same fixed resources to produce a combination lying outside the production possibility curve",
+      "example": "Working harder lets the same plot grow 75 kg of barley and 60 kg of wheat",
+      "card": {
+        "title": "Extra effort reaches outside the PPC",
+        "killedBy": "Every point on the PPC already uses all land, water, and labour, so points outside like X (75, 60) cannot be reached without more resources or better technology."
+      }
+    },
+    {
+      "id": "one-office-is-faster-better",
+      "topic": "civics",
+      "en": "Assumed putting law-making, enforcement, and judging in one office is simply faster and better with no serious downside",
+      "example": "One office makes decisions quickly because nobody has to wait for anyone",
+      "card": {
+        "title": "One office is just faster",
+        "killedBy": "When one office makes rules, punishes, and hears appeals, speed comes at the cost of having nobody independent to stop an unfair decision."
+      }
+    },
+    {
+      "id": "more-staff-creates-check",
+      "topic": "civics",
+      "en": "Assumed hiring more clerks or departments under the same single office removes the danger of concentrated power",
+      "example": "Adding twenty assistants under one chief means power is shared",
+      "card": {
+        "title": "More clerks divide power",
+        "killedBy": "Clerks who report to the same boss share paperwork, not power; an appeal still ends up with the boss who gave the punishment."
+      }
+    },
+    {
+      "id": "good-leader-needs-no-check",
+      "topic": "civics",
+      "en": "Assumed a kind, honest, or well-meaning leader holding all three powers needs no separate office to check their decisions",
+      "example": "A fair principal does not need a separate appeal body",
+      "card": {
+        "title": "A good leader needs no check",
+        "killedBy": "Even a well-meaning leader can make a mistake or believe their own rule is right; fairness requires an independent check, not just good intentions."
+      }
+    }
+  ]
+}

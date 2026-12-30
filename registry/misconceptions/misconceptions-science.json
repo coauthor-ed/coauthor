@@ -1,0 +1,3345 @@
+{
+  "version": "provisional-2026-11-21",
+  "status": "provisional",
+  "note": "Drafted from well documented science-education research on CBSE class 9-10 topics, no teacher review. Revised from real misconception tags in answers: ids that never fire get merged. Do not add an id without a real wrong belief it names. card = the museum theory card (title + what retired it; who = a scientist who held it, shown on the scientists shelf).",
+  "ids": [
+    {
+      "id": "atoms-are-tiny-solids",
+      "topic": "matter",
+      "en": "Atoms are tiny hard solid balls with nothing inside",
+      "example": "An atom as a solid marble",
+      "card": {
+        "title": "Dalton solid atom",
+        "killedBy": "Alpha particles in the gold foil test mostly passed straight through, so atoms are mostly empty space.",
+        "who": "John Dalton, 1808"
+      }
+    },
+    {
+      "id": "plum-pudding-atom",
+      "topic": "atomic-models",
+      "en": "The atom is a ball of positive jelly with electrons stuck in it like plums",
+      "example": "Thomson model drawn as the real atom",
+      "card": {
+        "title": "Plum pudding atom",
+        "killedBy": "Alpha particles bounced back from a tiny dense centre, which a jelly ball cannot do.",
+        "who": "J. J. Thomson, 1904"
+      }
+    },
+    {
+      "id": "electrons-stuck-in-place",
+      "topic": "atomic-models",
+      "en": "Electrons sit still in fixed spots in an atom",
+      "example": "Dots drawn at fixed places in a shell",
+      "card": {
+        "title": "Frozen-electron atom",
+        "killedBy": "A still electron would fall into the positive nucleus, so atoms would collapse. They do not, so electrons keep moving."
+      }
+    },
+    {
+      "id": "nucleus-is-large",
+      "topic": "atomic-models",
+      "en": "The nucleus takes up most of the size of the atom",
+      "example": "Nucleus drawn as half the atom",
+      "card": {
+        "title": "Big-nucleus atom",
+        "killedBy": "Scattering tests show the nucleus is about one hundred thousand times smaller across than the atom."
+      }
+    },
+    {
+      "id": "isotope-is-new-element",
+      "topic": "atomic-structure",
+      "en": "An atom with more or fewer neutrons is a different element",
+      "example": "Carbon-14 called a new element",
+      "provisional": true,
+      "card": {
+        "title": "New-element isotope",
+        "killedBy": "Carbon-12 and carbon-14 both have 6 protons and react the same way; only the mass changes."
+      }
+    },
+    {
+      "id": "electrons-in-nucleus",
+      "topic": "atomic-structure",
+      "en": "Electrons sit inside the nucleus with the protons",
+      "example": "Electrons drawn in the centre of the atom",
+      "provisional": true,
+      "card": {
+        "title": "Electrons in the centre",
+        "killedBy": "The gold foil test found a tiny positive nucleus; the electrons are outside it, far from the centre."
+      }
+    },
+    {
+      "id": "atom-mass-from-electrons",
+      "topic": "atomic-structure",
+      "en": "Most of the mass of an atom comes from its electrons",
+      "example": "More electrons, so a heavier atom",
+      "provisional": true,
+      "card": {
+        "title": "Heavy electrons",
+        "killedBy": "An electron has about 1/1840 of the mass of a proton, so almost all the mass is in the nucleus."
+      }
+    },
+    {
+      "id": "ion-changes-element",
+      "topic": "atomic-structure",
+      "en": "Gaining or losing electrons turns an atom into a different element",
+      "example": "Na+ called a new element",
+      "provisional": true,
+      "card": {
+        "title": "Ion as a new element",
+        "killedBy": "Na+ still has 11 protons; the number of protons, not electrons, names the element."
+      }
+    },
+    {
+      "id": "valency-equals-electrons",
+      "topic": "atomic-structure",
+      "en": "Valency is the total number of electrons in the atom",
+      "example": "Valency of oxygen given as 8",
+      "provisional": true,
+      "card": {
+        "title": "Valency as all electrons",
+        "killedBy": "Oxygen has 8 electrons but valency 2: valency comes from the outer shell only."
+      }
+    },
+    {
+      "id": "particles-of-matter-touch-no-gaps",
+      "topic": "matter",
+      "en": "Particles of matter are packed with no space between them",
+      "example": "Sugar dissolving in water with no change in volume",
+      "card": {
+        "title": "No-gap matter",
+        "killedBy": "Sugar dissolves in water with no rise in level because particles fit into the gaps."
+      }
+    },
+    {
+      "id": "particles-expand-when-heated",
+      "topic": "matter",
+      "en": "Particles themselves get bigger when a solid is heated",
+      "example": "Metal expands so its atoms swell",
+      "card": {
+        "title": "Swelling-particle idea",
+        "killedBy": "Particles move faster and push apart, but each particle stays the same size."
+      }
+    },
+    {
+      "id": "particles-still-in-solid",
+      "topic": "matter",
+      "en": "Particles in a solid do not move at all",
+      "example": "Solid drawn as a still grid",
+      "card": {
+        "title": "Frozen-solid idea",
+        "killedBy": "Diffusion shows particles move; in a solid they only vibrate about fixed places."
+      }
+    },
+    {
+      "id": "particles-have-the-property",
+      "topic": "matter",
+      "en": "Single particles are hot, hard or coloured like the material",
+      "example": "A copper atom is orange",
+      "card": {
+        "title": "Particles-share-the-property idea",
+        "killedBy": "Colour, hardness and melting come from many particles together, not from one particle."
+      }
+    },
+    {
+      "id": "gas-has-no-mass",
+      "topic": "matter",
+      "en": "Gases weigh nothing",
+      "example": "A balloon weighs the same full or empty",
+      "card": {
+        "title": "Weightless gas",
+        "killedBy": "A flask weighs more when air is pumped in, so air has mass."
+      }
+    },
+    {
+      "id": "evaporated-water-vanishes",
+      "topic": "matter",
+      "en": "Water that evaporates disappears or turns into air",
+      "example": "Puddle drying up",
+      "card": {
+        "title": "Vanishing water",
+        "killedBy": "Water vapour can be caught on a cold glass and turns back into water."
+      }
+    },
+    {
+      "id": "bubbles-in-boiling-are-air",
+      "topic": "matter",
+      "en": "The bubbles in boiling water are air or hydrogen and oxygen",
+      "example": "Bubbles from the kettle",
+      "card": {
+        "title": "Air-bubble boiling",
+        "killedBy": "The bubbles are water vapour; the gas that comes out is the same water, not air."
+      }
+    },
+    {
+      "id": "mass-lost-when-burning",
+      "topic": "chemical-change",
+      "en": "A burnt candle or paper has lost mass and the stuff is gone",
+      "example": "Ash weighs less than wood",
+      "card": {
+        "title": "Vanishing-fuel idea",
+        "killedBy": "Burning in a closed box leaves the total mass the same, because gases carry the missing mass."
+      }
+    },
+    {
+      "id": "mass-lost-when-dissolving",
+      "topic": "chemical-change",
+      "en": "When sugar or salt dissolves, the mass vanishes",
+      "example": "Salt disappears in water",
+      "card": {
+        "title": "Vanishing-solute idea",
+        "killedBy": "The solution weighs exactly the water plus the salt, and boiling the water off brings the salt back."
+      }
+    },
+    {
+      "id": "rust-weighs-less",
+      "topic": "chemical-change",
+      "en": "Rusted iron weighs less than the iron before",
+      "example": "Rusty nail looks eaten away",
+      "card": {
+        "title": "Eaten-iron rust",
+        "killedBy": "Iron joins with oxygen from air to form rust, so rust weighs more than the iron did."
+      }
+    },
+    {
+      "id": "physical-chemical-by-looks",
+      "topic": "chemical-change",
+      "en": "If it looks different afterwards it was a chemical change",
+      "example": "Ice melting counted as chemical",
+      "card": {
+        "title": "Looks-different rule",
+        "killedBy": "Melting changes only the look; no new substance forms. A new substance is the real test."
+      }
+    },
+    {
+      "id": "mixture-is-compound",
+      "topic": "chemical-change",
+      "en": "A mixture and a compound are the same thing because both have more than one element",
+      "example": "Air called a compound",
+      "card": {
+        "title": "Mixture-equals-compound idea",
+        "killedBy": "In a mixture the parts keep their own properties and can be separated simply; a compound has new properties."
+      }
+    },
+    {
+      "id": "salt-is-molecules",
+      "topic": "ions",
+      "en": "Common salt is made of NaCl molecules, one Na with one Cl",
+      "example": "Drawing a salt molecule",
+      "card": {
+        "title": "Salt-molecule theory",
+        "killedBy": "X-ray pictures show a crystal of ions in a repeating lattice with no separate NaCl pairs."
+      }
+    },
+    {
+      "id": "ions-are-molecules",
+      "topic": "ions",
+      "en": "Ions and molecules are the same thing",
+      "example": "Na+ called a molecule",
+      "card": {
+        "title": "Ion-molecule mix-up",
+        "killedBy": "A molecule is a neutral group of bonded atoms; an ion is an atom or group with a charge."
+      }
+    },
+    {
+      "id": "conducts-because-dissolves",
+      "topic": "ions",
+      "en": "Salt water conducts just because it is a liquid with something dissolved",
+      "example": "Sugar water also lights the bulb",
+      "card": {
+        "title": "Any-solution-conducts idea",
+        "killedBy": "Sugar water does not light the bulb, so charged ions are needed to carry current."
+      }
+    },
+    {
+      "id": "electrons-carry-current-in-salt-water",
+      "topic": "ions",
+      "en": "Electrons travel through salt water to carry the current",
+      "example": "Electrons swimming through water",
+      "card": {
+        "title": "Swimming-electron theory",
+        "killedBy": "Ions moving through the liquid carry the charge; free electrons do not travel in water."
+      }
+    },
+    {
+      "id": "atoms-want-things",
+      "topic": "bonding",
+      "en": "Atoms form bonds because they want or need a full shell",
+      "example": "Atoms are happy with eight",
+      "card": {
+        "title": "Wanting-atom theory",
+        "killedBy": "Bonds form because the energy goes down, not because an atom has feelings."
+      }
+    },
+    {
+      "id": "bond-is-a-stick",
+      "topic": "bonding",
+      "en": "A covalent bond is a stick or rod between two atoms",
+      "example": "Lines drawn as sticks",
+      "card": {
+        "title": "Stick-bond idea",
+        "killedBy": "A covalent bond is a pair of electrons shared between two atoms."
+      }
+    },
+    {
+      "id": "heavier-falls-faster",
+      "topic": "motion",
+      "en": "A heavier object falls faster than a lighter one in the same place",
+      "example": "Stone and feather",
+      "card": {
+        "title": "Heavy-falls-first rule",
+        "killedBy": "Without air, a hammer and a feather land together, as the astronauts showed on the Moon.",
+        "who": "Aristotle, about 350 BCE"
+      }
+    },
+    {
+      "id": "force-needed-to-keep-moving",
+      "topic": "motion",
+      "en": "A force is always needed to keep an object moving",
+      "example": "Cart stops when you stop pushing",
+      "card": {
+        "title": "Pushing-to-move rule",
+        "killedBy": "On smooth ice a puck slides on with almost no push; only friction slows things down.",
+        "who": "Aristotle, about 350 BCE"
+      }
+    },
+    {
+      "id": "mass-and-weight-same",
+      "topic": "motion",
+      "en": "Mass and weight are the same thing",
+      "example": "Weight in kilograms",
+      "card": {
+        "title": "Mass-equals-weight idea",
+        "killedBy": "Weight is the pull of gravity and changes on the Moon; mass stays the same."
+      }
+    },
+    {
+      "id": "action-reaction-cancel",
+      "topic": "motion",
+      "en": "Action and reaction forces cancel so nothing can move",
+      "example": "Pull on the wall and it pulls you",
+      "card": {
+        "title": "Cancelling-pair idea",
+        "killedBy": "The two forces act on different objects, so they cannot cancel each other."
+      }
+    },
+    {
+      "id": "bigger-object-bigger-force",
+      "topic": "motion",
+      "en": "In a collision the bigger object pushes harder on the smaller one",
+      "example": "Truck and bike",
+      "card": {
+        "title": "Big-pushes-harder idea",
+        "killedBy": "Newton third law: the truck and the bike push on each other with equal force."
+      }
+    },
+    {
+      "id": "kinematics-on-curved-path",
+      "topic": "motion",
+      "en": "A body sliding down a curved track moves like a freely falling one, so kinematics formulas apply along it",
+      "example": "v^2 = 2 g h used for a trolley on a bent slide",
+      "provisional": true,
+      "card": {
+        "title": "Free-fall slide",
+        "killedBy": "On a curve the track pushes the body sideways all the way down; only the energy account skips the path."
+      }
+    },
+    {
+      "id": "mechanical-energy-always-conserved",
+      "topic": "motion",
+      "en": "Kinetic plus potential energy stays the same even when friction acts",
+      "example": "Same speed after a rough patch",
+      "provisional": true,
+      "card": {
+        "title": "Never-lost motion",
+        "killedBy": "A trolley on a rough patch slows down while the floor warms; the lost motion shows up as heat."
+      }
+    },
+    {
+      "id": "friction-destroys-energy",
+      "topic": "motion",
+      "en": "Friction destroys energy",
+      "example": "The total energy drops on a rough patch",
+      "provisional": true,
+      "card": {
+        "title": "Energy-eating friction",
+        "killedBy": "Add the heat to what is left: the total is the same as at the start."
+      }
+    },
+    {
+      "id": "force-same-as-energy",
+      "topic": "motion",
+      "en": "A force and an energy are the same kind of quantity, so one can replace the other",
+      "example": "Height found as energy divided by the friction force",
+      "provisional": true,
+      "card": {
+        "title": "Force-energy swap",
+        "killedBy": "Force x distance is energy; a newton and a joule never stand in for each other."
+      }
+    },
+    {
+      "id": "current-used-up",
+      "topic": "electricity",
+      "en": "Current gets used up as it goes round a circuit",
+      "example": "Bulb uses current",
+      "card": {
+        "title": "Used-up current",
+        "killedBy": "Ammeters on both sides of a bulb read the same, so the same current returns."
+      }
+    },
+    {
+      "id": "battery-is-store-of-current",
+      "topic": "electricity",
+      "en": "A battery is a store of current",
+      "example": "Current stored in a cell",
+      "card": {
+        "title": "Stored-current idea",
+        "killedBy": "A battery pushes charge round using chemical energy; the charge is already in the wire."
+      }
+    },
+    {
+      "id": "heat-and-temperature-same",
+      "topic": "heat",
+      "en": "Heat and temperature are the same thing",
+      "example": "Hot tea has more heat than a lake",
+      "card": {
+        "title": "Heat-is-temperature idea",
+        "killedBy": "A lake at a lower temperature holds far more heat than a cup of hot tea."
+      }
+    },
+    {
+      "id": "cold-flows-in",
+      "topic": "heat",
+      "en": "Cold flows from an ice cube into your hand",
+      "example": "Ice makes you cold",
+      "card": {
+        "title": "Flowing-cold theory",
+        "killedBy": "Heat flows from your hand into the ice, so the hand cools."
+      }
+    },
+    {
+      "id": "sound-needs-no-medium",
+      "topic": "sound",
+      "en": "Sound travels through empty space",
+      "example": "Explosions in space films",
+      "card": {
+        "title": "Sound-in-space idea",
+        "killedBy": "A bell in a jar stops being heard as the air is pumped out, so sound needs a medium."
+      }
+    },
+    {
+      "id": "loud-sound-crosses-vacuum",
+      "topic": "sound",
+      "en": "A louder sound can force its way across a vacuum",
+      "example": "Thinking striking a fork harder makes it heard inside an empty bell jar",
+      "card": {
+        "title": "Loudness still needs matter",
+        "killedBy": "With the air pumped out, striking the fork harder still leaves it silent outside. Loudness cannot cross where there are no particles to pass on the push."
+      }
+    },
+    {
+      "id": "vacuum-stops-source",
+      "topic": "sound",
+      "en": "Pumping out the air stops the source from vibrating",
+      "example": "Thinking a bell or tuning fork goes silent in a vacuum because empty space freezes its prongs",
+      "card": {
+        "title": "The fork still vibrates",
+        "killedBy": "Even in the pumped-out jar the tuning fork's prongs keep blurring to and fro, and touching them with a solid rod carries the sound out at once."
+      }
+    },
+    {
+      "id": "sound-only-travels-in-air",
+      "topic": "sound",
+      "en": "Sound can travel only through air, not through solids or liquids",
+      "example": "Saying sound fails whenever air is missing, even if a solid rod or water connects source and ear",
+      "card": {
+        "title": "Solids and liquids carry sound too",
+        "killedBy": "A scratch on a wooden desk, a click underwater, and a metal rod touching a fork in a vacuum jar are all heard clearly. Sound needs a medium—solid, liquid, or gas—not just air."
+      }
+    },
+    {
+      "id": "sound-is-pushed-air",
+      "topic": "sound-propagation",
+      "en": "Sound is a puff or stream of air pushed out by the source",
+      "example": "Thinking a beaten drum blows a puff of air across the room to your ear.",
+      "card": {
+        "title": "Sound is not a wind",
+        "killedBy": "A drum skin or a tuning fork pushes the air next to it only a tiny way, then pulls back. No stream of air crosses the room: the push is passed on from particle to particle, and that is the sound."
+      }
+    },
+    {
+      "id": "sound-carries-the-air-along",
+      "topic": "sound-propagation",
+      "en": "The particles of the medium travel along with the sound",
+      "example": "Thinking the air next to a ringing bell is carried all the way to your ear.",
+      "card": {
+        "title": "The air stays, the sound moves",
+        "killedBy": "Each particle only moves to and fro about its own place, like the red turn on a slinky. What travels is the compressions and rarefactions, and the energy they carry."
+      }
+    },
+    {
+      "id": "sound-carries-bits-of-source",
+      "topic": "sound-propagation",
+      "en": "Bits of the source travel to the ear",
+      "example": "Thinking tiny pieces of a beaten metal plate fly across to the listener.",
+      "card": {
+        "title": "Nothing of the source travels",
+        "killedBy": "A bell can ring for years and keep its weight. The source only vibrates and makes the air next to it vibrate: a sound wave carries energy, not matter."
+      }
+    },
+    {
+      "id": "light-is-seen-leaving-eye",
+      "topic": "light",
+      "en": "We see because rays go out of our eyes",
+      "example": "Eyes shine on objects",
+      "card": {
+        "title": "Eye-ray theory",
+        "killedBy": "You cannot see in a dark room, so light must come from the object into the eye."
+      }
+    },
+    {
+      "id": "mirror-image-is-behind-mirror",
+      "topic": "light",
+      "en": "The image in a plane mirror is really behind the glass",
+      "example": "Image of a candle behind the mirror",
+      "card": {
+        "title": "Hidden-room mirror idea",
+        "killedBy": "A screen put behind the mirror shows nothing, so the image is virtual."
+      }
+    },
+    {
+      "id": "plants-get-food-from-soil",
+      "topic": "biology-plants",
+      "en": "Plants take in their food from the soil",
+      "example": "Fertiliser as plant food",
+      "card": {
+        "title": "Soil-food theory",
+        "killedBy": "A tree grown in a pot gains many kilograms while the soil loses almost no mass, so food is made from air and water."
+      }
+    },
+    {
+      "id": "plants-do-not-respire",
+      "topic": "biology-plants",
+      "en": "Plants only take in carbon dioxide and give out oxygen, they do not respire",
+      "example": "Plants have no breathing",
+      "card": {
+        "title": "Plants-never-respire idea",
+        "killedBy": "Plants also take in oxygen and release carbon dioxide all day and night, as all living cells do."
+      }
+    },
+    {
+      "id": "respiration-is-breathing",
+      "topic": "biology-animals",
+      "en": "Respiration and breathing are the same",
+      "example": "Breathing in air is respiration",
+      "card": {
+        "title": "Breathing-equals-respiration idea",
+        "killedBy": "Breathing moves air; respiration happens inside cells and releases energy."
+      }
+    },
+    {
+      "id": "blood-is-blue-in-veins",
+      "topic": "biology-animals",
+      "en": "Blood in veins is blue until it meets air",
+      "example": "Blue veins in the arm",
+      "card": {
+        "title": "Blue-blood theory",
+        "killedBy": "Blood is always red; veins look blue because of how light passes through skin."
+      }
+    },
+    {
+      "id": "evolution-is-needs-driven",
+      "topic": "biology-animals",
+      "en": "Animals change on purpose because they need to",
+      "example": "Giraffe stretched its neck",
+      "card": {
+        "title": "Need-driven change",
+        "killedBy": "Variation already exists; those suited to the place survive and pass traits on."
+      }
+    },
+    {
+      "id": "acquired-traits-inherited",
+      "topic": "biology-animals",
+      "en": "Traits gained in life, like big muscles, pass to children",
+      "example": "Trained arms passed on",
+      "card": {
+        "title": "Inherited-training idea",
+        "killedBy": "Cutting tails of mice for many generations never gave tailless mice.",
+        "who": "Jean-Baptiste Lamarck, 1809"
+      }
+    },
+    {
+      "id": "dominant-means-common",
+      "topic": "biology-animals",
+      "en": "A dominant trait is the one most people have",
+      "example": "Dominant means strongest",
+      "card": {
+        "title": "Dominant-is-common idea",
+        "killedBy": "Dominant only means it shows when one copy is present; some dominant traits are rare."
+      }
+    },
+    {
+      "id": "all-microbes-are-harmful",
+      "topic": "biology-animals",
+      "en": "All bacteria and germs are harmful",
+      "example": "Bacteria cause disease",
+      "card": {
+        "title": "All-germs-bad idea",
+        "killedBy": "Many bacteria help digest food, make curd and fix nitrogen."
+      }
+    },
+    {
+      "id": "seasons-from-distance",
+      "topic": "earth-science",
+      "en": "Summer comes because Earth is closer to the Sun",
+      "example": "Orbit drawn as a long oval",
+      "card": {
+        "title": "Distance-seasons theory",
+        "killedBy": "The Southern half has winter at the same time, so it is the tilt of Earth and not distance."
+      }
+    },
+    {
+      "id": "one-species-gone-affects-only-it",
+      "topic": "biology-ecosystems",
+      "en": "Removing one species from a food web changes nothing else",
+      "example": "If the frogs vanish, only the frogs are affected",
+      "card": {
+        "title": "Lone-species idea",
+        "killedBy": "When a predator or prey is removed, the numbers of the others in the web rise or fall in a chain."
+      }
+    },
+    {
+      "id": "ke-linear-in-speed",
+      "topic": "motion",
+      "en": "Twice the speed gives twice the kinetic energy",
+      "example": "A car at twice the speed stops in twice the distance",
+      "card": {
+        "title": "Straight-line energy",
+        "killedBy": "With the same brakes, a car at twice the speed needs four times the distance to stop, so it carries four times the energy."
+      }
+    },
+    {
+      "id": "ke-mass-squared",
+      "topic": "motion",
+      "en": "Mass is squared in kinetic energy, just like speed",
+      "example": "Twice the mass gives four times the energy",
+      "card": {
+        "title": "Squared mass",
+        "killedBy": "Two identical cars side by side at the same speed carry exactly twice the energy of one car: mass adds up, it is not squared."
+      }
+    },
+    {
+      "id": "ke-used-up-by-moving",
+      "topic": "motion",
+      "en": "A body moving at a steady speed uses up its kinetic energy as it goes",
+      "example": "A car at a steady speed has less energy further down the road",
+      "card": {
+        "title": "Used-up motion",
+        "killedBy": "A car at a steady 60 km/h has the same kinetic energy at the tree and at the pump: K depends only on mass and speed, and it changes only when a net force does work."
+      }
+    },
+    {
+      "id": "stopping-distance-proportional-to-speed",
+      "topic": "motion",
+      "en": "Twice the speed gives twice the braking distance",
+      "example": "A car at twice the speed is said to stop in twice the distance, 56.2 m instead of 112.5 m",
+      "card": {
+        "title": "Twice as fast, twice as far",
+        "killedBy": "With the same brakes, a car at 30 m/s needs 112.5 m to stop, which is four times the 28.1 m of a car at 15 m/s, because the braking distance depends on the speed squared."
+      }
+    },
+    {
+      "id": "kinematics-for-any-motion",
+      "topic": "motion",
+      "en": "The equations of motion work for any motion, even when the acceleration changes",
+      "example": "v = u + at used for a trip whose velocity-time graph is curved",
+      "card": {
+        "title": "One equation for every trip",
+        "killedBy": "On a curved velocity-time graph the slope keeps changing, so no single value of a fits the whole trip; the trip has to be split into parts that each have a constant a."
+      }
+    },
+    {
+      "id": "speed-units-not-converted",
+      "topic": "motion",
+      "en": "A speed in km/h can go straight into an equation with metres and seconds",
+      "example": "72 km/h put into v = u + at as v = 72 m/s",
+      "card": {
+        "title": "72 km/h is 72 m/s",
+        "killedBy": "A bus at 72 m/s would be going at 72 x 3.6 = 259 km/h, faster than any bus; 72 km/h is only 72 / 3.6 = 20 m/s."
+      }
+    },
+    {
+      "id": "average-speed-is-mean-of-speeds",
+      "topic": "motion",
+      "en": "Average speed is the mean of the speeds on the parts of a trip",
+      "example": "Part speeds of 10, 20 and 10 m/s averaged to 13.3 m/s, though the 20 m/s part lasts longest",
+      "card": {
+        "title": "The mean of the speeds",
+        "killedBy": "A bus speeds up for 10 s, runs 30 s at 20 m/s and brakes for 10 s. It covers 800 m in 50 s, so its average speed is 800 / 50 = 16 m/s. The mean of its part speeds, 10, 20 and 10 m/s, is only 13.3 m/s, because the 20 m/s part lasts longest."
+      }
+    },
+    {
+      "id": "ke-speed-only",
+      "topic": "motion",
+      "en": "Kinetic energy depends only on speed, so bodies at the same speed have the same kinetic energy",
+      "example": "A 1 kg ball and a 3 kg ball at the same speed have the same kinetic energy",
+      "card": {
+        "title": "Speed only",
+        "killedBy": "Stop a bicycle and a loaded truck, both at 10 m/s, with the same brakes: the truck needs a much longer distance, because it carries far more energy. Kinetic energy is half the mass times the speed squared, so it grows with the mass too."
+      }
+    },
+    {
+      "id": "ke-can-be-negative",
+      "topic": "motion",
+      "en": "Negative work can make kinetic energy negative",
+      "example": "Braking does negative work, so the car's kinetic energy becomes negative",
+      "card": {
+        "title": "Negative energy of motion",
+        "killedBy": "Kinetic energy is half the mass times the speed squared. The mass is positive and a square is never negative, so kinetic energy is never less than zero. Braking takes energy away only until the car stops, with zero kinetic energy."
+      }
+    },
+    {
+      "id": "deceleration-is-speed-lost",
+      "topic": "motion",
+      "en": "A deceleration (force divided by mass) is the whole speed lost, not the speed lost in each second",
+      "example": "A 3000 N force on a 1000 kg car taken to remove 3 m/s over a stretch of road",
+      "card": {
+        "title": "Speed lost each second",
+        "killedBy": "Force divided by mass is in metres per second squared: the car loses that much speed in every second. The speed lost over a stretch depends on how long the car spends there, so with no time given use work and energy, force times distance."
+      }
+    },
+    {
+      "id": "one-force-whole-path",
+      "topic": "motion",
+      "en": "One force can be used for a whole path, even where the force changes along it",
+      "example": "All of a car's kinetic energy divided by one braking force, though part of the road is wet and part dry",
+      "card": {
+        "title": "One force for the whole road",
+        "killedBy": "Work is force times distance on each stretch. A wet stretch at 3000 N and a dry stretch at 4000 N take different energy per metre, so add the work of each stretch in turn."
+      }
+    },
+    {
+      "id": "speed-falls-evenly-with-distance",
+      "topic": "motion",
+      "en": "Under a steady braking force the speed falls evenly with distance",
+      "example": "Halfway through the stop, the car is taken to be at half its speed",
+      "card": {
+        "title": "Speed and distance under braking",
+        "killedBy": "A steady force takes the same energy off in every metre, so the kinetic energy falls evenly with distance, not the speed. Speed goes as the square root of the kinetic energy: with a quarter of the energy left, the car still has half its speed."
+      }
+    },
+    {
+      "id": "average-speed-uses-part-of-the-time",
+      "topic": "motion",
+      "en": "Average speed is the total distance divided by the time of only one part of the trip, such as the time at full speed or the time spent moving",
+      "example": "800 m divided by the 30 s at full speed, not the 50 s of the whole trip",
+      "card": {
+        "title": "Only part of the time",
+        "killedBy": "A bus speeds up for 10 s, runs 30 s at 20 m/s and brakes for 10 s. It covers 800 m in 50 s, so its average speed is 800 / 50 = 16 m/s. Dividing by the 30 s of the steady run gives 800 / 30 = 26.7 m/s, faster than its top speed of 20 m/s, and no average can be more than the top speed."
+      }
+    },
+    {
+      "id": "heat-has-mass",
+      "topic": "heat",
+      "en": "Heating a thing makes it heavier, as if heat had weight",
+      "example": "Heat as something with weight",
+      "card": {
+        "title": "Weighty-heat idea",
+        "killedBy": "A sealed jar weighs the same after a burn, though it got hot."
+      }
+    },
+    {
+      "id": "burning-releases-fire-stuff",
+      "topic": "chemical-change",
+      "en": "Burning lets a fire-stuff escape from the fuel, so a burnt metal must get lighter",
+      "example": "Fire-stuff escaping from burning fuel",
+      "card": {
+        "title": "Phlogiston",
+        "killedBy": "Lavoisier's heated tin got heavier by exactly the air that rushed into the jar."
+      }
+    },
+    {
+      "id": "air-is-one-substance",
+      "topic": "matter",
+      "en": "Air is one single substance",
+      "example": "Air as one single substance",
+      "card": {
+        "title": "One-gas air",
+        "killedBy": "Burning metal takes only about a fifth of the air; the rest is left."
+      }
+    },
+    {
+      "id": "fit-means-proof",
+      "topic": "nature-of-science",
+      "en": "A result that fits a theory proves it",
+      "example": "A fitting result as proof",
+      "card": {
+        "title": "Fits-so-true idea",
+        "killedBy": "Phlogiston and oxygen both predict the same sealed-jar reading; only the tin weighed alone could decide."
+      }
+    },
+    {
+      "id": "looks-one-so-pure",
+      "topic": "matter",
+      "en": "If a sample looks like one thing, it is one pure substance",
+      "example": "Looks uniform so pure substance",
+      "card": {
+        "title": "Looks-one rule",
+        "killedBy": "Clear salt water leaves salt behind when the water is boiled away."
+      }
+    },
+    {
+      "id": "unsplit-means-element",
+      "topic": "matter",
+      "en": "If no tool on the bench splits it, it must be an element",
+      "example": "Unsplit by bench tools means element",
+      "card": {
+        "title": "Bench-test element",
+        "killedBy": "Burnt steel wool shows no change under every tool, yet it gained 4 g of oxygen from the air: a compound."
+      }
+    },
+    {
+      "id": "matter-divisible-forever",
+      "topic": "atomic-models",
+      "en": "Matter can be cut smaller and smaller forever, with no smallest piece",
+      "example": "Matter cut smaller forever",
+      "card": {
+        "title": "Smooth matter",
+        "killedBy": "Compounds form only in fixed recipes; smooth matter would allow any recipe."
+      }
+    },
+    {
+      "id": "only-seen-counts",
+      "topic": "nature-of-science",
+      "en": "Only what someone has seen directly counts as evidence",
+      "example": "Only directly seen things as evidence",
+      "card": {
+        "title": "Seeing-is-proof idea",
+        "killedBy": "Nobody had seen an atom in 1803, yet fixed recipes by mass made the case; nobody watched descent, yet fossils in fixed order test it."
+      }
+    },
+    {
+      "id": "steps-make-more-energy",
+      "topic": "energy-in-cells",
+      "en": "Breaking a fall into more steps makes more energy in total",
+      "example": "More steps making more energy",
+      "card": {
+        "title": "Extra-steps energy",
+        "killedBy": "A peanut gives 24 kJ burned or eaten; steps change how much is caught, not how much there is."
+      }
+    },
+    {
+      "id": "respiration-unlike-burning",
+      "topic": "energy-in-cells",
+      "en": "Respiration and burning are different reactions",
+      "example": "Respiration as unlike burning",
+      "card": {
+        "title": "Two-reactions idea",
+        "killedBy": "Burned or eaten, the peanut gives the same 24 kJ: same equation, same fall, only the steps differ."
+      }
+    },
+    {
+      "id": "cell-catches-all-energy",
+      "topic": "energy-in-cells",
+      "en": "The cell turns all of a food's energy into ATP, with none left as heat",
+      "example": "Cell catching all energy as ATP",
+      "card": {
+        "title": "Perfect-engine idea",
+        "killedBy": "Thirty steps catch about thirty of the ninety coins; the other sixty keep you warm."
+      }
+    },
+    {
+      "id": "bigger-fall-catches-more",
+      "topic": "energy-in-cells",
+      "en": "One big fall on one wheel catches more energy than several small falls",
+      "example": "One big fall catching more energy",
+      "card": {
+        "title": "Big-splash idea",
+        "killedBy": "One step lifts one coin and turns eighty-nine coins' worth into heat."
+      }
+    },
+    {
+      "id": "electrons-go-straight-to-oxygen",
+      "topic": "energy-in-cells",
+      "en": "In a cell, food's electrons go straight to oxygen, as in a flame",
+      "example": "Electrons straight to oxygen in cells",
+      "card": {
+        "title": "Direct-handoff idea",
+        "killedBy": "Stripped electrons go into NAD+ first; NADH never meets oxygen face to face."
+      }
+    },
+    {
+      "id": "electrons-dump-anywhere",
+      "topic": "energy-in-cells",
+      "en": "Electrons can be dumped into anything nearby, such as water",
+      "example": "Electrons dumped into anything nearby",
+      "card": {
+        "title": "Dump-anywhere idea",
+        "killedBy": "NADH will not hand its electrons to water; only a better puller takes them."
+      }
+    },
+    {
+      "id": "nadh-is-like-atp",
+      "topic": "energy-in-cells",
+      "en": "NADH is just another energy coin, like ATP",
+      "example": "NADH as another ATP coin",
+      "card": {
+        "title": "Second-coin idea",
+        "killedBy": "NADH carries two electrons a bare step down the Hill; it pays nothing until the staircase takes them."
+      }
+    },
+    {
+      "id": "glycolysis-needs-oxygen",
+      "topic": "energy-in-cells",
+      "en": "Splitting sugar always needs oxygen from the first step",
+      "example": "Glycolysis needing oxygen first",
+      "card": {
+        "title": "Oxygen-first idea",
+        "killedBy": "Glycolysis runs ten steps in the cytosol and makes two ATP without touching oxygen."
+      }
+    },
+    {
+      "id": "glycolysis-in-mitochondria",
+      "topic": "cells",
+      "en": "Glycolysis happens inside the power plant (mitochondria)",
+      "example": "Glycolysis inside the mitochondria",
+      "card": {
+        "title": "Power-plant-first idea",
+        "killedBy": "Glycolysis runs in the cytosol, the open room, before the power plant is involved."
+      }
+    },
+    {
+      "id": "pathway-stops-only-without-fuel",
+      "topic": "energy-in-cells",
+      "en": "A pathway can stop only by running out of fuel",
+      "example": "Pathway stopping only without fuel",
+      "card": {
+        "title": "Fuel-only stop idea",
+        "killedBy": "With glucose and coins to spare, glycolysis still jams at step six when every bucket is full."
+      }
+    },
+    {
+      "id": "nadh-empties-itself",
+      "topic": "energy-in-cells",
+      "en": "A full NADH lets go of its electrons on its own",
+      "example": "NADH emptying itself unaided",
+      "card": {
+        "title": "Self-emptying bucket",
+        "killedBy": "Nothing in the open room takes electrons from NADH; with emptying off, the pipeline stays jammed."
+      }
+    },
+    {
+      "id": "nad-used-up",
+      "topic": "energy-in-cells",
+      "en": "NAD+ is used up in glycolysis, like a fuel",
+      "example": "NAD+ used up like fuel",
+      "card": {
+        "title": "Spent-bucket idea",
+        "killedBy": "Switch the emptying on and the same NAD+ runs the pipeline again."
+      }
+    },
+    {
+      "id": "individuals-evolve",
+      "topic": "evolution",
+      "en": "Single living things evolve during their own lives",
+      "example": "One living thing evolving in life",
+      "card": {
+        "title": "Changing-individual idea",
+        "killedBy": "The bird ate the dark beetles; no beetle got paler, the population did."
+      }
+    },
+    {
+      "id": "selection-has-a-chooser",
+      "topic": "evolution",
+      "en": "Natural selection means nature picks the best on purpose",
+      "example": "Nature choosing the best on purpose",
+      "card": {
+        "title": "Chooser-nature idea",
+        "killedBy": "The bird ate whatever it saw first; no one aimed at pale beetles, yet the population went pale."
+      }
+    },
+    {
+      "id": "every-change-is-adaptation",
+      "topic": "evolution",
+      "en": "Every change in a population comes from selection; chance plays no part",
+      "example": "Every change coming from selection",
+      "card": {
+        "title": "Every-change-adapts idea",
+        "killedBy": "A tiny island population's alleles rose and fell by chance alone, like ten coin tosses."
+      }
+    },
+    {
+      "id": "selection-creates-traits",
+      "topic": "evolution",
+      "en": "Selection can make a new trait even when nothing varies",
+      "example": "Selection inventing traits without variation",
+      "card": {
+        "title": "Inventing-selection idea",
+        "killedBy": "Identical finches all died when the climate shifted: selection sorts, it never invents."
+      }
+    },
+    {
+      "id": "same-use-means-related",
+      "topic": "evolution",
+      "en": "Parts that do the same job show kinship; different jobs mean no kinship",
+      "example": "Same job means related species",
+      "card": {
+        "title": "Same-job kinship",
+        "killedBy": "A whale's flipper and a bat's wing do different jobs yet share one upper bone, two lower, wrist bones and five fingers."
+      }
+    },
+    {
+      "id": "descended-from-living-species",
+      "topic": "evolution",
+      "en": "Related living species came from one another, like humans from chimps",
+      "example": "Humans descended from chimps",
+      "card": {
+        "title": "Ladder-of-life idea",
+        "killedBy": "Human and chimp DNA match because both lines parted from a shared ancestor."
+      }
+    },
+    {
+      "id": "mutations-arrive-when-needed",
+      "topic": "genetics",
+      "en": "A useful mutation appears because the surroundings call for it",
+      "example": "Mutations appearing when needed",
+      "card": {
+        "title": "Foresight mutation",
+        "killedBy": "The big-beak slips were already on the island; the drought kept them, it did not make them."
+      }
+    },
+    {
+      "id": "body-becomes-resistant",
+      "topic": "evolution",
+      "en": "A patient's body becomes resistant to an antibiotic",
+      "example": "A patient's body becoming drug resistant",
+      "card": {
+        "title": "Used-to-the-drug idea",
+        "killedBy": "The second infection's bacteria were all resistant ones; the drug still killed ordinary bacteria."
+      }
+    },
+    {
+      "id": "species-by-looks",
+      "topic": "evolution",
+      "en": "Living things that look different are different species, and look-alikes are one",
+      "example": "Species decided by looks alone",
+      "card": {
+        "title": "Looks-species idea",
+        "killedBy": "Cabbage and cauliflower look nothing alike but breed and have fertile young: one species."
+      }
+    },
+    {
+      "id": "mutations-always-harmful",
+      "topic": "genetics",
+      "en": "Mutations are always harmful",
+      "example": "Mutations as always harmful",
+      "card": {
+        "title": "All-bad mutation",
+        "killedBy": "The resistant slip was neither help nor harm before the drug, and saved its carriers once the drug came."
+      }
+    },
+    {
+      "id": "dna-does-the-work",
+      "topic": "genetics",
+      "en": "DNA itself builds and runs the cell, with no help",
+      "example": "DNA running the cell alone",
+      "card": {
+        "title": "Busy-DNA idea",
+        "killedBy": "DNA is a tape that does almost nothing by itself; RNA and protein do the work."
+      }
+    },
+    {
+      "id": "all-parts-at-once",
+      "topic": "evolution",
+      "en": "Life's parts, the tape, the machines and the wall, must have appeared all at once",
+      "example": "Life's parts appearing all at once",
+      "card": {
+        "title": "All-at-once origin",
+        "killedBy": "RNA can carry a message and fold into a tool, so one kind of molecule could start before the others."
+      }
+    },
+    {
+      "id": "oxidation-needs-oxygen",
+      "topic": "chemical-change",
+      "en": "Oxidation always means oxygen is added",
+      "example": "Oxidation always adding oxygen",
+      "card": {
+        "title": "Oxygen-only oxidation",
+        "killedBy": "A glucose carbon's score goes up when it hands two electrons to NAD+, with no oxygen near."
+      }
+    },
+    {
+      "id": "alive-means-seven-signs",
+      "topic": "nature-of-life",
+      "en": "Anything that eats, breathes, grows, moves and reproduces is alive",
+      "example": "a flame passing the checklist",
+      "card": {
+        "title": "The seven-signs test",
+        "killedBy": "A flame passes every sign, while a mule and a dry moong seed fail signs and are still alive."
+      }
+    },
+    {
+      "id": "one-exception-does-not-count",
+      "topic": "nature-of-science",
+      "en": "One case that breaks a rule is just an exception, so the rule still stands",
+      "example": "the mule is just one card",
+      "card": {
+        "title": "The rule outranks the case",
+        "killedBy": "Nobody says the mule is not alive, so one mule is enough to retire the rule that living things reproduce."
+      }
+    },
+    {
+      "id": "life-from-nonlife",
+      "topic": "nature-of-life",
+      "en": "Living things can appear on their own from meat, grain, mud or broth",
+      "example": "maggots growing out of meat",
+      "card": {
+        "title": "Spontaneous generation",
+        "killedBy": "Meat under a cloth grew no maggots, and Pasteur's swan-neck broth stayed clear for months until dust reached it."
+      }
+    },
+    {
+      "id": "dead-means-part-missing",
+      "topic": "nature-of-life",
+      "en": "A dead thing is dead because some part of it is missing or broken",
+      "example": "the boiled seed lost a part",
+      "card": {
+        "title": "The missing part",
+        "killedBy": "Under the lens the boiled seed has the same coat, halves and tiny shoot, and still cannot sprout."
+      }
+    },
+    {
+      "id": "vital-spark-explains-death",
+      "topic": "nature-of-life",
+      "en": "Living things carry a spark of life, and death is that spark going out",
+      "example": "boiling blew out the spark",
+      "card": {
+        "title": "Vital force",
+        "killedBy": "The spark story draws only spark or no spark, so it cannot say why ten seconds of boiling only delays a seed and five minutes stops it."
+      }
+    },
+    {
+      "id": "still-means-no-energy",
+      "topic": "energy",
+      "en": "A thing that is not moving has no energy",
+      "example": "a marble paused at the top",
+      "card": {
+        "title": "Only moving things have energy",
+        "killedBy": "The still marble at the top of a climb rolls back and speeds up, and a held-apart charge falls back when let go: the energy was stored."
+      }
+    },
+    {
+      "id": "energy-used-up",
+      "topic": "energy",
+      "en": "Energy gets used up and vanishes when a thing slows or stops",
+      "example": "a marble run down to rest",
+      "card": {
+        "title": "Energy runs out",
+        "killedBy": "With rubbing on, the missing climb shows up as warmth in the track; climb, speed and warmth always add up to exactly the fall."
+      }
+    },
+    {
+      "id": "machine-makes-energy",
+      "topic": "energy",
+      "en": "A clever machine or a substance can give out more energy than went into it",
+      "example": "a machine that runs on nothing",
+      "card": {
+        "title": "Energy from nowhere",
+        "killedBy": "In the free-climbing world the machine gains energy from nowhere each cycle; in the real one every climb is paid for by a fall, and no such machine has been built in a thousand years."
+      }
+    },
+    {
+      "id": "charge-is-magnetism",
+      "topic": "electricity",
+      "en": "A rubbed balloon or comb pulls because rubbing turned it into a magnet",
+      "example": "a rubbed balloon called a magnet",
+      "card": {
+        "title": "The balloon is a magnet",
+        "killedBy": "Ajji's fridge magnet does nothing to the paper bits that the rubbed comb lifts."
+      }
+    },
+    {
+      "id": "flame-colour-from-heat",
+      "topic": "atomic-structure",
+      "en": "A flame's colour is set by how hot it is, so a hotter flame gives a different colour",
+      "example": "a hotter flame turning sodium blue",
+      "card": {
+        "title": "Hotter means yellower",
+        "killedBy": "Sodium stays yellow however hot the flame; in a world where heat set the colour, every element passes through every colour and Bunsen could have named nothing."
+      }
+    },
+    {
+      "id": "flame-colour-names-compound",
+      "topic": "atomic-structure",
+      "en": "A flame colour tells you the exact compound in the powder",
+      "example": "yellow taken as proof of kitchen salt",
+      "card": {
+        "title": "The colour names the salt",
+        "killedBy": "Kitchen salt, the eno sachet and washing soda all give the same sodium yellow."
+      }
+    },
+    {
+      "id": "electrons-circle-nucleus",
+      "topic": "atomic-models",
+      "en": "Electrons circle the nucleus on rings, like planets round the Sun",
+      "example": "electrons drawn riding rings",
+      "card": {
+        "title": "Electrons in orbits",
+        "killedBy": "A shell is an energy level; the cloud shows where an electron is likely to be, and the rings in drawings are only a way to count."
+      }
+    },
+    {
+      "id": "current-is-a-liquid",
+      "topic": "electricity",
+      "en": "Electricity is a liquid that flows through wires and wet glasses",
+      "example": "electricity flowing like water in a pipe",
+      "card": {
+        "title": "Liquid electricity",
+        "killedBy": "Distilled water, sugar water and mustard oil are all liquids, yet none of them lit the LED."
+      }
+    },
+    {
+      "id": "volume-ratio-equals-mass-ratio",
+      "topic": "chemical-change",
+      "en": "Twice the gas volume or atom count means twice the mass",
+      "example": "two volumes of hydrogen outweighing oxygen",
+      "card": {
+        "title": "Volume equals mass",
+        "killedBy": "Splitting water gives two volumes of hydrogen to one of oxygen, yet by mass water is one part hydrogen to eight parts oxygen because oxygen atoms are sixteen times heavier."
+      }
+    },
+    {
+      "id": "mass-orders-the-table",
+      "topic": "periodic-table",
+      "en": "Atomic mass is the exact rule that sorts elements into periodic table families",
+      "example": "iodine placed before tellurium by mass",
+      "card": {
+        "title": "Mass-first table",
+        "killedBy": "Strict mass order puts iodine before tellurium and lands both in the wrong families; counting protons puts tellurium (52) before iodine (53) and both fit."
+      }
+    },
+    {
+      "id": "same-column-same-shells",
+      "topic": "periodic-table",
+      "en": "Elements in the same column have the same number of electron shells",
+      "example": "sodium and potassium having equal shells",
+      "card": {
+        "title": "Same column, same shells",
+        "killedBy": "Going down a column adds a new shell each row; what stays the same in a column is the number of electrons in the outer shell."
+      }
+    },
+    {
+      "id": "more-protons-always-pulls-harder",
+      "topic": "periodic-table",
+      "en": "An atom with more protons always pulls harder on outer electrons, even with more shells",
+      "example": "sodium pulling harder than hydrogen",
+      "card": {
+        "title": "More protons always wins",
+        "killedBy": "Extra shells put outer electrons further out behind more inner electrons, so oxygen pulls harder than sulphur and hydrogen holds its electron harder than sodium."
+      }
+    },
+    {
+      "id": "shiny-means-metal",
+      "topic": "periodic-table",
+      "en": "If an element is shiny, it must be a metal",
+      "example": "iodine crystals called a metal",
+      "card": {
+        "title": "Shiny means metal",
+        "killedBy": "Iodine crystals, silicon and boron all shine, yet they crumble or shatter instead of bending like metals."
+      }
+    },
+    {
+      "id": "life-has-special-elements",
+      "topic": "nature-of-life",
+      "en": "Living things contain a special life element that dead things and flames lack",
+      "example": "nitrogen called the spark of life",
+      "card": {
+        "title": "Life-element theory",
+        "killedBy": "Burning a live moong seed and a boiled dead seed reports the exact same list of elements, and both share carbon, hydrogen and oxygen with a flame."
+      }
+    },
+    {
+      "id": "bond-type-fixed-by-element",
+      "topic": "bonding",
+      "en": "An element always forms the same kind of bond, regardless of its partner",
+      "example": "oxygen always forming ionic bonds",
+      "card": {
+        "title": "One-grip element",
+        "killedBy": "The Tug-of-War shows bonding depends on the difference in pull between both atoms: oxygen steals from magnesium but shares with hydrogen."
+      }
+    },
+    {
+      "id": "metal-electrons-locked-to-atoms",
+      "topic": "bonding",
+      "en": "In a metal, each atom keeps its outer electrons locked to itself instead of pooling them",
+      "example": "copper atoms keeping own electrons",
+      "card": {
+        "title": "Locked-electron metal",
+        "killedBy": "When Kabir freezes copper's electron sea so each atom keeps its electron, copper shatters under the hammer and the LED goes dark."
+      }
+    },
+    {
+      "id": "molecules-are-flat",
+      "topic": "molecular-shape",
+      "en": "Four bonds around an atom lie flat in one plane like a cross on paper",
+      "example": "methane drawn as a flat cross",
+      "card": {
+        "title": "Flat-paper molecules",
+        "killedBy": "Four balloons tied at one knot refuse to lie flat and point to four pyramid corners at about 109 degrees, getting further apart than 90 degrees."
+      }
+    },
+    {
+      "id": "double-bond-counts-as-two-groups",
+      "topic": "molecular-shape",
+      "en": "Each shared pair in a double bond pushes separately, so a double bond counts as two shape groups",
+      "example": "bent carbon dioxide from four pairs",
+      "card": {
+        "title": "Split double-bond groups",
+        "killedBy": "Real carbon dioxide is measured as a straight 180-degree line, showing the two pairs of each double bond stay together and push as one group."
+      }
+    },
+    {
+      "id": "lone-pairs-do-not-push",
+      "topic": "molecular-shape",
+      "en": "Unshared lone pairs have no atom attached, so they do not affect a molecule's shape",
+      "example": "water drawn as a straight line",
+      "card": {
+        "title": "Invisible pairs do nothing",
+        "killedBy": "Water is bent at about 104 degrees and ammonia is a pyramid at 107 degrees because unshared lone pairs take up space and push shared pairs closer."
+      }
+    },
+    {
+      "id": "polar-bonds-always-polar-molecule",
+      "topic": "bonding",
+      "en": "Any molecule that contains polar bonds must be a polar molecule overall",
+      "example": "carbon dioxide called a polar molecule",
+      "card": {
+        "title": "Polar bonds, polar whole",
+        "killedBy": "Carbon dioxide has two polar carbon-oxygen bonds, yet because it is straight the two pulls cancel and the molecule has no charged side."
+      }
+    },
+    {
+      "id": "water-repels-oil",
+      "topic": "intermolecular-forces",
+      "en": "Oil and water stay separate because water actively pushes oil away",
+      "example": "water pushing ghee drops away",
+      "card": {
+        "title": "Oil-hating water",
+        "killedBy": "Water molecules do not repel oil; they pull on each other so strongly with hydrogen bonds that nonpolar oil is squeezed out."
+      }
+    },
+    {
+      "id": "hydrogen-bond-is-covalent",
+      "topic": "intermolecular-forces",
+      "en": "A hydrogen bond is a shared-electron covalent bond inside one molecule, like an O-H bond",
+      "example": "O-H bond inside water called a hydrogen bond",
+      "card": {
+        "title": "Hydrogen bond as covalent",
+        "killedBy": "A hydrogen bond is a much weaker pull between a hydrogen on one molecule and an oxygen or nitrogen on a neighbour, not the strong shared pair inside the molecule."
+      }
+    },
+    {
+      "id": "boiling-breaks-covalent-bonds",
+      "topic": "matter",
+      "en": "Boiling a molecular liquid like water breaks the covalent bonds inside each molecule",
+      "example": "boiling water splitting H2O molecules",
+      "card": {
+        "title": "Boiling breaks molecules",
+        "killedBy": "Boiling water takes only 100 degrees because it breaks weak hydrogen bonds between whole molecules, whereas breaking carbon-carbon covalent bonds in diamond takes about 3500 degrees."
+      }
+    },
+    {
+      "id": "heavier-always-boils-higher",
+      "topic": "matter",
+      "en": "Heavier molecules always have a higher boiling point than lighter ones",
+      "example": "hydrogen sulphide boiling above water",
+      "card": {
+        "title": "Mass-only boiling rule",
+        "killedBy": "Hydrogen sulphide is heavier than water yet boils at minus 60 degrees while water boils at 100 degrees because hydrogen bonds matter far more than mass."
+      }
+    },
+    {
+      "id": "products-hiding-inside-reactants",
+      "topic": "chemical-change",
+      "en": "The products of a reaction were already hiding inside the starting substances and just came out",
+      "example": "gas hiding inside baking soda powder",
+      "card": {
+        "title": "Hidden-product idea",
+        "killedBy": "Baking soda barely fizzes in plain water, showing the carbon dioxide is made by re-gripping with acid rather than hiding inside the powder."
+      }
+    },
+    {
+      "id": "balance-by-changing-subscripts",
+      "topic": "chemical-equations",
+      "en": "You can balance a chemical equation by changing the small numbers inside a formula",
+      "example": "writing H2O2 to balance water",
+      "card": {
+        "title": "Edit-the-formula balancing",
+        "killedBy": "Changing H2O to H2O2 turns water into hydrogen peroxide, a different substance; only the front numbers may change."
+      }
+    },
+    {
+      "id": "balanced-means-real-reaction",
+      "topic": "chemical-equations",
+      "en": "Any equation with matching atom counts on both sides describes a real reaction that happens",
+      "example": "copper displacing iron because atoms match",
+      "card": {
+        "title": "Counts-prove-the-reaction",
+        "killedBy": "C + O2 giving CO + O balances by count yet never happens because lone oxygen atoms do not leave a fire; molecules must be real and the reaction must run."
+      }
+    },
+    {
+      "id": "displacement-runs-both-ways",
+      "topic": "chemical-change",
+      "en": "If one metal can push a second metal out of a solution, the second metal can also push the first one out",
+      "example": "copper pushing iron out of solution",
+      "card": {
+        "title": "Two-way metal swap",
+        "killedBy": "An iron nail turns pink in copper sulphate, yet a copper nail in iron sulphate does nothing because copper holds its electrons harder than iron."
+      }
+    },
+    {
+      "id": "mole-is-a-fixed-mass",
+      "topic": "mole-concept",
+      "en": "A mole is a fixed mass (like 1 gram) rather than a fixed count of particles",
+      "example": "one mole of every element weighing one gram",
+      "card": {
+        "title": "Fixed-mass mole",
+        "killedBy": "One mole of hydrogen weighs 1 g while one mole of oxygen atoms weighs 16 g; both hold Avogadro's number of atoms, just like a dozen eggs and a dozen apples."
+      }
+    },
+    {
+      "id": "more-excess-makes-more-product",
+      "topic": "mole-concept",
+      "en": "Adding more of any reactant always makes more product, even after another reactant has run out",
+      "example": "extra besan making more laddoos without ghee",
+      "card": {
+        "title": "Extra-ingredient bonus",
+        "killedBy": "Once the two cups of ghee run out, extra besan and sugar sit unused on the shelf; only adding more of the limiting reagent can make more product."
+      }
+    },
+    {
+      "id": "stock-size-alone-sets-limit",
+      "topic": "mole-concept",
+      "en": "You can tell which reactant runs out first just by comparing starting amounts, ignoring the recipe ratio",
+      "example": "smaller oxygen pile called limiting in water",
+      "card": {
+        "title": "Stock-size-only limit",
+        "killedBy": "With 3 moles of hydrogen and 2 moles of oxygen, hydrogen runs out first because water's recipe uses two hydrogens for every oxygen."
+      }
+    },
+    {
+      "id": "rust-needs-only-oxygen",
+      "topic": "chemical-change",
+      "en": "Iron rusts whenever oxygen touches it, without needing water",
+      "example": "dry air rusting a nail fastest",
+      "card": {
+        "title": "Oxygen-only rust",
+        "killedBy": "A nail left in dry air has full oxygen with nothing in the way, yet it barely rusts because rusting needs oxygen and water together."
+      }
+    },
+    {
+      "id": "oxidation-without-reduction",
+      "topic": "chemical-change",
+      "en": "One substance can be oxidised on its own without anything else gaining its electrons",
+      "example": "fuel burning alone without a taker",
+      "card": {
+        "title": "Solo-oxidation idea",
+        "killedBy": "Sodium stops burning in an empty jar and a diya goes out in nitrogen because every electron lost by one atom must be taken by another."
+      }
+    },
+    {
+      "id": "oxidation-number-is-real-charge",
+      "topic": "chemical-change",
+      "en": "An oxidation number in a covalent molecule means atoms actually became full ions",
+      "example": "water drawn as H+ and O2- ions",
+      "card": {
+        "title": "Real-charge scoreboard",
+        "killedBy": "Oxidation numbers are bookkeeping that assigns shared pairs to the stronger puller; water is neutral molecules and leaves the LED dark, unlike salt water."
+      }
+    },
+    {
+      "id": "oxidant-gets-oxidised",
+      "topic": "chemical-change",
+      "en": "An oxidant is the substance that gets oxidised, and a reductant gets reduced",
+      "example": "chlorine called oxidised in salt",
+      "card": {
+        "title": "Oxidant-is-oxidised mix-up",
+        "killedBy": "An oxidant oxidises its partner by taking electrons from it, so the oxidant itself gains electrons and is reduced."
+      }
+    },
+    {
+      "id": "specific-heat-changes-with-amount",
+      "topic": "heat",
+      "en": "Having more or less of a substance changes its specific heat capacity, not just its total heat capacity",
+      "example": "small cup having lower specific heat",
+      "card": {
+        "title": "Amount-sets-specific-heat idea",
+        "killedBy": "Specific heat capacity is the energy to warm one single gram by one degree, so a cup of water and an ocean of water share the exact same value."
+      }
+    },
+    {
+      "id": "no-temp-change-means-no-heat",
+      "topic": "heat",
+      "en": "If a substance's temperature does not change, no heat is going into or out of it",
+      "example": "melting ice taking in no heat",
+      "card": {
+        "title": "Flat-thermometer means no heat",
+        "killedBy": "Ice melts at zero degrees and water boils at 100 degrees while a flame pours heat in continuously, because the energy goes into loosening grips rather than jiggle."
+      }
+    },
+    {
+      "id": "breaking-bonds-releases-energy",
+      "topic": "bonding",
+      "en": "Breaking chemical bonds in a fuel releases stored energy",
+      "example": "snapping fuel bonds releasing flame",
+      "card": {
+        "title": "Energy-from-breaking idea",
+        "killedBy": "Pulling bonded atoms apart always costs energy; methane gives out heat only because making CO2 and water bonds pays back more than breaking the old bonds cost."
+      }
+    },
+    {
+      "id": "hotter-always-dissolves-more",
+      "topic": "solutions",
+      "en": "Warmer water always dissolves more of any substance, including gases",
+      "example": "warm water holding more oxygen",
+      "card": {
+        "title": "Hotter holds more of everything",
+        "killedBy": "Cold water holds more carbon dioxide and oxygen than warm water; warming shakes loosely held gas molecules out, so warm drinks fizz over and fish gasp in warm ponds."
+      }
+    },
+    {
+      "id": "particles-aim-during-diffusion",
+      "topic": "diffusion",
+      "en": "Particles purposefully move straight toward less crowded places during diffusion",
+      "example": "ink particles aiming for empty water",
+      "card": {
+        "title": "Aimed-diffusion idea",
+        "killedBy": "Each particle takes a blind random walk that needs four times the steps for twice the distance; spreading happens only because more walkers start on the crowded side."
+      }
+    },
+    {
+      "id": "osmosis-wrong-way-to-dilute",
+      "topic": "solutions",
+      "en": "In osmosis, water moves from the saltier side toward the purer side",
+      "example": "water leaving salty side for pure",
+      "card": {
+        "title": "Backwards osmosis",
+        "killedBy": "A raisin swells in plain water and a cucumber shrivels in salt because water moves from where water is more crowded to where dissolved solute takes up space."
+      }
+    },
+    {
+      "id": "every-collision-reacts",
+      "topic": "reaction-rates",
+      "en": "Whenever reacting particles bump into each other, they automatically react",
+      "example": "every particle bump making product",
+      "card": {
+        "title": "Every-bump-counts idea",
+        "killedBy": "Most collisions bounce off because they lack the activation energy to cross the hump; if every bump counted, milk would sour and diya oil would burn in seconds."
+      }
+    },
+    {
+      "id": "spark-supplies-reaction-energy",
+      "topic": "reaction-rates",
+      "en": "A match or flame supplies most of the energy given off when a fuel burns",
+      "example": "a match supplying the fire's heat",
+      "card": {
+        "title": "Match-powered fire",
+        "killedBy": "The match only lifts a few collisions over the activation-energy hump; the downhill drop to new bonds releases far more heat and keeps the fire burning on its own."
+      }
+    },
+    {
+      "id": "catalyst-is-consumed",
+      "topic": "reaction-rates",
+      "en": "A catalyst gets used up like a reactant as it speeds up a reaction",
+      "example": "potato getting used up in peroxide",
+      "card": {
+        "title": "Used-up catalyst",
+        "killedBy": "Grated potato fished out of foaming hydrogen peroxide makes a fresh glass foam just as hard because a catalyst offers a lower path and comes out unchanged."
+      }
+    },
+    {
+      "id": "catalyst-changes-energy-or-yield",
+      "topic": "reaction-rates",
+      "en": "A catalyst makes a reaction release more energy or shifts equilibrium to make more product",
+      "example": "catalyst making products sit lower",
+      "card": {
+        "title": "Valley-moving catalyst",
+        "killedBy": "A catalyst lowers the hump equally from both sides without moving the valley; lowering the valley would let a forward-and-back loop create energy from nothing."
+      }
+    },
+    {
+      "id": "equilibrium-means-stopped",
+      "topic": "equilibrium",
+      "en": "At chemical equilibrium, both forward and reverse reactions have completely stopped",
+      "example": "molecules stopping at equilibrium",
+      "card": {
+        "title": "Frozen equilibrium",
+        "killedBy": "A tagged molecule in the two rooms keeps crossing both ways after the counts settle; equilibrium holds steady because forward and reverse rates are equal, not zero."
+      }
+    },
+    {
+      "id": "equilibrium-means-equal-amounts",
+      "topic": "equilibrium",
+      "en": "Dynamic equilibrium always means equal amounts of reactants and products",
+      "example": "equilibrium always fifty-fifty",
+      "card": {
+        "title": "Fifty-fifty equilibrium",
+        "killedBy": "Equilibrium requires equal forward and reverse rates, not equal amounts; an uneven door settles at splits like five and fifteen while traffic both ways still matches."
+      }
+    },
+    {
+      "id": "heating-always-shifts-forward",
+      "topic": "equilibrium",
+      "en": "Heating a reversible reaction always shifts equilibrium toward making more products",
+      "example": "heating always boosting product yield",
+      "card": {
+        "title": "Heat-always-helps-yield idea",
+        "killedBy": "Heating favours whichever direction takes in heat; for gas dissolving in water, dissolving releases heat, so warming pushes gas out and makes a warm bottle foam."
+      }
+    },
+    {
+      "id": "wire-alone-runs-battery",
+      "topic": "electricity",
+      "en": "Two metal strips joined by a wire make a working battery even without a liquid or salt bridge for ions",
+      "example": "dry wired strips lighting a lamp",
+      "card": {
+        "title": "Wire-only battery",
+        "killedBy": "Pouring out the salt water or pulling out the salt bridge stops the lamp because charge piles up unless ions complete the loop in the liquid."
+      }
+    },
+    {
+      "id": "same-metals-make-voltage",
+      "topic": "electricity",
+      "en": "Any two metal strips dipped in acid or salt water produce a voltage, even if both strips are the same metal",
+      "example": "two copper strips lighting a lamp",
+      "card": {
+        "title": "Any-metal battery",
+        "killedBy": "Copper on both sides in the same liquid reads zero volts because a cell needs a difference between the two halves to push electrons."
+      }
+    },
+    {
+      "id": "bigger-plates-raise-voltage",
+      "topic": "electricity",
+      "en": "Using bigger metal plates in a single cell increases its voltage",
+      "example": "wider strips raising a cell's volts",
+      "card": {
+        "title": "Bigger-plates voltage",
+        "killedBy": "Voltage is set by the gap between the two metals on the reactivity series; bigger plates supply more current, while adding volts takes cells in a row."
+      }
+    },
+    {
+      "id": "voltage-equals-total-energy",
+      "topic": "electricity",
+      "en": "A higher voltage always means a battery delivers more total energy, regardless of how much charge flows",
+      "example": "higher voltage cell giving more total energy",
+      "card": {
+        "title": "Volts-only energy",
+        "killedBy": "Total energy from a battery is volts times charge; a large 1.1 V Daniell cell with plenty of zinc delivers more energy than a tiny 1.5 V torch cell."
+      }
+    },
+    {
+      "id": "recharge-returns-all-energy",
+      "topic": "energy",
+      "en": "A rechargeable battery gives back all the electrical energy put into charging it, with none lost",
+      "example": "recharged battery returning every joule",
+      "card": {
+        "title": "Lossless-recharge idea",
+        "killedBy": "Part of the energy turns into heat in the plates and wires both ways, so a lead-acid battery returns about four-fifths and never gives back all."
+      }
+    },
+    {
+      "id": "no-load-means-no-current",
+      "topic": "electricity",
+      "en": "Without a bulb or motor in the wire, no current flows and the battery's reaction does not run",
+      "example": "bare wire stopping a cell's current",
+      "card": {
+        "title": "Load-causes-current idea",
+        "killedBy": "A bare wire across a zinc-copper cell drains the zinc even faster and turns the whole energy drop into heat in the wire and water."
+      }
+    },
+    {
+      "id": "faster-burn-means-more-energy",
+      "topic": "energy",
+      "en": "Running a reaction faster or hotter gives more total energy from the same amount of fuel or reactant",
+      "example": "warm jar giving more total energy",
+      "card": {
+        "title": "Faster-means-more-energy idea",
+        "killedBy": "A warm lemon jar drains sooner for the same total energy, and a peanut gives the same 24 kJ burned in a minute or eaten over a day."
+      }
+    },
+    {
+      "id": "taste-decides-acid-base",
+      "topic": "acids-bases",
+      "en": "Only sour things are acids and only soapy things are bases",
+      "example": "sweet fruit juice called non-acidic",
+      "card": {
+        "title": "Tongue-only acid test",
+        "killedBy": "Cold tea and sweet fruit juice test acidic under indicators while salty-bitter baking soda tests basic; hydrogen ion count, not taste, decides."
+      }
+    },
+    {
+      "id": "higher-ph-means-more-acid",
+      "topic": "acids-bases",
+      "en": "A higher pH number means more hydrogen ions and a more acidic liquid",
+      "example": "pH 5 called more acid than 2",
+      "card": {
+        "title": "Bigger-pH-more-acid idea",
+        "killedBy": "Diluting an acid with pure water lowers its hydrogen ion count while raising its pH number toward 7, so lower pH means more hydrogen ions."
+      }
+    },
+    {
+      "id": "ph-scale-is-linear",
+      "topic": "acids-bases",
+      "en": "Each step on the pH scale adds a fixed amount rather than multiplying hydrogen ions by ten",
+      "example": "pH 2 called twice pH 4",
+      "card": {
+        "title": "Plain-steps pH scale",
+        "killedBy": "Diluting an acid ten-fold raises its pH by exactly one, so two pH steps mean a hundred-fold jump in hydrogen ions, not two times."
+      }
+    },
+    {
+      "id": "strong-acid-means-concentrated",
+      "topic": "acids-bases",
+      "en": "A strong acid simply means a concentrated acid, and a weak acid means a dilute one",
+      "example": "concentrated vinegar called a strong acid",
+      "card": {
+        "title": "Strong-equals-concentrated idea",
+        "killedBy": "At the exact same concentration, hydrochloric acid gives up all its hydrogen ions while vinegar's acetic acid holds most back at equilibrium."
+      }
+    },
+    {
+      "id": "neutralisation-leaves-acid-base-intact",
+      "topic": "acids-bases",
+      "en": "Mixing an acid and a base merely dilutes or hides both without reacting them away",
+      "example": "antacid only covering stomach acid",
+      "card": {
+        "title": "Hiding-acid neutralisation",
+        "killedBy": "Neutralisation is a downhill reaction where hydrogen and hydroxide ions join into water, removing both; in Kabir's no-cancel world, both stay and burn."
+      }
+    },
+    {
+      "id": "salt-means-table-salt-only",
+      "topic": "acids-bases",
+      "en": "Every salt made by neutralisation is kitchen table salt (sodium chloride)",
+      "example": "nimbu and chuna making table salt",
+      "card": {
+        "title": "Table-salt-only idea",
+        "killedBy": "Any leftover acid and base ions form a salt: nimbu and chuna make calcium citrate, and vinegar and baking soda make sodium acetate."
+      }
+    },
+    {
+      "id": "all-oxides-act-the-same",
+      "topic": "acids-bases",
+      "en": "All oxides behave the same way in water because they all contain oxygen",
+      "example": "all oxides turning water acidic",
+      "card": {
+        "title": "Same-oxide rule",
+        "killedBy": "Metal oxides like chuna form ionic lattices whose oxide ions turn water basic, whereas non-metal oxides like carbon dioxide are covalent molecules that turn water acidic."
+      }
+    },
+    {
+      "id": "buffer-forbids-all-ph-change",
+      "topic": "acids-bases",
+      "en": "A buffer permanently locks pH so it can never shift at all, no matter what is added",
+      "example": "blood pH never shifting at all",
+      "card": {
+        "title": "Locked-pH buffer",
+        "killedBy": "A buffer only resists pH change within limits: one glass of nimbu pani still moves buffered blood slightly, and fast breathing shifts it by a tenth or two."
+      }
+    },
+    {
+      "id": "buffer-destroys-acid",
+      "topic": "acids-bases",
+      "en": "A buffer works by permanently eating or destroying acid rather than holding and releasing hydrogen ions",
+      "example": "blood buffer eating acid up",
+      "card": {
+        "title": "Acid-eating buffer",
+        "killedBy": "A buffer holds a weak acid and its partner at equilibrium: bicarbonate grabs extra hydrogen ions to form carbonic acid, and carbonic acid releases them back if base arrives."
+      }
+    },
+    {
+      "id": "entropy-means-visual-mess",
+      "topic": "thermodynamics",
+      "en": "Entropy is simply how messy something looks rather than a count of possible arrangements",
+      "example": "calling neatness high or low by eye",
+      "card": {
+        "title": "Mess-equals-entropy idea",
+        "killedBy": "Six items have 720 equally likely arrangements and only one looks tidy; entropy counts how many arrangements match a state, not how messy it appears."
+      }
+    },
+    {
+      "id": "only-exothermic-runs-alone",
+      "topic": "thermodynamics",
+      "en": "Only changes that give out heat can happen by themselves; heat-taking changes cannot",
+      "example": "ice unable to melt without burning",
+      "card": {
+        "title": "Heat-only spontaneity",
+        "killedBy": "Ice melts at plus 10 degrees and ink spreads in water by themselves because gaining ways outweighs or replaces giving out heat."
+      }
+    },
+    {
+      "id": "coupling-works-without-link",
+      "topic": "thermodynamics",
+      "en": "A downhill change happening nearby automatically powers an uphill change without a shared connection",
+      "example": "falling stream lifting an unlinked bucket",
+      "card": {
+        "title": "Proximity-powers-lift idea",
+        "killedBy": "When Kabir disconnects the waterwheel, the stream still falls with the same energy yet only makes heat and spray while the bucket never moves."
+      }
+    },
+    {
+      "id": "coupling-wastes-no-energy",
+      "topic": "thermodynamics",
+      "en": "A well-built coupled machine can pass every bit of a fall's energy into a lift with zero heat lost",
+      "example": "waterwheel lifting with zero heat waste",
+      "card": {
+        "title": "Lossless-coupling idea",
+        "killedBy": "Every gear setting in the waterwheel sim still wastes some of the fall as heat; nothing couples with zero loss, and a lift can never exceed the fall."
+      }
+    },
+    {
+      "id": "life-breaks-entropy-law",
+      "topic": "thermodynamics",
+      "en": "Living things break the Levelling by staying ordered without paying a larger downhill cost",
+      "example": "live seed escaping the Levelling free",
+      "card": {
+        "title": "Law-breaking-life idea",
+        "killedBy": "A live seed stays above the valley floor only through constant coupling where bigger falls pay for lifts; cut off coupling and it slides right down to the boiled seed's floor."
+      }
+    },
+    {
+      "id": "organic-needs-living-source",
+      "topic": "organic-chemistry",
+      "en": "Organic compounds can only be made by living things and differ from identical molecules made in a lab",
+      "example": "lab-made urea different from body urea",
+      "card": {
+        "title": "Life-only organic molecules",
+        "killedBy": "Wohler heated a mineral salt with nothing alive near it and made urea with the exact same crystals, melting point and molecule as urine urea."
+      }
+    },
+    {
+      "id": "carbon-always-holds-four-hydrogens",
+      "topic": "organic-chemistry",
+      "en": "Every carbon in a chain, ring or double bond still takes four hydrogens, ignoring its bonds to other carbons",
+      "example": "five-carbon chain given twenty hydrogens",
+      "card": {
+        "title": "Four hydrogens per carbon",
+        "killedBy": "Each carbon has four bonds in total, so every bond to another carbon leaves one fewer bond for hydrogen: a five-carbon chain holds twelve hydrogens, not twenty."
+      }
+    },
+    {
+      "id": "same-formula-means-same-molecule",
+      "topic": "organic-chemistry",
+      "en": "Two molecules with the same chemical formula must be the same substance with the same properties",
+      "example": "straight and branched butane called identical",
+      "card": {
+        "title": "Same formula, same molecule",
+        "killedBy": "Straight and branched C4H10 have the exact same atoms yet boil twelve degrees apart because their atoms are connected in different arrangements."
+      }
+    },
+    {
+      "id": "oxygen-in-fuel-adds-heat",
+      "topic": "chemical-change",
+      "en": "Having oxygen atoms already built into a fuel helps it burn hotter and release more heat per gram",
+      "example": "sugar expected to outburn candle wax",
+      "card": {
+        "title": "Built-in oxygen boosts fuel",
+        "killedBy": "Oxygen already bonded to carbon means that carbon is partly burned and adds mass that cannot fall, so sugar gives 16 kJ/g while oxygen-free wax gives 46 kJ/g."
+      }
+    },
+    {
+      "id": "any-carbon-compound-can-burn",
+      "topic": "chemical-change",
+      "en": "Any compound that contains carbon or hydrogen can burn as a fuel",
+      "example": "carbon dioxide expected to burn",
+      "card": {
+        "title": "Carbon-always-burns idea",
+        "killedBy": "Carbon in carbon dioxide is already at plus 4 with nothing left to give to oxygen, so CO2 puts a candle out instead of burning."
+      }
+    },
+    {
+      "id": "polar-group-beats-any-tail",
+      "topic": "intermolecular-forces",
+      "en": "Having one polar functional group always makes a carbon molecule dissolve in water, no matter how long its oily chain is",
+      "example": "long-chain alcohol dissolving like spirit",
+      "card": {
+        "title": "One-group-always-dissolves idea",
+        "killedBy": "A long-chain alcohol and a fatty acid still carry a polar end group, yet their long hydrocarbon tails outweigh that single spot so they float on water."
+      }
+    },
+    {
+      "id": "condensation-keeps-all-atoms",
+      "topic": "chemical-change",
+      "en": "Joining molecules into a link loses no water, and splitting a link needs no water put back",
+      "example": "two sugars joining without losing water",
+      "card": {
+        "title": "No-water-lost join",
+        "killedBy": "Building a fat squeezes out three water molecules at its ester links, and joining two sugars squeezes out one water while splitting puts water back."
+      }
+    },
+    {
+      "id": "double-bonds-make-fat-solid",
+      "topic": "intermolecular-forces",
+      "en": "Double bonds in fat tails make the fat stiffer and more solid at room temperature",
+      "example": "double-bonded oil thought stiffer than ghee",
+      "card": {
+        "title": "Stiff-double-bond fat",
+        "killedBy": "Each cis double bond locks a kink that holds neighbouring tails apart, weakening dispersion pulls so unsaturated mustard oil pours while straight-tailed ghee sets solid."
+      }
+    },
+    {
+      "id": "soap-destroys-grease",
+      "topic": "intermolecular-forces",
+      "en": "Soap cleans grease by chemically breaking down or eating away the oil, rather than coating it for water to carry",
+      "example": "soap chemically eating away plate grease",
+      "card": {
+        "title": "Grease-eating soap",
+        "killedBy": "Molecules with two oily ends or two watery ends fail to clean; real soap lifts intact grease drops inside micelles with tails in oil and charged heads in water."
+      }
+    },
+    {
+      "id": "unsweet-food-has-no-sugar",
+      "topic": "biology-animals",
+      "en": "If a food does not taste sweet, it cannot be made of sugar molecules",
+      "example": "plain roti thought free of sugar",
+      "card": {
+        "title": "Only-sweet-is-sugar idea",
+        "killedBy": "Chewing plain roti lets saliva snip its long starch chains into sweet maltose pairs, showing the unsweet roti was thousands of glucose rings all along."
+      }
+    },
+    {
+      "id": "same-atoms-same-properties",
+      "topic": "molecular-shape",
+      "en": "Molecules built from the same atoms must have the same properties and behave the same way",
+      "example": "starch and cellulose acting alike",
+      "card": {
+        "title": "Same-atoms, same-job idea",
+        "killedBy": "Glucose and fructose share the same formula yet differ in sweetness, and starch and cellulose share the same glucose bead yet alpha coils into food while beta stacks into wood."
+      }
+    },
+    {
+      "id": "burning-energy-means-digestible-food",
+      "topic": "biology-animals",
+      "en": "Any substance that releases energy when burned can serve as food for any living thing",
+      "example": "wood feeding a human like rice",
+      "card": {
+        "title": "Energy-equals-food idea",
+        "killedBy": "Link-flipped rice releases the same 1,100 kilojoules on burning as ordinary rice, yet leaves blood glucose flat because human cutters cannot fit beta links."
+      }
+    },
+    {
+      "id": "amino-acids-have-different-cores",
+      "topic": "biomolecules",
+      "en": "The twenty amino acids have different cores, so each kind needs a different way to join into a chain",
+      "example": "twenty amino acids with different cores",
+      "card": {
+        "title": "Twenty-different-cores idea",
+        "killedBy": "All twenty amino acids share the exact same central carbon, amine end and carboxyl end, so any two can link by the same peptide bond while only their side chains differ."
+      }
+    },
+    {
+      "id": "protein-order-does-not-matter",
+      "topic": "biomolecules",
+      "en": "Only the types and counts of amino acids matter in a protein, not the order they are joined in",
+      "example": "reordered protein chain called identical",
+      "card": {
+        "title": "Recipe-only protein",
+        "killedBy": "Joining the same ten amino acids in a different order puts side chains in new places, making a different molecule that folds into a different shape."
+      }
+    },
+    {
+      "id": "denaturing-breaks-protein-chain",
+      "topic": "biomolecules",
+      "en": "Denaturing a protein with heat or acid snaps its peptide bonds or destroys its atoms",
+      "example": "boiled protein broken into loose beads",
+      "card": {
+        "title": "Broken-chain denaturing",
+        "killedBy": "A denatured protein keeps every atom and every peptide bond in its sequence intact; heat or acid only undoes the weak pulls holding its folded shape."
+      }
+    },
+    {
+      "id": "one-swap-too-small-to-matter",
+      "topic": "biomolecules",
+      "en": "Changing a single amino acid in a long protein is too small a change to affect its fold or behaviour",
+      "example": "one bead swap dismissed as harmless",
+      "card": {
+        "title": "Too-small-to-matter swap",
+        "killedBy": "Swapping one buried oily bead for a charge breaks the fold, and swapping one surface minus bead for an oily one makes copies clump into stiff rods."
+      }
+    },
+    {
+      "id": "atp-is-used-up-not-recycled",
+      "topic": "energy-in-cells",
+      "en": "Once ATP is spent, the molecule is destroyed and the cell must build a brand-new one from scratch",
+      "example": "spent ATP thrown away like ash",
+      "card": {
+        "title": "Single-use ATP",
+        "killedBy": "Spending ATP leaves intact ADP and a free phosphate; the cell recharges the exact same ADP back to ATP over and over all day."
+      }
+    },
+    {
+      "id": "cells-store-large-atp-reserves",
+      "topic": "energy-in-cells",
+      "en": "Living cells keep a large long-term store of ATP so jobs can continue even if recharging stops",
+      "example": "cells storing a large ATP vault",
+      "card": {
+        "title": "ATP-vault idea",
+        "killedBy": "A cell holds only a few seconds' worth of ATP in its till; switch the charger off and every job stops within seconds, while starch and fat hold the long-term store."
+      }
+    },
+    {
+      "id": "light-gives-plant-mass",
+      "topic": "biology-plants",
+      "en": "Sunlight itself adds mass to a growing plant or turns directly into wood",
+      "example": "sunlight weighing down a tree",
+      "card": {
+        "title": "Heavy-sunlight idea",
+        "killedBy": "Photons bring energy to push carbon dioxide and water uphill into sugar, while every gram of dry wood comes from atoms in air and water."
+      }
+    },
+    {
+      "id": "light-drives-reaction-by-heat",
+      "topic": "biology-plants",
+      "en": "Sunlight powers photosynthesis simply by warming the leaf rather than lifting electrons",
+      "example": "warmth alone driving sugar making",
+      "card": {
+        "title": "Solar-heater leaf idea",
+        "killedBy": "A warm leaf in the dark loses mass instead of making sugar, and a black rungless leaf turns all photons into heat and makes no sugar."
+      }
+    },
+    {
+      "id": "plants-use-green-light-best",
+      "topic": "biology-plants",
+      "en": "Because leaves are green, chlorophyll absorbs and uses green light best",
+      "example": "green plants thriving on green light",
+      "card": {
+        "title": "Green-loving leaf idea",
+        "killedBy": "Absorption graphs dip in the green band, leaves reflect green most, and a seedling grows better under red or blue light than under green."
+      }
+    },
+    {
+      "id": "photosynthesis-oxygen-from-co2",
+      "topic": "biology-plants",
+      "en": "The oxygen gas released by leaves comes from splitting carbon dioxide",
+      "example": "oxygen gas coming from carbon dioxide",
+      "card": {
+        "title": "Oxygen-from-CO2 idea",
+        "killedBy": "Heavy oxygen put into water comes out as heavy oxygen gas, while heavy oxygen put into carbon dioxide stays in sugar and water made later."
+      }
+    },
+    {
+      "id": "light-reactions-make-sugar-directly",
+      "topic": "biology-plants",
+      "en": "The light reactions in the thylakoid build glucose sugar directly without a separate second stage",
+      "example": "light reactions outputting glucose directly",
+      "card": {
+        "title": "Direct-sugar light stage",
+        "killedBy": "The light reactions end with NADPH and ATP waiting outside the discs; even with both lifts running, a leaky disc lacking ATP makes no sugar."
+      }
+    },
+    {
+      "id": "rna-cannot-fold",
+      "topic": "biomolecules",
+      "en": "RNA stays a straight single strand and cannot pair with itself or fold into working shapes",
+      "example": "RNA drawn only as a stiff line",
+      "card": {
+        "title": "Straight-only RNA",
+        "killedBy": "An RNA strand bends back on itself to form A-U and G-C hairpins and clover-leaf tools whose folded shape does cell work."
+      }
+    },
+    {
+      "id": "antiparallel-not-needed",
+      "topic": "biomolecules",
+      "en": "Both strands of a paired nucleic acid run in the same direction, so a partner sequence needs no reversing",
+      "example": "DNA strands drawn running the same way",
+      "card": {
+        "title": "Same-direction strands",
+        "killedBy": "Setting both strands parallel in the helix sim puts base edge groups at the wrong angle so no hydrogen bonds form; pairs only fit antiparallel."
+      }
+    },
+    {
+      "id": "rna-dna-same-sugar",
+      "topic": "biomolecules",
+      "en": "RNA and DNA have the exact same sugar backbone and differ only in their base letters",
+      "example": "DNA drawn with ribose sugar",
+      "card": {
+        "title": "Same-sugar tapes",
+        "killedBy": "RNA's ribose carries an extra second-carbon hydroxyl that attacks its own backbone in hours, while DNA's deoxyribose lacks that oxygen and lasts for years."
+      }
+    },
+    {
+      "id": "chargaff-means-all-four-equal",
+      "topic": "biomolecules",
+      "en": "Chargaff's rule means all four DNA bases appear in equal 25 percent shares in every species",
+      "example": "human DNA assumed 25 percent each",
+      "card": {
+        "title": "All-four-equal Chargaff",
+        "killedBy": "Human DNA is 30 percent A and T and 20 percent G and C while a virus is 18 and 32; A equals T and G equals C, but the pair split varies by species."
+      }
+    },
+    {
+      "id": "like-sized-bases-pair",
+      "topic": "biomolecules",
+      "en": "Two-ring bases pair with two-ring bases and one-ring bases pair with one-ring bases across the helix",
+      "example": "A paired with G to match size",
+      "card": {
+        "title": "Same-size pairing",
+        "killedBy": "Forcing big-with-big makes the 2.0 nm rails bulge and small-with-small makes them pinch; every real rung is one big base and one small."
+      }
+    },
+    {
+      "id": "one-tail-makes-bilayer",
+      "topic": "cells",
+      "en": "A one-tailed soap molecule can wrap water inside a hollow bilayer bubble just like a phospholipid",
+      "example": "soap forming hollow cell walls",
+      "card": {
+        "title": "One-tail wall idea",
+        "killedBy": "Soap's single tail packs into solid micelle balls with no room inside; a hollow bilayer bag needs two tails per head."
+      }
+    },
+    {
+      "id": "cell-wall-controls-entry",
+      "topic": "cells",
+      "en": "The plant cell's outer cellulose wall controls what enters and prevents water loss in salt water",
+      "example": "cellulose fence blocking ions and plasmolysis",
+      "card": {
+        "title": "Gatekeeper-fence idea",
+        "killedBy": "Water and small molecules walk straight through the cellulose fence; only the phospholipid bilayer underneath controls entry, and in strong salt water the inner skin still shrinks away."
+      }
+    },
+    {
+      "id": "nucleus-is-cell-boss",
+      "topic": "cells",
+      "en": "The nucleus acts as a boss that directs molecules where to go and tells each part of the cell what to do",
+      "example": "nucleus bossing molecules round a cell",
+      "card": {
+        "title": "Boss-nucleus idea",
+        "killedBy": "Nobody is in charge inside a cell: molecules bump at random and fit by shape, while bacteria run full chemistry with no nucleus at all."
+      }
+    },
+    {
+      "id": "bigger-cell-feeds-better",
+      "topic": "cells",
+      "en": "A larger spherical cell feeds its inside more easily because its total surface area is larger",
+      "example": "bigger sphere feeding its centre better",
+      "card": {
+        "title": "Bigger-feeds-better idea",
+        "killedBy": "Doubling radius quadruples surface area while increasing volume eightfold, so a mango-sized cell starves at its centre while only its outer tenth of a millimetre stays fed."
+      }
+    },
+    {
+      "id": "small-ions-cross-bare-bilayer",
+      "topic": "cells",
+      "en": "Small ions like sodium and chloride slip straight through a bare lipid bilayer because they are tiny",
+      "example": "tiny ions crossing bare oil",
+      "card": {
+        "title": "Tiny-ions-pass idea",
+        "killedBy": "In the bilayer sim, tiny sodium and chloride ions with their water shells cannot enter the oily middle, while larger uncharged alcohol slips through."
+      }
+    },
+    {
+      "id": "channels-push-uphill",
+      "topic": "cells",
+      "en": "Channel and carrier proteins can move ions or sugar uphill from low concentration to high concentration on their own",
+      "example": "channel pushing ions uphill alone",
+      "card": {
+        "title": "Uphill-channel idea",
+        "killedBy": "Channels and ordinary carriers only let molecules move downhill from crowded to scarce; moving ions uphill takes a pump spending ATP."
+      }
+    },
+    {
+      "id": "endocytosis-dumps-into-cytosol",
+      "topic": "cells",
+      "en": "Swallowing by endocytosis drops the cargo straight into the cell's open cytosol with no membrane around it",
+      "example": "swallowed bacterium floating bare in cytosol",
+      "card": {
+        "title": "Bare-cargo swallowing",
+        "killedBy": "A macrophage wraps its outer membrane around a bacterium and pinches off a closed vesicle, so the bacterium stays inside a membrane room and never touches the cytosol."
+      }
+    },
+    {
+      "id": "swallowing-grows-or-keeps-surface",
+      "topic": "cells",
+      "en": "Taking in vesicles makes the outer cell membrane grow or stay the same size without exocytosis returning membrane",
+      "example": "swallowing vesicles making cell surface larger",
+      "card": {
+        "title": "Swallow-makes-wall idea",
+        "killedBy": "Every vesicle pinched inward removes a patch of outer membrane, so blocking exocytosis while endocytosis continues makes the cell's outer surface shrink."
+      }
+    },
+    {
+      "id": "exocytosis-only-removes-waste",
+      "topic": "cells",
+      "en": "Exocytosis only throws out digested rubbish rather than exporting useful products, signals, and new membrane",
+      "example": "spit vesicles carrying only cell waste",
+      "card": {
+        "title": "Waste-only exocytosis",
+        "killedBy": "Exocytosis delivers hormones, new membrane proteins, and nerve signal bubbles to the outside, so blocking it silences nerves and shrinks the outer membrane."
+      }
+    },
+    {
+      "id": "atp-only-for-pull-not-release",
+      "topic": "energy-in-cells",
+      "en": "Myosin uses ATP only to pull, so a muscle without ATP relaxes and goes limp",
+      "example": "no-ATP muscle expected to go limp",
+      "card": {
+        "title": "Pull-only ATP",
+        "killedBy": "ATP binding is what makes a myosin head let go of actin; with ATP cut off, heads stay locked on their tracks in rigor."
+      }
+    },
+    {
+      "id": "krebs-makes-most-atp",
+      "topic": "energy-in-cells",
+      "en": "The Krebs cycle directly makes most of the cell's ATP, rather than filling electron carriers",
+      "example": "Krebs cycle making thirty ATP directly",
+      "card": {
+        "title": "Krebs as the ATP factory",
+        "killedBy": "The Krebs cycle makes only two ATP directly per glucose; its real output is full electron carriers that power the staircase."
+      }
+    },
+    {
+      "id": "breathed-oxygen-becomes-co2",
+      "topic": "energy-in-cells",
+      "en": "Oxygen breathed in becomes the oxygen atoms in exhaled carbon dioxide",
+      "example": "inhaled oxygen breathed out as CO2",
+      "card": {
+        "title": "Inhaled O2 into CO2",
+        "killedBy": "Labelled breathed-in oxygen ends up in water at the end of the staircase, while exhaled carbon dioxide keeps oxygen from food and water."
+      }
+    },
+    {
+      "id": "dam-leak-stops-oxygen-use",
+      "topic": "energy-in-cells",
+      "en": "Leaks in the inner mitochondrial membrane stop electron flow and oxygen use",
+      "example": "dam leak stopping oxygen use",
+      "card": {
+        "title": "Leaks stop burning",
+        "killedBy": "With holes in the dam, protons leak past the turbine, so electrons fall faster, oxygen use rises, and the fall turns to heat."
+      }
+    },
+    {
+      "id": "fat-turns-into-energy",
+      "topic": "energy-in-cells",
+      "en": "Lost body fat turns directly into energy and vanishes rather than leaving as atoms",
+      "example": "lost body fat turning into energy",
+      "card": {
+        "title": "Fat vanishes as energy",
+        "killedBy": "Ten kilograms of lost fat become about twenty-eight kilograms of exhaled carbon dioxide and eleven of water; energy fell, while every atom left."
+      }
+    },
+    {
+      "id": "fermentation-makes-atp-itself",
+      "topic": "energy-in-cells",
+      "en": "Fermentation reactions themselves produce ATP directly, rather than only regenerating NAD+ for glycolysis",
+      "example": "fermentation step pressing extra ATP",
+      "card": {
+        "title": "ATP-making fermentation",
+        "killedBy": "Fermentation makes zero ATP of its own; it only empties NADH so glycolysis can keep making two ATP per glucose."
+      }
+    },
+    {
+      "id": "aerobic-burns-more-sugar",
+      "topic": "energy-in-cells",
+      "en": "Aerobic respiration uses more glucose per ATP or per gram of growth than fermentation",
+      "example": "aerobic yeast gulping more sugar",
+      "card": {
+        "title": "Aerobic gulps more sugar",
+        "killedBy": "Because aerobic respiration makes about thirty ATP per glucose instead of two, cells in air need far less glucose for the same ATP or growth."
+      }
+    },
+    {
+      "id": "calvin-exports-all-carbon",
+      "topic": "biology-plants",
+      "en": "Every three-carbon piece made in the Calvin cycle leaves as sugar profit instead of most returning to rebuild the acceptor",
+      "example": "exporting all six three-carbon pieces",
+      "card": {
+        "title": "All-profit Calvin wheel",
+        "killedBy": "If every three-carbon piece leaves, all five-carbon acceptors are spent in three turns and the wheel stops for good."
+      }
+    },
+    {
+      "id": "calvin-cycle-runs-at-night",
+      "topic": "biology-plants",
+      "en": "The Calvin cycle is a dark reaction that runs mainly at night or does not depend on light",
+      "example": "Calvin cycle making sugar at night",
+      "card": {
+        "title": "Night-shift Calvin cycle",
+        "killedBy": "When the lights go off in Calvin's algae flask, ATP and NADPH run out and the cycle stops within a minute."
+      }
+    },
+    {
+      "id": "richer-alphabet-means-tape",
+      "topic": "genetics",
+      "en": "Because proteins have twenty kinds of amino acids and DNA has only four letters, protein must be the hereditary tape",
+      "example": "twenty beads chosen over four letters",
+      "card": {
+        "title": "Twenty-letter tape idea",
+        "killedBy": "Four DNA letters in long sequences can spell any recipe and pair to copy themselves, whereas a protein chain cannot act as a template."
+      }
+    },
+    {
+      "id": "gene-holds-trait-directly",
+      "topic": "genetics",
+      "en": "A gene directly stores a finished trait or body part rather than the recipe for one protein or RNA",
+      "example": "gene storing a finished trait",
+      "card": {
+        "title": "Trait-in-the-gene idea",
+        "killedBy": "A gene lists only the bead order for one protein or RNA tool; traits arise when many proteins fold, act, and work together in cells."
+      }
+    },
+    {
+      "id": "all-dna-is-protein-recipes",
+      "topic": "genetics",
+      "en": "Every stretch of DNA in a cell is a gene that codes for a protein",
+      "example": "entire genome treated as protein recipes",
+      "card": {
+        "title": "All-coding-DNA idea",
+        "killedBy": "Only about twenty thousand human DNA stretches are genes (some for RNA tools), while promoters and long stretches between genes carry no protein recipe."
+      }
+    },
+    {
+      "id": "dna-leaves-nucleus-to-work",
+      "topic": "genetics",
+      "en": "DNA itself leaves the nucleus to run protein-making in the cytoplasm rather than sending mRNA copies",
+      "example": "DNA travelling out to the workshop",
+      "card": {
+        "title": "Travelling-master DNA",
+        "killedBy": "DNA stays protected inside the nucleus while short-lived mRNA copies carry single recipes out to many workshops at once."
+      }
+    },
+    {
+      "id": "both-strands-copied-together",
+      "topic": "genetics",
+      "en": "RNA polymerase copies both DNA strands of a gene together, making a double-stranded mRNA",
+      "example": "both DNA strands copied into mRNA",
+      "card": {
+        "title": "Double-strand mRNA idea",
+        "killedBy": "RNA polymerase reads only the 3'-to-5' template strand of a gene, peeling off a single-stranded mRNA while the DNA zips shut."
+      }
+    },
+    {
+      "id": "long-lived-mrna-is-better",
+      "topic": "genetics",
+      "en": "Long-lasting or permanent mRNA copies are better for a cell than short-lived ones that break down quickly",
+      "example": "permanent mRNA seen as more efficient",
+      "card": {
+        "title": "Immortal-message ideal",
+        "killedBy": "If mRNA never faded, stopping transcription could not turn protein production down, leaving the cell stuck making unwanted proteins."
+      }
+    },
+    {
+      "id": "stopping-copying-stops-protein-instantly",
+      "topic": "genetics",
+      "en": "Stopping transcription of a gene immediately stops all production of its protein",
+      "example": "protein stopping the instant copying stops",
+      "card": {
+        "title": "Instant-off gene switch",
+        "killedBy": "Existing mRNA copies keep getting read until enzymes break them down, so protein production falls only as fast as the copies fade."
+      }
+    },
+    {
+      "id": "every-typo-changes-protein",
+      "topic": "genetics",
+      "en": "Every single-letter change in an mRNA codon changes the amino acid and alters the protein",
+      "example": "silent third-letter change called harmful",
+      "card": {
+        "title": "Every-typo-changes-protein idea",
+        "killedBy": "Most amino acids have several codons differing in the third letter, so a change like AAG to AAA still puts lysine into the chain."
+      }
+    },
+    {
+      "id": "ribosome-reads-code-itself",
+      "topic": "genetics",
+      "en": "The ribosome itself checks which amino acid belongs to a codon rather than trusting the tRNA hook",
+      "example": "ribosome rejecting a mischarged tRNA",
+      "card": {
+        "title": "Code-reading ribosome idea",
+        "killedBy": "When a tRNA is force-charged with the wrong amino acid, the ribosome checks only codon against anticodon and builds the wrong bead into the chain."
+      }
+    },
+    {
+      "id": "frameshift-changes-one-codon",
+      "topic": "genetics",
+      "en": "Deleting or inserting one letter only changes the single codon at the edit and leaves later codons untouched",
+      "example": "one-letter deletion affecting one bead",
+      "card": {
+        "title": "Local-only deletion idea",
+        "killedBy": "Because the ribosome reads three letters at a time with no markers between codons, deleting one letter shifts every codon from that spot onward."
+      }
+    },
+    {
+      "id": "sickle-hb-cannot-fold-or-carry-o2",
+      "topic": "genetics",
+      "en": "The sickle-cell mutation stops haemoglobin from folding or carrying oxygen in the blood",
+      "example": "sickle haemoglobin unable to carry oxygen",
+      "card": {
+        "title": "Broken-fold sickle haemoglobin",
+        "killedBy": "In oxygen-rich blood, sickle haemoglobin folds and carries oxygen normally; only when oxygen drops does the surface valine patch stick copies into rods."
+      }
+    },
+    {
+      "id": "one-gene-one-protein-only",
+      "topic": "genetics",
+      "en": "Each gene can make only one kind of protein, so an organism needs at least as many genes as protein types",
+      "example": "twenty thousand genes limiting protein count",
+      "card": {
+        "title": "One-gene, one-protein rule",
+        "killedBy": "By keeping different sets of exons during alternative splicing, roughly twenty thousand human genes produce over a hundred thousand different proteins."
+      }
+    },
+    {
+      "id": "different-cells-different-dna",
+      "topic": "genetics",
+      "en": "Specialised body cells throw away unused genes, so different cell types carry different DNA",
+      "example": "root cell missing leaf chlorophyll genes",
+      "card": {
+        "title": "Gene-loss specialisation",
+        "killedBy": "John Gurdon put a tadpole gut-cell nucleus into an emptied frog egg and grew a whole frog with muscle, nerve, blood, and eye cells."
+      }
+    },
+    {
+      "id": "genes-sense-and-decide",
+      "topic": "genetics",
+      "en": "Genes or cells consciously sense what is needed and switch genes on, rather than relying on random collisions and protein shapes",
+      "example": "bacterium choosing to turn on lac",
+      "card": {
+        "title": "Knowing-gene idea",
+        "killedBy": "Nobody computes or decides: small signal molecules bump into shaped switch proteins by chance, bending them onto or off the DNA."
+      }
+    },
+    {
+      "id": "signal-must-enter-cell",
+      "topic": "cells",
+      "en": "A hormone or signal molecule must enter inside the target cell to switch its enzymes on",
+      "example": "adrenaline entering a liver cell",
+      "card": {
+        "title": "Inside-entry signal idea",
+        "killedBy": "Adrenaline stays outside the liver cell's wall and bends a surface receptor, which relays the message inside through cyclic AMP."
+      }
+    },
+    {
+      "id": "diabetes-always-missing-insulin",
+      "topic": "biology-animals",
+      "en": "Every form of diabetes is caused by missing insulin, so injecting insulin always restores normal blood sugar",
+      "example": "injecting insulin for deaf receptors",
+      "card": {
+        "title": "Missing-insulin-only diabetes",
+        "killedBy": "In type 2 diabetes blood insulin already reads high while receptors respond weakly, so injecting more insulin changes little."
+      }
+    },
+    {
+      "id": "nerve-carries-electrons-like-wire",
+      "topic": "biology-animals",
+      "en": "A nerve signal is electrons flowing down a nerve fibre like electric current in a copper wire",
+      "example": "electrons flowing down a nerve",
+      "card": {
+        "title": "Copper-wire nerve idea",
+        "killedBy": "A nerve impulse runs twenty milliseconds per metre rather than copper's nanoseconds because it relies on ion channels and synapses changing shape."
+      }
+    },
+    {
+      "id": "stronger-stimulus-makes-bigger-spike",
+      "topic": "biology-animals",
+      "en": "A stronger touch or stimulus produces a taller voltage spike rather than more action potentials per second",
+      "example": "taller spike from harder poke",
+      "card": {
+        "title": "Bigger-spike stimulus idea",
+        "killedBy": "An action potential is all or none and always flips to the same height; a stronger poke makes the neuron fire more spikes per second."
+      }
+    },
+    {
+      "id": "myelin-slows-nerve-signals",
+      "topic": "biology-animals",
+      "en": "An insulating myelin wrap slows or blocks nerve signals because insulation stops electricity",
+      "example": "myelin sleeve slowing nerve impulses",
+      "card": {
+        "title": "Blocking-insulation myelin idea",
+        "killedBy": "Myelin leaves bare gaps every millimetre so each voltage flip jumps cleanly to the next gap, speeding signals tenfold over bare cable."
+      }
+    },
+    {
+      "id": "quorum-needs-cell-contact",
+      "topic": "cells",
+      "en": "Bacteria must physically touch or meet neighbours to count how many cells are present",
+      "example": "crowded cells counting by touching",
+      "card": {
+        "title": "Touch-to-count bacteria",
+        "killedBy": "Bacteria crowded on a surface in fast-flowing water still stay loners because the stream washes away the leaked signal molecule they actually read."
+      }
+    },
+    {
+      "id": "signal-needs-no-eraser",
+      "topic": "biology-ecosystems",
+      "en": "A living signal works better if it never fades or gets cleared, saving the sender from remaking it",
+      "example": "permanent trail saving ant effort",
+      "card": {
+        "title": "Eraser-free signal idea",
+        "killedBy": "With evaporation set to zero, ants march down the old trail to bare floor after food moves and starve, and a plant stuck with a lingering alarm wastes growth on unneeded defences."
+      }
+    },
+    {
+      "id": "vascular-pipes-carry-both",
+      "topic": "biology-plants",
+      "en": "Xylem and phloem do the same transport job, or one pipe carries both water and leaf sugar together",
+      "example": "one vein pipe carrying water and sugar",
+      "card": {
+        "title": "Single-pipe plant vein",
+        "killedBy": "Xylem is dead hollow walls pulling water and minerals up from roots, while living phloem cells carry sugar from leaves to roots and tips."
+      }
+    },
+    {
+      "id": "pinching-tip-stops-growth",
+      "topic": "biology-plants",
+      "en": "Pinching off a plant's growing tip stops new shoots from forming because only the tip can grow",
+      "example": "pruned stalk failing to branch",
+      "card": {
+        "title": "Tip-only plant growth",
+        "killedBy": "Pinching the tip stops its downward sleep hormone, so side buds along the stem wake within days and grow into new branches."
+      }
+    },
+    {
+      "id": "cancer-from-lost-body-signals",
+      "topic": "biology-animals",
+      "en": "A tumour grows because surrounding healthy tissues stop sending stop signals, rather than a cell losing its receptors to hear them",
+      "example": "tumour blamed on missing body signals",
+      "card": {
+        "title": "Silent-neighbour tumour idea",
+        "killedBy": "Neighbours keep sending stop signals all around; a tumour starts when one cell's broken receptors make it and its daughters deaf to stop."
+      }
+    },
+    {
+      "id": "thermostat-equals-living-sensor",
+      "topic": "nature-of-life",
+      "en": "Any machine that senses and holds a steady line, such as a thermostat, meets the living Ledger test",
+      "example": "geyser thermostat called a living body",
+      "card": {
+        "title": "Steady-machine-is-alive idea",
+        "killedBy": "A thermostat senses and holds sixty degrees, yet it cannot build its own sensor from a tape, mend worn parts, or copy itself."
+      }
+    },
+    {
+      "id": "replication-keeps-old-helix-intact",
+      "topic": "genetics",
+      "en": "When DNA copies, the original double helix stays intact together while a brand-new double helix is built",
+      "example": "original helix staying intact together",
+      "card": {
+        "title": "Whole-kept DNA copying",
+        "killedBy": "In Meselson and Stahl's spinning tube, one division in light nitrogen gives only a single halfway band instead of separate heavy and light bands."
+      }
+    },
+    {
+      "id": "dna-copying-is-exact",
+      "topic": "genetics",
+      "en": "DNA copying and mitosis make 100 percent error-free copies, so clones are completely identical",
+      "example": "error-free DNA copying and cloning",
+      "card": {
+        "title": "Perfect-copier DNA idea",
+        "killedBy": "Even after proofreading and the repair patrol, about one slip per billion letters remains, so a cutting field and long-lived clones still pick up a few differences."
+      }
+    },
+    {
+      "id": "mitosis-halves-chromosomes",
+      "topic": "cells",
+      "en": "Mitosis divides a parent cell's chromosomes in half without copying them first, giving each daughter half the set",
+      "example": "mitosis halving chromosome count",
+      "card": {
+        "title": "Halving-mitosis idea",
+        "killedBy": "Before mitosis, the cell copies all twenty-two chromosomes into joined pairs and lines them up to give one copy of each to each daughter, keeping twenty-two in both."
+      }
+    },
+    {
+      "id": "traits-blend-like-paint",
+      "topic": "genetics",
+      "en": "Traits from two parents blend together like paint, erasing the original pure versions forever",
+      "example": "tall and short blending forever",
+      "card": {
+        "title": "Paint-mixing inheritance",
+        "killedBy": "Crossing tall and short pure-line peas gave all tall hybrids and brought pure short back in one grandchild in four, showing factors stay whole instead of blending."
+      }
+    },
+    {
+      "id": "traits-stay-bundled",
+      "topic": "genetics",
+      "en": "Factors for different traits from one parent always travel bundled together instead of sorting independently",
+      "example": "tall and round stuck together",
+      "card": {
+        "title": "Bundled-traits inheritance",
+        "killedBy": "Crossing tall-round and short-wrinkled pea hybrids gives tall-wrinkled and short-round grandchildren in a 9:3:3:1 ratio, showing separate traits sort independently."
+      }
+    },
+    {
+      "id": "gamete-needs-only-half-count",
+      "topic": "genetics",
+      "en": "Any half of a cell's chromosomes makes a working gamete, without needing one from each pair",
+      "example": "any twenty-three chromosomes per gamete",
+      "card": {
+        "title": "Half-by-count gametes",
+        "killedBy": "When gametes take half the chromosomes by count alone, pairs double up or go missing, and almost no fertilised seeds sprout."
+      }
+    },
+    {
+      "id": "chromosomes-stay-bundled-by-parent",
+      "topic": "genetics",
+      "en": "Chromosomes from one grandparent stay together as an unshuffled bundle during meiosis",
+      "example": "whole grandparent chromosome set passed on",
+      "card": {
+        "title": "Unshuffled parent bundles",
+        "killedBy": "Each homologous pair lines up at random and swaps stretches by crossing over, so gametes carry mixed combinations of grandparents' alleles."
+      }
+    },
+    {
+      "id": "classify-by-way-of-life",
+      "topic": "evolution",
+      "en": "Living things are best grouped by their habitat or outer way of life rather than shared descent",
+      "example": "whale filed with fish by sea habitat",
+      "card": {
+        "title": "Way-of-life filing",
+        "killedBy": "Filing whales with fish predicts gills, eggs and cold blood, all wrong; filing by descent beside hippos predicts lungs, milk and warm blood."
+      }
+    },
+    {
+      "id": "energy-cycles-in-webs",
+      "topic": "biology-ecosystems",
+      "en": "Energy cycles back from decomposers to producers just like carbon and nitrogen atoms do",
+      "example": "decomposers returning usable energy to plants",
+      "card": {
+        "title": "Recycling energy idea",
+        "killedBy": "Every eater burns most of its meal to stay alive and loses that energy as heat, so energy flows one way from sunlight to heat while only atoms cycle."
+      }
+    },
+    {
+      "id": "plants-take-n2-from-air",
+      "topic": "biology-plants",
+      "en": "Green leaves absorb nitrogen gas directly from the air just as they take in carbon dioxide",
+      "example": "leaves breathing in nitrogen gas directly",
+      "card": {
+        "title": "Direct-N2-leaf idea",
+        "killedBy": "Without soil decomposers, rhizobia, or lightning, plants yellow for lack of usable nitrogen even in air rich with nitrogen gas."
+      }
+    },
+    {
+      "id": "light-transmission-means-side-beam-visible",
+      "topic": "chemistry-mixtures",
+      "en": "Thinking that because clear water lets light pass straight through, a beam's path will be visible when looking from the side",
+      "example": "expecting clear salt water to show a bright laser line from the side",
+      "card": {
+        "title": "Clear water shows a beam from the side",
+        "killedBy": "Beaker A lets the laser straight through to the far wall, yet shows no red line from the side because nothing scatters enough light to your eye."
+      }
+    },
+    {
+      "id": "visible-grains-required-for-scattering",
+      "topic": "chemistry-mixtures",
+      "en": "Thinking that only grains resolved by the eye or a hand lens can scatter a beam of light",
+      "example": "predicting milk will not show a beam path because the hand lens shows no grains",
+      "card": {
+        "title": "No visible grains means nothing can scatter light",
+        "killedBy": "Milk in Beaker C showed no grains under the hand lens, yet lit up the laser beam across the liquid."
+      }
+    },
+    {
+      "id": "cloudiness-alone-explains-beam-path",
+      "topic": "chemistry-mixtures",
+      "en": "Treating bulk whiteness or cloudiness as the cause of a beam path without separate particles redirecting light sideways",
+      "example": "saying any white liquid glows on its own without suspended particles",
+      "card": {
+        "title": "Only milky-looking liquids can scatter a beam",
+        "killedBy": "Even a clear-looking liquid shows a laser path in this bench test when suspended particles not resolved by the hand lens scatter light sideways."
+      }
+    },
+    {
+      "id": "uniform-appearance-means-homogeneous",
+      "topic": "chemistry-mixtures",
+      "en": "Assuming any liquid mixture that looks uniform to the eye or hand lens must be a homogeneous solution",
+      "example": "calling milk homogeneous because it looks smooth and even",
+      "card": {
+        "title": "Looks uniform, so it must be a solution",
+        "killedBy": "Diluted milk looks uniform throughout, but the bench beam test reveals separate scattering particles, showing it is heterogeneous."
+      }
+    },
+    {
+      "id": "velocity-is-acceleration",
+      "topic": "motion",
+      "en": "Treating an object's steady velocity reading itself as its acceleration, or thinking that amount is added each second",
+      "example": "A bus cruising at 15 m/s said to have 15 m/s² acceleration",
+      "provisional": true,
+      "card": {
+        "title": "Velocity reading is the acceleration",
+        "killedBy": "If a bus at 15 m/s actually had 15 m/s² acceleration, its speed would jump 15, 30, 45, 60 m/s every second; instead the speedometer stays at 15 m/s, so the change per second is 0."
+      }
+    },
+    {
+      "id": "moving-means-accelerating",
+      "topic": "motion",
+      "en": "Thinking any moving object must have non-zero acceleration and only a parked object has zero acceleration",
+      "example": "Claiming a cruising bus cannot have zero acceleration because it is still moving",
+      "provisional": true,
+      "card": {
+        "title": "Moving means accelerating",
+        "killedBy": "Both a parked bus at 0 m/s and a steady bus at 15 m/s have zero change in velocity from second to second, so both have a = 0 m/s²."
+      }
+    },
+    {
+      "id": "curved-impetus-continues",
+      "topic": "motion",
+      "en": "Expecting an object moving round a circle to keep curving on its own after the circular wall or string is removed",
+      "example": "Predicting a marble keeps going round in a circle or wide curve after lifting the ring",
+      "provisional": true,
+      "card": {
+        "title": "Curved path carries on",
+        "killedBy": "Once the tape ring is lifted, equal-time dots lie along a ruler-straight tangent line because nothing pushes the marble sideways anymore."
+      }
+    },
+    {
+      "id": "radial-outward-escape",
+      "topic": "motion",
+      "en": "Thinking an object released from circular motion shoots straight outward away from the centre along the radius",
+      "example": "Predicting a marble flies straight outward from the centre of the ring when the ring is lifted",
+      "provisional": true,
+      "card": {
+        "title": "Outward along the radius",
+        "killedBy": "When the ring is lifted, the marble leaves straight ahead along the tangent line at the release point, 90 degrees from the outward radius."
+      }
+    },
+    {
+      "id": "work-without-motion",
+      "topic": "motion",
+      "en": "A force does work whenever it acts, even if nothing moves",
+      "example": "Holding a heavy barbell still above the head does work on it",
+      "card": {
+        "title": "Work without moving",
+        "killedBy": "A steel stand can hold the same barbell still for a whole day with no food or fuel. Work is force times displacement, and a still barbell has zero displacement, so no work is done on it, however hard or long the push."
+      },
+      "provisional": true
+    },
+    {
+      "id": "carrying-level-does-work",
+      "topic": "motion",
+      "en": "Carrying a load across level ground does work against its weight",
+      "example": "A porter carrying a bag along a level platform does work on the bag with his upward push",
+      "card": {
+        "title": "Carrying on the level",
+        "killedBy": "The hands push the load up, but on level ground the load moves only sideways. It has no displacement along the upward force, so that force does no work on it."
+      },
+      "provisional": true
+    },
+    {
+      "id": "longer-means-more-work",
+      "topic": "energy",
+      "en": "Taking longer over a job means doing more work",
+      "example": "A slow lift is taken to do more work than a quick one on the same load",
+      "card": {
+        "title": "Longer work",
+        "killedBy": "The same load lifted to the same height gains the same $mgh$ however long it takes: the extra time lowers the power, it adds no work."
+      },
+      "provisional": true
+    },
+    {
+      "id": "motion-without-force-is-work",
+      "topic": "motion",
+      "en": "Any moving object has scientific work being done on it, even when no force pushes or pulls it",
+      "example": "A puck gliding across smooth ice after a stick lets go is said to have work done on it",
+      "card": {
+        "title": "Motion alone is work",
+        "killedBy": "Once a puck glides freely across smooth ice, no forward push acts on it (F = 0). Work needs both a force and a displacement along it, so zero push means zero work."
+      },
+      "provisional": true
+    },
+    {
+      "id": "ke-independent-of-speed",
+      "topic": "motion",
+      "en": "Identical objects carry the same kinetic energy and stop in the same distance even at different speeds",
+      "example": "An identical car moving twice as fast stops in the same distance as the slower car",
+      "card": {
+        "title": "Same car, same energy",
+        "killedBy": "With the same brakes, a car moving twice as fast takes twice as long to stop while moving twice as fast on average, so it needs four times the stopping distance and carries four times the energy."
+      },
+      "provisional": true
+    },
+    {
+      "id": "no-friction-while-coasting",
+      "topic": "motion",
+      "en": "Thinking that once you stop pedalling or pushing on a level road, no horizontal force acts on the object at all (ignoring friction)",
+      "example": "Predicting a coasting bicycle glides at the same speed forever on tarmac because her feet are still",
+      "card": {
+        "title": "No force when coasting",
+        "killedBy": "Even after you stop pedalling, friction from the road and air still pushes backward against the bicycle, slowing it bit by bit; rough roads stop it soonest and wet ice lets it coast farther."
+      },
+      "provisional": true
+    },
+    {
+      "id": "push-must-beat-friction",
+      "topic": "motion",
+      "en": "Believing that to keep cruising at a steady speed on a real surface, the forward push must stay larger than friction",
+      "example": "Claiming a sliding crate needs a push bigger than 35 N friction just to maintain a constant 4 m/s",
+      "card": {
+        "title": "Push must beat friction to cruise",
+        "killedBy": "When the forward push equals friction (40 N forward and 40 N backward), the net force is zero so the object keeps a steady speed; pushing harder than friction makes it speed up."
+      },
+      "provisional": true
+    },
+    {
+      "id": "no-friction-speeds-up",
+      "topic": "motion",
+      "en": "Thinking that with zero friction holding a moving object back, it keeps gaining speed on its own",
+      "example": "Predicting a block sliding across a frictionless floor speeds up faster and faster with no forward push",
+      "card": {
+        "title": "No friction speeds it up",
+        "killedBy": "Speeding up requires an unbalanced forward net force; removing backward friction leaves zero net force, so the block keeps its exact steady velocity."
+      },
+      "provisional": true
+    },
+    {
+      "id": "weight-acts-as-net-force",
+      "topic": "motion",
+      "en": "Thinking an object's downward weight makes the net force non-zero on a level floor because gravity never stops pulling",
+      "example": "Claiming a block sliding on a frictionless horizontal floor slows down due to its downward weight",
+      "card": {
+        "title": "Weight counts as an unbalanced force",
+        "killedBy": "Downward weight is balanced by the equal upward normal push from the level floor, so vertical forces cancel to zero net force."
+      },
+      "provisional": true
+    },
+    {
+      "id": "backward-push-in-accelerating-frame",
+      "topic": "motion",
+      "en": "A real backward push acts on a tilted bob or passenger inside a forward-accelerating bus, even from the road",
+      "example": "Claiming air, the seat, or motion pushes a hanging bob backward inside an accelerating bus",
+      "provisional": true,
+      "card": {
+        "title": "Real backward push idea",
+        "killedBy": "From the pavement, no object touches or pushes the bob backward: Earth pulls straight down and the tilted string pulls up and forward to speed the bob up with the bus."
+      }
+    },
+    {
+      "id": "gravity-tilts-with-motion",
+      "topic": "motion",
+      "en": "When a vehicle accelerates, Earth's gravity tilts sideways with the motion instead of pulling straight down",
+      "example": "Saying gravity itself tilts the hanging bob backward while the bus pulls away",
+      "provisional": true,
+      "card": {
+        "title": "Tilting-gravity idea",
+        "killedBy": "Gravity always pulls straight down toward Earth's centre; only the string leans forward so its horizontal pull accelerates the bob."
+      }
+    },
+    {
+      "id": "still-in-bus-means-zero-net-force",
+      "topic": "motion",
+      "en": "If an object sits still relative to an accelerating bus, the real forces on it must add to zero in the road frame too",
+      "example": "Saying the forces on a tilted hanging bob cancel to zero from the pavement",
+      "provisional": true,
+      "card": {
+        "title": "Still-inside means zero net force",
+        "killedBy": "From the road, the bob speeds up forward alongside the bus, so the real forces leave an unbalanced forward pull."
+      }
+    },
+    {
+      "id": "centrifugal-is-real-outward-force",
+      "topic": "motion",
+      "en": "A real outward centrifugal force acts on an orbiting body in the Sun's or Earth's frame to balance gravity",
+      "example": "Saying Earth stays in orbit because a real outward push balances the Sun's pull",
+      "provisional": true,
+      "card": {
+        "title": "Real outward balance force",
+        "killedBy": "Nothing outside Earth pushes it outward: when gravity cuts off, Earth flies straight along the tangent at 90 degrees to the radius, proving only the inward pull was real."
+      }
+    },
+    {
+      "id": "faster-does-more-work",
+      "topic": "energy",
+      "en": "Doing a job faster means doing more work",
+      "example": "Running up the stairs is taken to do more work on the bag than walking up",
+      "provisional": true,
+      "card": {
+        "title": "Faster work",
+        "killedBy": "A bag carried up 3 m holds $mgh = 240$ J at the top whether the climb took 10 s or 50 s: the time is not in $mgh$, so speed changes the power, not the work."
+      }
+    },
+    {
+      "id": "power-same-as-work",
+      "topic": "energy",
+      "en": "Equal work means equal power, whatever the time taken",
+      "example": "Two people who lift the same bag up the same stairs are taken to have the same power",
+      "provisional": true,
+      "card": {
+        "title": "Power is just work",
+        "killedBy": "Power is work per second: 240 J in 10 s is 24 W, the same 240 J in 50 s is only 4.8 W."
+      }
+    },
+    {
+      "id": "ke-created-from-nothing",
+      "topic": "energy",
+      "en": "A falling or accelerating body creates fresh kinetic energy out of nothing instead of converting potential energy",
+      "example": "Claiming a falling ball gains kinetic energy while its potential energy stays full or total K + U rises above starting mgh",
+      "provisional": true,
+      "card": {
+        "title": "Kinetic energy out of nothing",
+        "killedBy": "Halfway down a fall, potential energy drops from 100 J to 50 J at the exact moment kinetic energy rises from 0 J to 50 J — total K + U never exceeds the starting mgh."
+      }
+    },
+    {
+      "id": "louder-means-higher",
+      "topic": "pitch-loudness",
+      "en": "Loudness and pitch go together: the louder sound is the higher one",
+      "example": "Thinking a drum or thick band struck harder gives a higher note.",
+      "card": {
+        "title": "Loud is not high",
+        "killedBy": "Loudness comes from amplitude, how far the density swings. Pitch comes from frequency, how often it swings. Thunder and a hard-plucked thick band are loud and low; a soft-plucked thin band is soft and high."
+      }
+    },
+    {
+      "id": "higher-frequency-is-louder",
+      "topic": "pitch-loudness",
+      "en": "A higher-frequency (faster-vibrating) sound is always louder",
+      "example": "Thinking the thin band or a high mosquito whine must sound louder than a thick band or thunder simply because it vibrates more times each second.",
+      "provisional": true,
+      "card": {
+        "title": "Faster is not louder",
+        "killedBy": "A thin band plucked softly vibrates three times as fast as a thick band plucked hard, yet its swing and loudness stay small. Faster vibrations raise pitch, while a bigger swing raises loudness."
+      }
+    },
+    {
+      "id": "same-pluck-same-pitch",
+      "topic": "pitch-loudness",
+      "en": "Plucking two bands the same way always makes the same note",
+      "example": "Saying a thin band and a thick band plucked with the same pull must produce the same pitch because the pluck is identical.",
+      "provisional": true,
+      "card": {
+        "title": "Same pluck, different rate",
+        "killedBy": "Pulled by the same 15 mm, the thin band completes 3 swings in 1 second while the thick band completes 1. The pluck sets how far each band swings (loudness), while the band itself sets how fast it swings (pitch)."
+      }
+    },
+    {
+      "id": "small-imbalance-too-weak",
+      "topic": "motion",
+      "en": "A tiny extra weight on one side of a balanced pulley is too small to break equilibrium or start motion",
+      "example": "Predicting a 1 g washer added to a 200 g bob over a smooth pulley leaves both bobs motionless",
+      "provisional": true,
+      "card": {
+        "title": "Too small to move",
+        "killedBy": "Dropping a 1 g washer onto one of two balanced 200 g bobs makes the 201 g side descend faster and faster while the 200 g side rises."
+      }
+    },
+    {
+      "id": "tension-local-to-heavy-side",
+      "topic": "motion",
+      "en": "The pull inside a stretched thread acts only on the heavier side instead of pulling all along the string",
+      "example": "Claiming adding 1 g on the left tightens only the left strand without lifting the right bob",
+      "provisional": true,
+      "card": {
+        "title": "Pull stays on one side",
+        "killedBy": "When 1 g lands on the left bob, the string carries the pull right over the pulley and lifts the 200 g bob on the other side."
+      }
+    },
+    {
+      "id": "tension-adds-both-ends",
+      "topic": "motion",
+      "en": "Equal weights W hanging from both ends of a string add together to double the tension inside it to 2W",
+      "example": "Predicting a spring scale between two 200 g (1.96 N) weights reads 3.92 N instead of 1.96 N",
+      "provisional": true,
+      "card": {
+        "title": "Double pull from two ends",
+        "killedBy": "Replacing one 200 g bob with a wall hook leaves the middle spring scale reading the exact same 1.96 N; the second weight only anchors the far end."
+      }
+    },
+    {
+      "id": "equal-pulls-cancel-tension-to-zero",
+      "topic": "motion",
+      "en": "When equal weights pull opposite ends of a string at rest, the tension inside the middle cancels to zero",
+      "example": "Predicting a middle spring scale between two equal hanging weights reads 0 N",
+      "provisional": true,
+      "card": {
+        "title": "Equal pulls mean zero stretch",
+        "killedBy": "A spring scale spliced between two balanced 200 g (1.96 N) bobs stretches clearly and reads 1.96 N, showing the string is taut inside."
+      }
+    },
+    {
+      "id": "spring-hardens-as-it-stretches",
+      "topic": "motion",
+      "en": "A spring gets harder to stretch as its coils open, so tripling the weight gives less than triple the extension",
+      "example": "Predicting 300 g stretches a spring less than 6 cm when 100 g stretched it 2 cm",
+      "provisional": true,
+      "card": {
+        "title": "Hardening spring",
+        "killedBy": "Adding 100 g discs one by one moves the pointer in equal 2 cm steps: 2 cm, 4 cm, and 6 cm within the elastic limit."
+      }
+    },
+    {
+      "id": "spring-softens-as-it-stretches",
+      "topic": "motion",
+      "en": "A spring gets easier to stretch once pulled, so tripling the weight gives more than triple the extension",
+      "example": "Predicting 300 g stretches a spring more than 6 cm when 100 g stretched it 2 cm",
+      "provisional": true,
+      "card": {
+        "title": "Softening spring",
+        "killedBy": "Hanging 100 g, 200 g, and 300 g gives 2 cm, 4 cm, and 6 cm; each 100 g step adds the exact same 2 cm within the elastic limit."
+      }
+    },
+    {
+      "id": "spring-saturates-at-first-load",
+      "topic": "motion",
+      "en": "Once an initial weight stretches a spring, hanging extra weight adds no further extension",
+      "example": "Predicting 300 g keeps the pointer stuck at 2 cm because 100 g already stretched it out",
+      "provisional": true,
+      "card": {
+        "title": "Maxed-out at first load",
+        "killedBy": "Adding a second and third 100 g weight stretches the spring straight past 2 cm to 4 cm and 6 cm."
+      }
+    },
+    {
+      "id": "stiffness-changes-with-load",
+      "topic": "motion",
+      "en": "Hanging a heavier load makes a spring stiffer or changes its stretch per unit force inside the elastic limit",
+      "example": "Claiming a 300 g stack changes the spring constant instead of scaling extension proportionally",
+      "provisional": true,
+      "card": {
+        "title": "Weight changes the spring",
+        "killedBy": "On the same spring, 100 g, 200 g, and 300 g all give 2 cm per 100 g; only swapping to a thicker spring changes that ratio to 1 cm per 100 g."
+      }
+    },
+    {
+      "id": "total-length-confused-with-extension",
+      "topic": "motion",
+      "en": "Scaling a spring's total hanging length directly with load instead of scaling only the extension past natural length",
+      "example": "Multiplying total length (empty length + stretch) by 2.5 when load increases 2.5 times",
+      "provisional": true,
+      "card": {
+        "title": "Total length instead of stretch",
+        "killedBy": "Proportionality applies only to the stretch measured from the empty dashed zero mark, not to the unstretched coil length."
+      }
+    },
+    {
+      "id": "fixed-anchor-pulls-harder",
+      "topic": "motion",
+      "en": "A rigid wall or fixed anchor exerts a larger force than the hand or object pulling on it",
+      "example": "Two spring balances are hooked together with A fixed to a wall and B pulled by a hand. A learner says balance A reads more because the wall holds it still.",
+      "card": {
+        "title": "Fixed wall pulls harder",
+        "killedBy": "When balance B is pulled with 6 N, both balance A (on the wall) and balance B (in your hand) read 6 N; replacing the wall with a second hand gives the exact same 6 N reading."
+      }
+    },
+    {
+      "id": "same-force-same-acceleration",
+      "topic": "motion",
+      "en": "The same force gives every object the same acceleration, whatever its mass",
+      "example": "The same cup pulls a cart and a cart of double mass, so both get the same acceleration",
+      "card": {
+        "title": "Same pull, different carts",
+        "killedBy": "The same pull from the cup gave the cart with double the mass a smaller acceleration; a 60 N push gives a 20 kg handcart 3 m/s² but a 60 kg one only $60 / 60 = 1$ m/s²."
+      }
+    },
+    {
+      "id": "smaller-partner-exerts-no-force",
+      "topic": "motion",
+      "en": "A small or light object exerts no force back on a big one",
+      "example": "A fruit falls to the Earth. A learner says the fruit does not pull the Earth at all.",
+      "card": {
+        "title": "The fruit pulls the Earth too",
+        "killedBy": "A compass needle pulls the magnet as hard as the magnet pulls it, and the fruit pulls the Earth as hard as the Earth pulls it. The big partner only moves too little to see."
+      }
+    },
+    {
+      "id": "compact-shape-falls-faster",
+      "topic": "motion",
+      "en": "A compact or crumpled shape naturally falls faster than a wide flat shape even when no air is present",
+      "example": "Predicting a crumpled paper ball still lands before an equal-mass flat sheet inside a pumped-out vacuum tube",
+      "provisional": true,
+      "card": {
+        "title": "Compact shape always wins",
+        "killedBy": "Once all air is pumped out of the tubes, a flat paper sheet and a crumpled ball fall side by side and touch the bottom at the exact same instant."
+      }
+    },
+    {
+      "id": "no-air-means-no-gravity",
+      "topic": "motion",
+      "en": "Pumping out the air removes gravity too, so objects float or hover in a vacuum",
+      "example": "Predicting paper pieces float inside an evacuated glass tube or that a hammer floats on the airless Moon",
+      "provisional": true,
+      "card": {
+        "title": "No air means no gravity",
+        "killedBy": "Gravity does not need air — in a pumped-out tube or on the airless Moon, dropped objects still fall straight down."
+      }
+    },
+    {
+      "id": "gravity-proportional-to-distance-from-surface",
+      "topic": "motion",
+      "en": "Gravity weakens in direct proportion to the distance from Earth's surface, so the same distance up and down gives the same g",
+      "example": "The depth rule g(1 - h/R) used above the ground; or expecting doubling distance to 2R to halve g instead of quartering it",
+      "card": {
+        "title": "Same distance, same gravity",
+        "killedBy": "Above the surface g falls with the square of R/(R+h) and never reaches zero; below it, g falls in a straight line with depth to zero at the centre."
+      }
+    },
+    {
+      "id": "gravity-constant-with-height",
+      "topic": "motion",
+      "en": "Earth's gravity stays fixed at 9.8 m/s² at every height above the ground",
+      "example": "Predicting a probe 800 km or 6400 km above Earth still reads 9.80 m/s²",
+      "provisional": true,
+      "card": {
+        "title": "Same 9.8 everywhere up",
+        "killedBy": "Moving farther from Earth's centre weakens gravity: the gauge drops from 9.80 m/s² at the ground to 7.74 m/s² at 800 km and 2.45 m/s² at 6400 km."
+      }
+    },
+    {
+      "id": "water-makes-ions",
+      "topic": "matter",
+      "en": "Water makes the ions; solid salt has none",
+      "example": "Predicting molten salt stays dark because no water is present to create ions",
+      "card": {
+        "title": "Water-made ions",
+        "killedBy": "The ions formed when an electron moved from sodium to chlorine, long before any water, so a dry crystal is already full of Na⁺ and Cl⁻."
+      }
+    },
+    {
+      "id": "only-metals-conduct",
+      "topic": "matter",
+      "en": "Only metals conduct electricity",
+      "example": "Claiming neither salt water nor molten salt can carry current because salt is not a metal",
+      "card": {
+        "title": "Metals-only conduction",
+        "killedBy": "Salt water and molten salt light the bulb because moving ions carry the charge, so a substance does not need to be a metal to conduct."
+      }
+    },
+    {
+      "id": "losing-electron-makes-negative",
+      "topic": "matter",
+      "en": "Losing an electron leaves an atom negative",
+      "example": "Predicting Na⁻ (−1) after neutral sodium loses 1 electron because losing feels like a minus",
+      "card": {
+        "title": "Lose-a-minus idea",
+        "killedBy": "An electron is negative, so an atom that loses one has more positive charge than negative, and sodium with 11 protons and 10 electrons is Na⁺, not Na⁻."
+      }
+    },
+    {
+      "id": "atom-always-neutral",
+      "topic": "matter",
+      "en": "An atom stays neutral (charge 0) even after losing or gaining an electron",
+      "example": "Predicting sodium stays at charge 0 after 1 electron moves to chlorine",
+      "card": {
+        "title": "Always-neutral atom",
+        "killedBy": "An atom is neutral only when protons and electrons are equal; once sodium loses an electron (11p⁺, 10e⁻), its charge is +1."
+      }
+    },
+    {
+      "id": "gaining-electron-makes-positive",
+      "topic": "matter",
+      "en": "Gaining an electron gives an atom a positive charge",
+      "example": "Predicting Cl⁺ (+1) or F⁺ (+1) after a chlorine or fluorine atom gains 1 electron",
+      "card": {
+        "title": "Gain-a-plus idea",
+        "killedBy": "Each electron carries a negative charge, so chlorine gaining one has 17 protons and 18 electrons, giving Cl⁻ (−1), not Cl⁺."
+      }
+    },
+    {
+      "id": "solute-crosses-membrane",
+      "topic": "membrane-transport",
+      "en": "Salt or sugar crosses a selectively permeable membrane along with water to even out concentration"
+    },
+    {
+      "id": "membrane-sealed",
+      "topic": "membrane-transport",
+      "en": "A cell membrane is completely sealed so not even water can cross it"
+    },
+    {
+      "id": "strong-solution-gives-water",
+      "topic": "membrane-transport",
+      "en": "A concentrated salt or sugar solution pushes water into a cell or toward the purer side"
+    },
+    {
+      "id": "cells-mitosis-halves",
+      "topic": "cell-division-mechanism",
+      "en": "Mitosis shares the chromosomes out, so each new cell gets half."
+    },
+    {
+      "id": "mitosis-doubles-daughter",
+      "topic": "cell-division-mechanism",
+      "en": "Copying DNA before mitosis leaves each daughter cell with double the parent's chromosome number."
+    },
+    {
+      "id": "mitosis-copy-after-works",
+      "topic": "cell-division-mechanism",
+      "en": "A cell can split its chromosomes in half first and each daughter cell can simply rebuild the missing chromosomes afterwards."
+    },
+    {
+      "id": "polar-air-thicker",
+      "topic": "earth-science",
+      "en": "The layer of air over the poles is much thicker than at the equator and blocks most sunlight",
+      "example": "Poles have a thicker atmosphere blanket that stops sunlight",
+      "card": {
+        "title": "Thicker-polar-air idea",
+        "killedBy": "Earth's shell of air is about the same thickness all around; slanted rays cross a longer path through that same shell, and spreading over more ground is the main reason poles stay cold."
+      }
+    },
+    {
+      "id": "ice-makes-polar-cold",
+      "topic": "earth-science",
+      "en": "Polar ice makes its own cold and chills the arriving sunlight before it can warm the ground",
+      "example": "Ice creates coldness at the poles",
+      "card": {
+        "title": "Ice-makes-cold idea",
+        "killedBy": "Ice does not create cold. The poles stay cold mainly because parallel rays spread over a huge area there, so each square metre receives far less sunlight energy."
+      }
+    },
+    {
+      "id": "no-sun-no-wind",
+      "topic": "earth-science",
+      "en": "Without sunlight shining, local winds stop completely until sunrise",
+      "example": "The mountain wind stops after sunset because the Sun is gone",
+      "card": {
+        "title": "No-sun-no-wind idea",
+        "killedBy": "After sunset, uneven cooling keeps creating temperature and pressure differences: the slopes cool faster than the valley floor, driving a cool mountain breeze down into the valley."
+      }
+    },
+    {
+      "id": "breeze-direction-fixed",
+      "topic": "earth-science",
+      "en": "Warm air always rises uphill, so slope winds blow up the mountain even at night",
+      "example": "Air keeps moving up the hills after dark because warm air rises",
+      "card": {
+        "title": "Always-uphill-wind idea",
+        "killedBy": "Warm air rises, but after sunset the slopes cool faster than the valley floor, so the air over the slopes is the cool, dense air and sinks down them."
+      }
+    },
+    {
+      "id": "slopes-stay-warmer-at-night",
+      "topic": "earth-science",
+      "en": "Slopes that heated up more by day stay warmer than the valley floor after sunset",
+      "example": "The slopes got hotter in the sun, so they remain warmer at night too",
+      "card": {
+        "title": "Slopes-stay-warm idea",
+        "killedBy": "Exposed mountain slopes lose heat to the night sky faster than the sheltered valley floor, so at night the slopes become cooler than the valley floor."
+      }
+    },
+    {
+      "id": "tis-cell-count-decides",
+      "topic": "biology-tissues",
+      "en": "What a body can do depends on how many cells it has, not on how the work is shared",
+      "example": "A thousand amoeba-like cells can catch bigger food",
+      "card": {
+        "title": "Strength in numbers",
+        "killedBy": "A clump of 1,000 cells that each work alone still does only what one amoeba does."
+      }
+    },
+    {
+      "id": "tis-every-cell-every-job",
+      "topic": "biology-tissues",
+      "en": "One cell or tissue doing every job works as well as giving each job to its own group",
+      "example": "Let every cell pass on a little water and a little food",
+      "card": {
+        "title": "Everyone does everything",
+        "killedBy": "Groups that each do one job again and again do it well, while a cell that keeps switching jobs does none of them well."
+      }
+    },
+    {
+      "id": "tis-tissue-any-cell-mix",
+      "topic": "biology-tissues",
+      "en": "Any group of cells in one place is a tissue, even cells of different kinds working alone",
+      "example": "Skin, bone and nerve cells in the arm make one tissue",
+      "card": {
+        "title": "Any heap is a tissue",
+        "killedBy": "A tissue is a group of similar cells that share one job; a mix of different cells working alone is not one."
+      }
+    },
+    {
+      "id": "tis-position-makes-type",
+      "topic": "biology-tissues",
+      "en": "Where a cell sits decides what kind of cell it is; move it and it changes",
+      "example": "A cell pushed away from the tip has become a permanent cell",
+      "card": {
+        "title": "Place makes the cell",
+        "killedBy": "A cell shows it has differentiated by a change in its structure and job, not by where it has moved to."
+      }
+    },
+    {
+      "id": "chromosomes-auto-trim-to-species-count",
+      "topic": "genetics",
+      "en": "Full-set gametes automatically trim or average back to 46 chromosomes in the child",
+      "example": "46 + 46 staying 46 in child and grandchild",
+      "card": {
+        "title": "Auto-trimming chromosome idea",
+        "killedBy": "When two full 46-chromosome cells fuse, the child gets 92 and the grandchild 184; only halving before fusion keeps 46 steady."
+      }
+    },
+    {
+      "id": "reproduction-halves-body-count-each-gen",
+      "topic": "genetics",
+      "en": "Sexual reproduction cuts the body-cell chromosome count in half every generation",
+      "example": "46 in parents, 23 in child, 12 in grandchild",
+      "card": {
+        "title": "Shrinking-count idea",
+        "killedBy": "Each parent gives half (23), and two halves join to restore the full 46 in the child every generation."
+      }
+    },
+    {
+      "id": "chromosomes-reset-after-one-generation",
+      "topic": "genetics",
+      "en": "Passing full sets doubles the count once to 92, then resets to 46 in the grandchild",
+      "example": "92 in child, then back to 46 in grandchild",
+      "card": {
+        "title": "One-generation-spike idea",
+        "killedBy": "Without halving, two 92-chromosome parents pass 92 each, giving 184 in the grandchild — the doubling never resets on its own."
+      }
+    },
+    {
+      "id": "metal-bond-is-covalent-pairs",
+      "topic": "bonding",
+      "en": "Metallic bonding consists of fixed covalent shared pairs between neighbour atoms",
+      "example": "Metal atoms held together by stretchy covalent pairs when hammered",
+      "card": {
+        "title": "Giant-covalent metal",
+        "killedBy": "Fixed covalent pairs snap when layers shift; metals bend because a non-directional electron sea flows with the ions."
+      }
+    },
+    {
+      "id": "metal-layers-cannot-slide",
+      "topic": "bonding",
+      "en": "Atoms in a solid metal lattice are locked rigidly in place and cannot slide sideways without cracking",
+      "example": "Thinking any hammered metal lattice must either stay frozen or shatter like a brittle crystal",
+      "card": {
+        "title": "Locked-rigid metal",
+        "killedBy": "In real metals, layers of positive ions slide over each other under a hammer while the shared electron sea keeps holding them intact."
+      }
+    },
+    {
+      "id": "metal-electrons-stay-on-own-atoms",
+      "topic": "bonding",
+      "en": "Outer electrons in a solid metal stay bound to their own individual atoms instead of forming a shared sea",
+      "example": "Thinking each silver or copper atom keeps its outer electron locked in its own orbit during bending",
+      "card": {
+        "title": "Atom-locked electrons",
+        "killedBy": "Metal atoms release outer electrons into a delocalised sea shared across all positive ions in the lattice."
+      }
+    },
+    {
+      "id": "enzymes-are-living-germs",
+      "topic": "biotechnology",
+      "en": "Enzymes in washing powder are living microbes that eat stains",
+      "example": "Boiling water kills living detergent germs",
+      "card": {
+        "title": "Living-enzyme idea",
+        "killedBy": "An enzyme has no cell or DNA and cannot divide; it is a folded protein that unfolds in boiling water."
+      }
+    },
+    {
+      "id": "hotter-water-always-cleans-enzymes",
+      "topic": "biotechnology",
+      "en": "Boiling water makes laundry enzymes clean stubborn stains faster",
+      "example": "Wash protease detergent at 95 C to lift egg white faster",
+      "card": {
+        "title": "Hotter-always-better wash",
+        "killedBy": "Boiling water unfolds the enzyme's pocket so it can no longer grip the stain; warm water works best."
+      }
+    },
+    {
+      "id": "one-enzyme-cleans-all-stains",
+      "topic": "biotechnology",
+      "en": "Any laundry enzyme can break down any food stain once the water is warm",
+      "example": "Amylase removes dried egg-white protein stains",
+      "card": {
+        "title": "All-purpose enzyme",
+        "killedBy": "Each enzyme pocket matches one substrate shape: protease cuts protein, amylase cuts starch, and lipase cuts fat."
+      }
+    }
+  ]
+}

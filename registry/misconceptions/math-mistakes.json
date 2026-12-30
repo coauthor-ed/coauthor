@@ -1,0 +1,921 @@
+{
+  "version": "provisional-2026-11-21",
+  "status": "provisional",
+  "note": "Drafted from public CBSE class 9-10 marking schemes and examiner reports, no teacher review. Revised from real mistakeId data: ids that never fire get merged, typed lines that match no id are logged (calibrationEvents kind 'mistake', matched false) and reviewed. Do not add an id without a real wrong line it names.",
+  "ids": [
+    {
+      "id": "sign-on-transpose",
+      "topic": "algebra",
+      "en": "Moved a term across the = sign without changing its sign",
+      "example": "x + 3 = 7 -> x = 7 + 3"
+    },
+    {
+      "id": "divide-one-term-only",
+      "topic": "algebra",
+      "en": "Divided only one term of a sum by the number",
+      "example": "2x + 6 = 10 -> x + 6 = 5"
+    },
+    {
+      "id": "multiply-one-term-only",
+      "topic": "algebra",
+      "en": "Multiplied only one term of a side",
+      "example": "x/2 + 1 = 4 -> x + 1 = 8"
+    },
+    {
+      "id": "distribute-minus",
+      "topic": "algebra",
+      "en": "Minus sign not applied to every term in a bracket",
+      "example": "5 - (x - 2) -> 5 - x - 2"
+    },
+    {
+      "id": "distribute-partial",
+      "topic": "algebra",
+      "en": "Multiplied only the first term of a bracket",
+      "example": "3(x + 2) -> 3x + 2"
+    },
+    {
+      "id": "square-of-sum",
+      "topic": "algebra",
+      "en": "Wrote (a+b)^2 as a^2 + b^2",
+      "example": "(x + 3)^2 -> x^2 + 9"
+    },
+    {
+      "id": "square-of-difference",
+      "topic": "algebra",
+      "en": "Wrong middle term or sign in (a-b)^2",
+      "example": "(x - 3)^2 -> x^2 - 6x - 9"
+    },
+    {
+      "id": "cancel-across-plus",
+      "topic": "algebra",
+      "en": "Cancelled a term that is added, not multiplied",
+      "example": "(x + 3)/3 -> x"
+    },
+    {
+      "id": "add-fractions-straight",
+      "topic": "algebra",
+      "en": "Added numerators and denominators separately",
+      "example": "1/2 + 1/3 -> 2/5"
+    },
+    {
+      "id": "combine-unlike-terms",
+      "topic": "algebra",
+      "en": "Added terms that are not like terms",
+      "example": "2x + 3y -> 5xy"
+    },
+    {
+      "id": "power-of-product-miss",
+      "topic": "indices",
+      "en": "Power not applied to every factor, or powers added when they should be multiplied",
+      "example": "(2x)^3 -> 2x^3"
+    },
+    {
+      "id": "index-add-mult",
+      "topic": "indices",
+      "en": "Mixed up adding and multiplying indices",
+      "example": "(a^2)^3 -> a^5"
+    },
+    {
+      "id": "negative-index-as-negative",
+      "topic": "indices",
+      "en": "Read a negative index as a negative number",
+      "example": "2^-3 -> -8"
+    },
+    {
+      "id": "root-of-sum",
+      "topic": "surds",
+      "en": "Took the root of a sum term by term",
+      "example": "sqrt(a + b) -> sqrt(a) + sqrt(b)"
+    },
+    {
+      "id": "drop-root",
+      "topic": "quadratics",
+      "en": "Kept only the positive root after square-rooting both sides",
+      "example": "x^2 = 9 -> x = 3"
+    },
+    {
+      "id": "divide-by-variable",
+      "topic": "quadratics",
+      "en": "Divided both sides by x and lost the root x = 0",
+      "example": "x^2 = 3x -> x = 3"
+    },
+    {
+      "id": "zero-product-misuse",
+      "topic": "quadratics",
+      "en": "Set each factor equal to the other side's number, not to zero",
+      "example": "(x - 2)(x - 3) = 6 -> x = 8 or x = 9"
+    },
+    {
+      "id": "factor-sign",
+      "topic": "quadratics",
+      "en": "Wrong sign when reading a root from a factor",
+      "example": "(x - 2) = 0 -> x = -2"
+    },
+    {
+      "id": "formula-sign",
+      "topic": "quadratics",
+      "en": "Wrong sign of b or of the discriminant in the quadratic formula",
+      "example": "x = (b +- sqrt(b^2 - 4ac)) / 2a"
+    },
+    {
+      "id": "discriminant-slip",
+      "topic": "quadratics",
+      "en": "Computed b^2 - 4ac wrongly (for example b^2 as 2b)",
+      "example": "b = -4 -> b^2 = -16"
+    },
+    {
+      "id": "extraneous-root-kept",
+      "topic": "equations",
+      "en": "Did not check the roots after squaring, clearing a denominator or taking logs",
+      "example": "sqrt(x) = x - 2 -> x = 1 kept"
+    },
+    {
+      "id": "cross-multiply-slip",
+      "topic": "equations",
+      "en": "Cross-multiplied wrongly or lost a denominator",
+      "example": "a/b = c/d -> ad = bd"
+    },
+    {
+      "id": "inequality-flip-missed",
+      "topic": "inequalities",
+      "en": "Did not reverse the sign when multiplying or dividing by a negative",
+      "example": "-2x > 6 -> x > -3"
+    },
+    {
+      "id": "log-of-sum",
+      "topic": "logarithms",
+      "en": "Wrote log(a + b) as log a + log b",
+      "example": "log(x + 2) -> log x + log 2"
+    },
+    {
+      "id": "log-quotient-slip",
+      "topic": "logarithms",
+      "en": "Wrote log a / log b as log(a / b), or log(a / b) as log a / log b",
+      "example": "log 8 / log 2 -> log 4"
+    },
+    {
+      "id": "trig-ratio-swap",
+      "topic": "trig",
+      "en": "Swapped the sides in sin, cos or tan",
+      "example": "sin A = adjacent / hypotenuse"
+    },
+    {
+      "id": "trig-square-slip",
+      "topic": "trig",
+      "en": "Wrote sin^2 A as sin(A^2), or lost a square in sin^2 + cos^2 = 1",
+      "example": "sin^2 A -> sin A^2"
+    },
+    {
+      "id": "unit-mismatch",
+      "topic": "mensuration",
+      "en": "Mixed units (cm and m, or cm^2 and cm^3)",
+      "example": "area in m^2 from lengths in cm"
+    },
+    {
+      "id": "formula-mixup",
+      "topic": "mensuration",
+      "en": "Used the formula of a neighbouring shape (curved vs total surface, perimeter vs area)",
+      "example": "CSA of a cone as 2 pi r h"
+    },
+    {
+      "id": "ap-term-index",
+      "topic": "progressions",
+      "en": "Off by one in the nth term (used n instead of n - 1)",
+      "example": "a_n = a + nd"
+    },
+    {
+      "id": "ap-sum-formula",
+      "topic": "progressions",
+      "en": "Used the wrong sum formula or forgot the 1/2",
+      "example": "S_n = n(a + l)"
+    },
+    {
+      "id": "distance-sign",
+      "topic": "coordinate",
+      "en": "Subtracted the coordinates in the wrong pairs or forgot a square in the distance",
+      "example": "d = sqrt((x2 - x1) + (y2 - y1))"
+    },
+    {
+      "id": "section-formula-swap",
+      "topic": "coordinate",
+      "en": "Swapped m and n in the section formula",
+      "example": "(m x1 + n x2) / (m + n)"
+    },
+    {
+      "id": "probability-over-one",
+      "topic": "probability",
+      "en": "Divided favourable outcomes by the wrong total, or gave a value above 1",
+      "example": "P = favourable / unfavourable"
+    },
+    {
+      "id": "order-matters-confused",
+      "topic": "combinatorics",
+      "en": "Used a permutation when order does not matter (or the reverse)",
+      "example": "choose 3 of 5 -> 5P3"
+    },
+    {
+      "id": "add-for-multiply",
+      "topic": "combinatorics",
+      "en": "Added the options of steps that all happen, instead of multiplying",
+      "example": "3 shirts and 4 trousers -> 3 + 4 = 7"
+    },
+    {
+      "id": "multiply-for-add",
+      "topic": "combinatorics",
+      "en": "Multiplied cases of which only one happens, instead of adding",
+      "example": "4 trains or 3 buses -> 4 x 3 = 12"
+    },
+    {
+      "id": "repeats-confused",
+      "topic": "combinatorics",
+      "en": "Dropped the options when repeats are allowed (or kept them when repeats are banned)",
+      "example": "3-digit lock, digits may repeat -> 10 x 9 x 8"
+    },
+    {
+      "id": "restricted-last",
+      "topic": "combinatorics",
+      "en": "Filled a place with a condition as if it were free, or let 0 lead",
+      "example": "3-digit numbers -> 10 x 10 x 10"
+    },
+    {
+      "id": "factorial-split",
+      "topic": "combinatorics",
+      "en": "Split or joined a factorial across a sum, product or quotient",
+      "example": "3! + 4! = 7!"
+    },
+    {
+      "id": "zero-factorial-missed",
+      "topic": "combinatorics",
+      "en": "Forgot that 0! = 1, so lost a root or a case",
+      "example": "x! = 1 -> x = 1 only"
+    },
+    {
+      "id": "divide-r-not-factorial",
+      "topic": "combinatorics",
+      "en": "Divided the arrangements by r instead of r!",
+      "example": "12C3 = (12 x 11 x 10) / 3"
+    },
+    {
+      "id": "inside-group-forgot",
+      "topic": "combinatorics",
+      "en": "Joined items that stay together and did not arrange them inside the block",
+      "example": "2 of 4 together -> 3! = 6"
+    },
+    {
+      "id": "cases-overcount",
+      "topic": "combinatorics",
+      "en": "Counted 'at least' by choosing the minimum and then any of the rest, so one group counts many times",
+      "example": "3 from each of two 6s, then 1 more -> 20 x 20 x 6"
+    },
+    {
+      "id": "mean-slip",
+      "topic": "statistics",
+      "en": "Divided by the number of classes, not the sum of frequencies",
+      "example": "mean = sum(fx) / number of classes"
+    },
+    {
+      "id": "mean-of-means",
+      "topic": "statistics",
+      "en": "Took the plain mean of group means when the groups have different sizes",
+      "example": "groups of 10 and 30 with means 60 and 80: (60 + 80) / 2 = 70",
+      "provisional": true
+    },
+    {
+      "id": "share-as-amount",
+      "topic": "statistics",
+      "en": "Read a share or percentage as an amount, or compared shares of different totals as amounts",
+      "example": "20% of 50 called more than 10% of 200",
+      "provisional": true
+    },
+    {
+      "id": "segments-from-zero",
+      "topic": "statistics",
+      "en": "Read a stacked bar segment from zero, not from where the segment starts",
+      "example": "a segment from 40 to 70 read as 70",
+      "provisional": true
+    },
+    {
+      "id": "weight-must-be-quantity",
+      "topic": "statistics",
+      "en": "Thought a weight in a weighted mean must be a count or amount, not any number that says how much an item counts",
+      "example": "weights 1, 2, 1 rejected because they are not sizes",
+      "provisional": true
+    },
+    {
+      "id": "new-value-equal-say",
+      "topic": "statistics",
+      "en": "Averaged the old average with one new value, as if the new value counted as much as all the old values together",
+      "example": "average 70 over 4 tests, new test 90, new average written as (70 + 90) / 2 = 80",
+      "provisional": true
+    },
+    {
+      "id": "arithmetic-slip",
+      "topic": "general",
+      "en": "A plain arithmetic slip in a line whose method is right",
+      "example": "7 x 8 = 54"
+    },
+    {
+      "id": "percent-add",
+      "topic": "statistics",
+      "en": "Added the concentrations of two mixtures to get the mixture's concentration",
+      "example": "10% + 20% lemonade -> 30%"
+    },
+    {
+      "id": "mix-outside-range",
+      "topic": "statistics",
+      "en": "Expected a mixture's concentration outside the range of its parts",
+      "example": "mix 34% and 0.01% to get 0.001%"
+    },
+    {
+      "id": "weights-scale-changes",
+      "topic": "statistics",
+      "en": "Thought multiplying every weight by the same number changes the weighted mean",
+      "example": "weights 3:2:5 doubled to 6:4:10 -> a different mean"
+    },
+    {
+      "id": "raw-marks-different-totals",
+      "topic": "statistics",
+      "en": "Combined raw marks out of different totals without first turning each into a percent",
+      "example": "35/50, 44/60, 80/100 -> (35 + 44 + 80) / 210"
+    },
+    {
+      "id": "divide-by-count-not-weights",
+      "topic": "statistics",
+      "en": "Divided the weighted sum by the number of values instead of the sum of the weights",
+      "example": "(60 x 3 + 64 x 2 + 73 x 5) / 3"
+    },
+    {
+      "id": "share-follows-count",
+      "topic": "statistics",
+      "en": "Thought shares must fall when every count falls (shares are parts of a total that also changed)",
+      "example": "cows, sheep, chickens all fewer -> every percent must drop"
+    },
+    {
+      "id": "chart-any",
+      "topic": "statistics",
+      "en": "Thought any chart answers any question because all charts hold the same numbers",
+      "example": "compare one family's categories on a chart grouped by category"
+    },
+    {
+      "id": "path-area-from-perimeter",
+      "topic": "mensuration",
+      "en": "Took the area of a path round a rectangle as perimeter x path width (the four corner squares counted twice)",
+      "example": "path 2 m wide round 28 x 20: 96 x 2 = 192"
+    },
+    {
+      "id": "subtract-width-once",
+      "topic": "mensuration",
+      "en": "Took a path or border width off each side once, not twice (inner side = L - w, not L - 2w)",
+      "example": "inner = (28 - 2) x (20 - 2)"
+    },
+    {
+      "id": "square-metre-100-cm",
+      "topic": "mensuration",
+      "en": "Took 1 m^2 as 100 cm^2 (it is 10000 cm^2)",
+      "example": "1600 cm^2 = 16 m^2"
+    },
+    {
+      "id": "diameter-as-radius",
+      "topic": "mensuration",
+      "en": "Put the diameter (the distance across) into pi r^2 or 2 pi r",
+      "example": "pond 14 m across: pi x 14 x 14"
+    },
+    {
+      "id": "circumference-as-area",
+      "topic": "mensuration",
+      "en": "Used the distance round a circle, 2 pi r, as its area",
+      "example": "lawn = 384 - 44"
+    },
+    {
+      "id": "unequal-as-equal",
+      "topic": "probability",
+      "en": "Treated outcomes as equally likely when they do not have the same chance",
+      "example": "11 sums from 2 to 12 -> P(sum 7) = 1/11"
+    },
+    {
+      "id": "pair-order-merged",
+      "topic": "probability",
+      "en": "Counted swapped pairs like (1, 6) and (6, 1) as one outcome instead of two",
+      "example": "two dice -> 21 outcomes instead of 36"
+    },
+    {
+      "id": "cone-no-third",
+      "topic": "mensuration",
+      "en": "Took a cone or pyramid as the whole (or half) of its cylinder or cuboid, not one third",
+      "example": "cone volume written as pi r^2 h instead of (1/3) pi r^2 h"
+    },
+    {
+      "id": "slant-height-swap",
+      "topic": "mensuration",
+      "en": "Used the upright height where the slant height belongs, or the reverse",
+      "example": "cone with h = 16, r = 12, l = 20: volume or CSA uses the wrong height"
+    },
+    {
+      "id": "multiply-not-divide",
+      "topic": "mensuration",
+      "en": "Multiplied instead of dividing when scaling or counting volumes",
+      "example": "cylinder 90 L -> cone 90 x 3 = 270 L instead of 90 / 3 = 30 L"
+    },
+    {
+      "id": "cone-half-like-triangle",
+      "topic": "mensuration",
+      "en": "Thought a cone holds half of its matching cylinder because its side profile is a triangle with half the rectangle's area",
+      "example": "cylinder 90 L -> cone 45 L (2 conefuls)"
+    },
+    {
+      "id": "cone-quarter-narrow-top",
+      "topic": "mensuration",
+      "en": "Thought a cone holds one-fourth of its matching cylinder because it narrows sharply to a point",
+      "example": "cylinder 90 L -> cone 22.5 L (4 conefuls)"
+    },
+    {
+      "id": "cone-non-integer-fit",
+      "topic": "mensuration",
+      "en": "Thought curved tapering walls prevent an exact whole number of conefuls from filling the matching cylinder",
+      "example": "Predicted between 2 and 3 conefuls fill the cylinder"
+    },
+    {
+      "id": "same-volume-same-surface",
+      "topic": "mensuration",
+      "en": "Took equal volumes (or a solid cut into pieces) to keep the same surface area",
+      "example": "Said a 6 cm cube and a 9 by 6 by 4 cm cuboid need the same card because both hold 216 cm^3"
+    },
+    {
+      "id": "one-face-per-pair",
+      "topic": "mensuration",
+      "en": "Counted one face from each opposite pair instead of doubling for all six faces",
+      "example": "Gave 48 + 12 + 36 = 96 cm^2 instead of 192 cm^2 for a 12 by 4 by 3 cm cuboid"
+    },
+    {
+      "id": "area-volume-swap",
+      "topic": "mensuration",
+      "en": "Used the volume formula where surface area was asked, or the reverse",
+      "example": "Gave 12 x 4 x 3 = 144 as the surface area of a 12 by 4 by 3 cm box"
+    },
+    {
+      "id": "add-lengths-for-product",
+      "topic": "mensuration",
+      "en": "Added edge lengths where face area or volume multiplies them",
+      "example": "Gave 12 + 4 + 3 = 19 instead of multiplying edge pairs for face areas"
+    },
+    {
+      "id": "tall-compact-more-surface",
+      "topic": "mensuration",
+      "en": "Assumed a taller or more compact cube has greater surface area than a flatter cuboid of the same volume",
+      "example": "Predicted a 6 cm cube needs more card than a 9 by 6 by 4 cm cuboid"
+    },
+    {
+      "id": "material-sets-surface-area",
+      "topic": "mensuration",
+      "en": "Thought the material, thickness, or weight of a solid determines its surface area rather than its dimensions",
+      "example": "Said surface area cannot be compared from dimensions alone"
+    },
+    {
+      "id": "slant-side-as-height",
+      "topic": "mensuration",
+      "en": "Took the slanted side of a parallelogram as its height when computing area"
+    },
+    {
+      "id": "lean-shrinks-area",
+      "topic": "mensuration",
+      "en": "Thought leaning a rectangle into a parallelogram by sliding its top along a parallel line shrinks its area"
+    },
+    {
+      "id": "shift-changes-area",
+      "topic": "mensuration",
+      "en": "Thought sliding the top side of a parallelogram farther along the same parallel line changes its area"
+    },
+    {
+      "id": "pi-is-22-over-7",
+      "topic": "mensuration",
+      "en": "Took pi to be exactly 22/7",
+      "example": "22/7 = pi"
+    },
+    {
+      "id": "twenty-two-sevenths-underestimates-pi",
+      "topic": "mensuration",
+      "en": "Thought 22/7 is smaller than pi, so a 22 cm strip falls short around a 7 cm circle",
+      "example": "22/7 < pi -> gap on 7 cm circle"
+    },
+    {
+      "id": "pi-depends-on-circle-size",
+      "topic": "mensuration",
+      "en": "Thought the ratio of circumference to diameter (pi) changes with the size of the circle",
+      "example": "14 cm circle has a different C/d ratio than a 7 cm circle"
+    },
+    {
+      "id": "arc-angle-same-as-centre",
+      "topic": "circles",
+      "en": "Thought an arc subtends the same angle at a point on the circle as it does at the centre",
+      "example": "centre angle 100 deg -> rim angle 100 deg"
+    },
+    {
+      "id": "rim-angle-doubles-centre",
+      "topic": "circles",
+      "en": "Thought the angle at a point on the circle is double the angle at the centre (reversed the factor of 2)",
+      "example": "centre angle 100 deg -> rim angle 200 deg"
+    },
+    {
+      "id": "rim-angle-changes-with-position",
+      "topic": "circles",
+      "en": "Thought the angle subtended by an arc at a point on the remaining circle changes as the point slides along the arc",
+      "example": "P closer to A gives a different angle than Q"
+    },
+    {
+      "id": "major-arc-uses-minor-central",
+      "topic": "circles",
+      "en": "Used half of the minor central angle instead of half of the reflex central angle for a major arc",
+      "example": "major arc reflex 260 deg (minor 100 deg) -> rim angle 50 deg instead of 130 deg"
+    },
+    {
+      "id": "two-points-only-one-circle",
+      "topic": "circles",
+      "en": "Thought only one circle can pass through two points A and B (the one with AB as its diameter)",
+      "example": "two points A and B -> only 1 circle (centre at midpoint M)",
+      "card": {
+        "title": "Only one circle through A and B",
+        "killedBy": "Moving centre O off midpoint M along the perpendicular bisector keeps OA = OB and draws new circles through A and B."
+      }
+    },
+    {
+      "id": "two-points-only-two-circles",
+      "topic": "circles",
+      "en": "Thought exactly two circles can pass through two points A and B, one on each side of AB",
+      "example": "one centre above AB and one below -> only 2 circles",
+      "card": {
+        "title": "Only two circles, one per side",
+        "killedBy": "Any distance up or down the perpendicular bisector gives a new centre with OA = OB, so there are infinitely many circles."
+      }
+    },
+    {
+      "id": "centre-anywhere-for-two-points",
+      "topic": "circles",
+      "en": "Thought any point on the page can be the centre of a circle through A and B, not just points on the perpendicular bisector",
+      "example": "off-centre point O has OA != OB so circle misses B",
+      "card": {
+        "title": "Centre can be anywhere",
+        "killedBy": "Off the perpendicular bisector, OA and OB are unequal, so a circle through A misses B."
+      }
+    },
+    {
+      "id": "least-radius-equals-segment",
+      "topic": "circles",
+      "en": "Thought the smallest circle through A and B has radius equal to the full distance AB instead of half of AB",
+      "example": "AB = 10 cm -> smallest radius = 10 cm instead of 5 cm",
+      "card": {
+        "title": "Least radius equals AB",
+        "killedBy": "At the midpoint M, AB is the diameter, so the least possible radius is MA = half of AB."
+      }
+    },
+    {
+      "id": "only-sides-lock-parallelogram",
+      "topic": "quadrilaterals",
+      "en": "Thought only equal opposite sides force a parallelogram, while equal opposite angles or bisecting diagonals still let sides tilt out of parallel",
+      "example": "equal opposite angles alone do not force parallel sides",
+      "card": {
+        "title": "Only equal opposite sides lock it",
+        "killedBy": "Locking opposite angles equal or diagonals bisecting keeps both pairs of opposite sides parallel in every dragged position."
+      }
+    },
+    {
+      "id": "only-diagonals-lock-parallelogram",
+      "topic": "quadrilaterals",
+      "en": "Thought only bisecting diagonals force a parallelogram, while equal opposite sides or equal opposite angles do not",
+      "example": "equal opposite sides can tilt out of parallel",
+      "card": {
+        "title": "Only bisecting diagonals lock it",
+        "killedBy": "Locking equal opposite sides or equal opposite angles keeps both pairs of opposite sides parallel in every dragged position."
+      }
+    },
+    {
+      "id": "reversing-theorem-never-holds",
+      "topic": "quadrilaterals",
+      "en": "Thought reversing a theorem never holds, so none of the three converses of Theorem 1 can guarantee a parallelogram",
+      "example": "a reversed rule is never true",
+      "card": {
+        "title": "Reversed theorems never hold",
+        "killedBy": "A converse is not automatic, yet some converses are true: all three parallelogram locks keep both pairs of opposite sides parallel."
+      }
+    },
+    {
+      "id": "examples-prove-converse",
+      "topic": "quadrilaterals",
+      "en": "Thought testing several working examples in a diagram is enough to prove a converse for every quadrilateral",
+      "example": "dragging 10 shapes without a counterexample proves the theorem",
+      "card": {
+        "title": "Working examples are a proof",
+        "killedBy": "Examples only check the cases you tried; a single counterexample like x = 3, y = -3 can break a rule that works for many positive pairs."
+      }
+    },
+    {
+      "id": "converse-automatic-from-forward",
+      "topic": "quadrilaterals",
+      "en": "Thought a true forward statement automatically makes its converse true without a separate proof",
+      "example": "x = y implies x^2 = y^2, so x^2 = y^2 must imply x = y",
+      "card": {
+        "title": "True forward means true converse",
+        "killedBy": "x = y always implies x^2 = y^2, yet the converse fails at x = 3 and y = -3 where 9 = 9 but 3 != -3."
+      }
+    },
+    {
+      "id": "sets-disjoint-chats",
+      "topic": "sets",
+      "en": "Thought two different groups cannot share any member, so their overlap must be 0",
+      "example": "6 in cricket chat and 5 in quiz chat means 0 in both",
+      "card": {
+        "title": "Different groups cannot share members",
+        "killedBy": "With 0 in both, 6 + 5 = 11 students are needed, which cannot fit inside a 10-student class."
+      }
+    },
+    {
+      "id": "sets-nested-smaller-in-bigger",
+      "topic": "sets",
+      "en": "Thought whenever two groups overlap, the entire smaller group must sit inside the larger group",
+      "example": "all 5 quiz students must also be in the cricket chat",
+      "card": {
+        "title": "The smaller group sits completely inside",
+        "killedBy": "Putting all 5 quiz students inside cricket accounts for only 6 students, leaving 4 classmates in neither chat."
+      }
+    },
+    {
+      "id": "sets-need-names-no-constraint",
+      "topic": "sets",
+      "en": "Thought the overlap cannot be determined from the group sizes and total without seeing every individual name",
+      "example": "you need a list of all 10 names to know how many are in both",
+      "card": {
+        "title": "Overlap cannot be found without names",
+        "killedBy": "Each student in both chats lowers the total headcount by 1 (11 - overlap), so 10 students locks the overlap to 1."
+      }
+    },
+    {
+      "id": "sets-subtract-group-sizes",
+      "topic": "sets",
+      "en": "Subtracted one group size from the other (A - B) to find the overlap instead of comparing A + B with the total",
+      "example": "10 in art and 8 in music means 10 - 8 = 2 in both",
+      "card": {
+        "title": "Subtract the two group sizes for the overlap",
+        "killedBy": "A - B only compares how much bigger one group is; the overlap is the extra over the class total, (A + B) - total."
+      }
+    },
+    {
+      "id": "combine-always-raises",
+      "topic": "statistics",
+      "en": "Thought combining two groups always pushes the combined average above the halfway point, even when the larger group has the lower average",
+      "example": "3 seniors at 165.5 cm and 8 juniors at 149.33 cm -> expected above 157.4 cm instead of 153.7 cm"
+    },
+    {
+      "id": "need-every-value",
+      "topic": "statistics",
+      "en": "Thought a combined average cannot be found without knowing every individual value, missing that group size times group average gives the group total",
+      "example": "8 seniors averaging 165.5 cm and 3 juniors averaging 149.33 cm -> claimed impossible without all 11 heights"
+    },
+    {
+      "id": "prop-examples-prove-universal",
+      "topic": "propositions",
+      "en": "Thought several agreeing examples in a row prove a universal proposition for every input",
+      "example": "n = 0..9 all give primes for n^2 + n + 11, so every whole number n must give a prime",
+      "card": {
+        "title": "Many agreeing cases prove a rule",
+        "killedBy": "n^2 + n + 11 gives ten primes for n = 0 to 9, yet n = 10 gives 121 = 11 x 11, which is not prime."
+      }
+    },
+    {
+      "id": "prop-prime-ingredient-stays-prime",
+      "topic": "propositions",
+      "en": "Thought adding or building a formula from a prime number keeps every output prime",
+      "example": "11 is prime, so n^2 + n + 11 must always stay prime",
+      "card": {
+        "title": "Adding a prime keeps results prime",
+        "killedBy": "At n = 10, 10^2 + 10 = 110 is already a multiple of 11, so adding 11 gives 121 = 11 x 11, which is not prime."
+      }
+    },
+    {
+      "id": "prop-even-n-breaks-primality",
+      "topic": "propositions",
+      "en": "Thought even inputs always produce composite outputs (or only even inputs can give counterexamples)",
+      "example": "n^2 + n + 11 fails because 10 is even, so odd n always gives a prime",
+      "card": {
+        "title": "Even inputs always break primality",
+        "killedBy": "Even n = 2 gives 17 (prime), while odd n = 11 gives 143 = 11 x 13 (not prime)."
+      }
+    },
+    {
+      "id": "prop-majority-cases-make-true",
+      "topic": "propositions",
+      "en": "Thought a universal proposition is still true or mostly true when most tested cases agree and only one fails",
+      "example": "10 primes and 1 composite means the proposition is mostly true",
+      "card": {
+        "title": "Most cases agreeing makes a claim true",
+        "killedBy": "A proposition claiming every whole number works is either true or false; one counterexample (n = 10) proves it false."
+      }
+    },
+    {
+      "id": "alg-gcd-shrinks-on-subtract",
+      "topic": "algorithms",
+      "en": "Thought subtracting the shorter number from the longer always makes the gcd smaller",
+      "example": "gcd(825, 375) = 75, so gcd(450, 375) must be smaller than 75 because 450 < 825"
+    },
+    {
+      "id": "alg-gcd-grows-when-closer",
+      "topic": "algorithms",
+      "en": "Thought bringing two numbers closer together by subtraction makes their gcd bigger",
+      "example": "450 and 375 are closer together than 825 and 375, so their gcd must grow above 75"
+    },
+    {
+      "id": "alg-gcd-relist-from-scratch",
+      "topic": "algorithms",
+      "en": "Thought subtracting breaks any link between the pairs' common divisors so divisors must be listed from scratch",
+      "example": "450 is a different number from 825, so you cannot know gcd(450, 375) without listing all divisors of 450"
+    },
+    {
+      "id": "alg-gcd-any-shrink-works",
+      "topic": "algorithms",
+      "en": "Thought any move that shrinks a strip (like halving or subtracting an arbitrary number) keeps the gcd unchanged",
+      "example": "Halving 42 to 21 or taking 10 off 42 keeps gcd with 18 equal to 6"
+    },
+    {
+      "id": "comb-repeats-feel-rare",
+      "topic": "combinatorics",
+      "en": "Thought repeated digits in a 4-digit passcode are rare so banning repeats throws out hardly any of the 10,000 codes",
+      "example": "Only codes like 1111 or 7777 repeat, so almost all 10,000 codes still work",
+      "card": {
+        "title": "Repeated digits feel rare",
+        "killedBy": "Any two matching digits (like 1123 or 4047) break the rule, leaving 10 x 9 x 8 x 7 = 5,040 codes and throwing out 4,960 \u2014 nearly half."
+      }
+    },
+    {
+      "id": "comb-one-tenth-lost",
+      "topic": "combinatorics",
+      "en": "Thought banning one digit out of ten removes only one tenth (10%) of all 4-digit codes, missing the further drops in slots 3 and 4",
+      "example": "Slot 2 loses 1 of 10 digits, so only 1,000 of 10,000 codes are thrown out",
+      "card": {
+        "title": "Only a tenth of codes are lost",
+        "killedBy": "Slot 2 drops 10% (to 9/10), then slot 3 drops 20% of the rest (8/10), and slot 4 drops 30% (7/10), leaving 50.4%."
+      }
+    },
+    {
+      "id": "comb-overestimate-ban",
+      "topic": "combinatorics",
+      "en": "Thought banning repeated digits eliminates around three quarters of all 4-digit codes",
+      "example": "No repeats is so strict that only about 2,500 of 10,000 codes survive",
+      "card": {
+        "title": "No-repeat ban kills three quarters",
+        "killedBy": "10 x 9 x 8 x 7 = 5,040 codes still work \u2014 just over half (50.4%) of all 10,000 codes."
+      }
+    },
+    {
+      "id": "comb-add-slots-not-multiply",
+      "topic": "combinatorics",
+      "en": "Added the remaining choices across slots instead of multiplying them when counting multi-slot codes",
+      "example": "10 + 9 + 8 + 7 = 34 codes instead of 10 x 9 x 8 x 7 = 5,040",
+      "card": {
+        "title": "Add slot choices instead of multiplying",
+        "killedBy": "Each choice in slot 1 branches into all remaining choices for the later slots, so total codes multiply (5 x 4 x 3 = 60, not 5 + 4 + 3 = 12)."
+      }
+    },
+    {
+      "id": "square-sum-one-rect",
+      "topic": "algebra",
+      "en": "Included only one ab rectangle when expanding (a + b)^2, writing a^2 + ab + b^2 instead of a^2 + 2ab + b^2",
+      "example": "(x + 3)^2 -> x^2 + 3x + 9",
+      "card": {
+        "title": "Only one ab rectangle in (a + b)^2",
+        "killedBy": "A square of side (a + b) has TWO matching a-by-b strips (top-right and bottom-left), so the middle term is 2ab."
+      }
+    },
+    {
+      "id": "square-sum-perimeter-double",
+      "topic": "algebra",
+      "en": "Confused squaring (a + b) with doubling each term (2a + 2b) or taking perimeter instead of two-dimensional area",
+      "example": "(a + b)^2 -> 2a + 2b",
+      "card": {
+        "title": "Squaring doubles each part (2a + 2b)",
+        "killedBy": "Doubling gives a 1D edge length (2(5) + 2(2) = 14), whereas squaring finds the 2D area inside (7 x 7 = 49)."
+      }
+    },
+    {
+      "id": "log-linear-spacing",
+      "topic": "logarithms",
+      "en": "Placed 1,000 right next to 1 on the times-10 ruler, treating it like an equal-addition ruler where 1,000 is tiny compared to 10,00,000",
+      "example": "Times-10 ruler from 1 to 10,00,000 -> placed 1,000 just past 1 instead of step 3",
+      "card": {
+        "title": "Crowded next to 1 like a normal ruler",
+        "killedBy": "Stepping x10 across the ruler lands 10 at step 1, 100 at step 2, and 1,000 right in the middle at step 3."
+      }
+    },
+    {
+      "id": "log-midpoint-is-half",
+      "topic": "logarithms",
+      "en": "Expected the middle mark (step 3) of the times-10 ruler from 1 to 10,00,000 to hold half the top value (5,00,000) instead of 1,000",
+      "example": "Middle of 1 to 10,00,000 on times-10 ruler -> 5,00,000 instead of 1,000",
+      "card": {
+        "title": "Middle step must be half the top number",
+        "killedBy": "Halfway in x10 steps means three multiplications by 10 (1,000), not half of 10,00,000."
+      }
+    },
+    {
+      "id": "log-step-is-amount",
+      "topic": "logarithms",
+      "en": "Treated each step on the times-10 ruler as adding a fixed amount or jumping straight to 1,000 on step 1 instead of multiplying by 10",
+      "example": "Step 1 on times-10 ruler -> 1,000 instead of 1 x 10 = 10",
+      "card": {
+        "title": "One step jumps straight to 1,000",
+        "killedBy": "Each step multiplies by 10: step 1 is 10, step 2 is 100, and step 3 is 1,000."
+      }
+    },
+    {
+      "id": "log-count-digits-not-steps",
+      "topic": "logarithms",
+      "en": "Counted the total digits of a power of 10 (including the leading 1) instead of the number of times-10 steps from 1",
+      "example": "1,00,000 -> step 6 (6 digits) instead of step 5 (5 multiplications by 10)",
+      "card": {
+        "title": "Counted all digits instead of x10 hops",
+        "killedBy": "1 starts at step 0, so each x10 hop appends one zero: 1,00,000 has 5 zeros and sits at step 5."
+      }
+    },
+    {
+      "id": "fn-shared-output-breaks",
+      "topic": "relations-and-functions",
+      "en": "Thought a relation cannot be a function when two different elements of A share the same image in B",
+      "example": "A = {-2, -1, 1, 2} to B = {1, 4, 9} with -2 -> 4 and 2 -> 4 -> said not a function because two arrows land on 4",
+      "card": {
+        "title": "Two inputs cannot share one output",
+        "killedBy": "Each element of A still sends out just 1 arrow. Only one element of A sending 2 arrows breaks the function rule."
+      }
+    },
+    {
+      "id": "fn-unused-codomain-breaks",
+      "topic": "relations-and-functions",
+      "en": "Thought every element of codomain B must receive at least one arrow for a relation to be a function",
+      "example": "9 in B has no arrow landing on it -> said not a function",
+      "card": {
+        "title": "Every element of B must get an arrow",
+        "killedBy": "The function rule checks arrows leaving A, not arrows arriving in B. Elements of B may stay unused."
+      }
+    },
+    {
+      "id": "fn-size-mismatch-breaks",
+      "topic": "relations-and-functions",
+      "en": "Thought set A cannot have more elements than set B in a function",
+      "example": "|A| = 4 and |B| = 3 -> said not a function because A is larger than B",
+      "card": {
+        "title": "Set A cannot be bigger than set B",
+        "killedBy": "Outputs in B can be shared, so 4 elements of A can each send 1 arrow into a 3-element set B."
+      }
+    },
+    {
+      "id": "slope-rise-only",
+      "topic": "linear-equations",
+      "en": "Judged a road or line to be steeper solely because its total vertical rise is larger, ignoring horizontal run",
+      "example": "Road P rises 40 m over 100 m across and Road Q rises 30 m over 60 m across -> picked Road P because 40 m > 30 m",
+      "card": {
+        "title": "Higher total climb always means steeper",
+        "killedBy": "Placed from the same start, Road Q reaches 30 m at 60 m across while Road P is only at 24 m. Per 1 m across, Q rises 0.5 m versus P's 0.4 m."
+      }
+    },
+    {
+      "id": "slope-additive-diff",
+      "topic": "linear-equations",
+      "en": "Compared steepness by subtracting rise and run, or assumed adding equal lengths to both rise and run keeps steepness unchanged",
+      "example": "Added 10 m to a 15 m by 30 m ramp to get 25 m by 40 m and assumed the steepness stayed 0.5",
+      "card": {
+        "title": "Adding the same amount keeps steepness equal",
+        "killedBy": "Adding 10 m to 15 m rise and 30 m run gives 25 / 40 = 0.625, which is steeper than 15 / 30 = 0.5. Only multiplying or dividing both by the same factor keeps steepness equal."
+      }
+    },
+    {
+      "id": "slope-run-over-rise",
+      "topic": "linear-equations",
+      "en": "Divided horizontal run by vertical rise and treated the larger number as steeper",
+      "example": "Computed 100 / 40 = 2.5 for Road P vs 60 / 30 = 2 for Road Q and said Road P is steeper",
+      "card": {
+        "title": "Dividing run by rise to measure steepness",
+        "killedBy": "Run divided by rise gives horizontal distance needed to climb 1 m up: needing 2.5 m across to climb 1 m is gentler than needing 2.0 m. Steepness is rise divided by run."
+      }
+    },
+    {
+      "id": "won-even-denominator-terminates",
+      "topic": "number-systems",
+      "en": "Thought any even denominator gives a terminating decimal while odd denominators repeat",
+      "example": "Predicting 5/12 terminates because 12 is even, and 11/125 repeats because 125 is odd"
+    },
+    {
+      "id": "won-needs-both-2-and-5",
+      "topic": "number-systems",
+      "en": "Thought a denominator must contain both 2 and 5 (a multiple of 10) to terminate",
+      "example": "Predicting 11/125 repeats because 125 = 5^3 has no factor of 2"
+    },
+    {
+      "id": "won-all-fractions-terminate",
+      "topic": "number-systems",
+      "en": "Thought every fraction in lowest terms eventually terminates if divided far enough",
+      "example": "Predicting 5/12 stops after enough decimal places instead of looping on a repeating remainder"
+    },
+    {
+      "id": "won-skip-lowest-terms",
+      "topic": "number-systems",
+      "en": "Tested the denominator for prime factors other than 2 and 5 without first reducing the fraction to lowest terms",
+      "example": "Calling 3/15 repeating because 15 = 3 x 5, missing that 3/15 = 1/5 = 0.2 terminates"
+    }
+  ]
+}

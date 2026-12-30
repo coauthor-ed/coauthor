@@ -54,6 +54,13 @@
       "summaryKeys": [
         "episodeRef"
       ]
+    },
+    "socratic-tutor@1": {
+      "path": "blocks/socratic-tutor/v1/index.js",
+      "summaryKeys": [
+        "packRef",
+        "mode"
+      ]
     }
   }
 }

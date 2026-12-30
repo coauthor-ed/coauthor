@@ -172,8 +172,11 @@ export function loadEmbedder(onProgress) {
 }
 
 function run() {
+  if (!sharedEmbedPromise && globalThis.__coauthorSemanticPipelinePromise) {
+    sharedEmbedPromise = globalThis.__coauthorSemanticPipelinePromise;
+  }
   if (!sharedEmbedPromise) {
-    sharedEmbedPromise = (async () => {
+    const p = (async () => {
       if (held) {
         publish({ state: 'waiting', error: null });
         await new Promise((r, j) => { releaseHold = r; cancelWait = j; });
@@ -233,6 +236,7 @@ function run() {
         };
       }
 
+      globalThis.__coauthorSemanticModelInitCount = (globalThis.__coauthorSemanticModelInitCount || 0) + 1;
       const extractor = await pipeline('feature-extraction', 'all-minilm-l6-v2', {
         dtype: 'q8',
         progress_callback: (p) => {
@@ -254,11 +258,16 @@ function run() {
       return embed;
     })().catch((err) => {
       sharedEmbedPromise = null; // allow retry (retry button, or the next mount)
+      if (globalThis.__coauthorSemanticPipelinePromise === p) {
+        globalThis.__coauthorSemanticPipelinePromise = null;
+      }
       if (err?.name === 'HoldCancelled') { publish({ state: 'idle', error: null }); throw err; }
       publish({ state: 'error', error: err?.message || String(err), etaSec: null, pct: 0 });
       ErrorReporter.reportError(err, { source: 'semantic-descriptive@1', phase: 'model-load' });
       throw err;
     });
+    sharedEmbedPromise = p;
+    globalThis.__coauthorSemanticPipelinePromise = p;
   }
   return sharedEmbedPromise;
 }

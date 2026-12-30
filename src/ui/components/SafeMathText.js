@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { MathRenderer } from '../../core/components/MathRenderer.js';
+import { RX_INLINE_DOLLAR_MATH } from '../../core/markdown/mathMask.js';
 
 /**
  * <safe-math-text> — renders a plain-text string that may contain `$...$`
@@ -49,7 +50,7 @@ export class SafeMathText extends LitElement {
 
   async _render(text) {
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const re = /\$([^$\n]+)\$/g;
+    const re = new RegExp(RX_INLINE_DOLLAR_MATH.source, 'g');
     let out = '';
     let last = 0;
     let m;

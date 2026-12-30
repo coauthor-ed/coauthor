@@ -372,7 +372,7 @@ class Run {
   w(url, prio) { return this.fetcher ? this.fetcher(url) : warm(url, prio, this.ahead && this.gen === aheadGen); }
 
   /** Walks any JSON value: refs, media, sims, plugin types, math. */
-  walk(value, bundleId, key = '') {
+  walk(value, bundleId, key = '', baseUrl = null) {
     if (typeof value === 'string') {
       if (key === 'type' && TYPE_RE.test(value)) { this.types.add(value); return; }
       if (!this.math && value.includes('$') && MATH_RE.test(value)) this.math = true;
@@ -380,7 +380,9 @@ class Run {
       let ref = value;
       if (JSON_REF_KEYS.has(key) && /\//.test(ref) && !/\.[a-z0-9]+$/i.test(ref)) ref = `${ref}.json`;
       if (!PATH_RE.test(ref)) return;
-      const url = refToUrl(ref, bundleId);
+      const url = (baseUrl && /\.json$/i.test(ref) && !ref.startsWith('/') && !/^([a-z][a-z0-9+.-]*:)?\/\//i.test(ref))
+        ? new URL(ref, baseUrl).href
+        : refToUrl(ref, bundleId);
       if (!url) return;
       if (/\.json$/i.test(ref)) this.add(this.json(url, bundleId));
       else if (/\.md$/i.test(ref)) this.add(this.text(url));
@@ -389,9 +391,9 @@ class Run {
       else this.add(this.w(url, PRIO_MEDIA));
       return;
     }
-    if (Array.isArray(value)) { for (const v of value) this.walk(v, bundleId, key); return; }
+    if (Array.isArray(value)) { for (const v of value) this.walk(v, bundleId, key, baseUrl); return; }
     if (value && typeof value === 'object') {
-      for (const [k, v] of Object.entries(value)) this.walk(v, bundleId, k);
+      for (const [k, v] of Object.entries(value)) this.walk(v, bundleId, k, baseUrl);
     }
   }
 
@@ -400,7 +402,7 @@ class Run {
     if (!text) return;
     let data;
     try { data = JSON.parse(text); } catch { return; }
-    this.walk(data, bundleId);
+    this.walk(data, bundleId, '', data?.type === 'socratic-pack@1' ? url : null);
   }
 
   async text(url) {

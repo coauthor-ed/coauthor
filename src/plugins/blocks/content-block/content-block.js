@@ -32,7 +32,7 @@ import { StoryTheatre } from '../../../core/components/diorama/StoryTheatre.js';
 import { theatreStyles } from '../../../core/components/diorama/theatreStyles.js';
 import { PHONE_STAGE_MIN_ASPECT } from '../../../core/components/diorama/theatreLayout.js';
 import { CUES, emitCue } from '../../../core/cues.js';
-import { parseFocusCue, focusAt, focusParts } from '../../../core/narration/narrationModel.js';
+import { parseFocusCue, focusAt, focusParts, focusWords, segmentWordTexts, alignWords, alignedIndexAt } from '../../../core/narration/narrationModel.js';
 import { lensCardLines, lensMergeParts, lensCoversAll } from '../../../core/narration/lensCover.js';
 import { NarrationCover } from '../../../core/components/narrationCover.js';
 import { CanvasFocusVeil } from '../../../core/components/canvasFocus.js';
@@ -1409,6 +1409,20 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     this._checkFocusRanges();
     // The in-window line (comic Lens) hidden for the scene's Lens card: ring the scene.
     this.setLensNudge(comicLensOn(this) && !!this.focusPartNow()?.covered, 'own');
+    if (this._narrPendingWord) {
+      const pending = this._narrPendingWord;
+      this._narrPendingWord = null;
+      const cur = this._narrProse();
+      if (cur?.whenRendered) {
+        cur.whenRendered().then(() => {
+          if (this.isConnected && this._narrWordSeg === pending.seg && this._narrWordWi === pending.wi) {
+            this._applyNarrWord(pending.seg, pending.wi);
+          }
+        });
+      } else {
+        this._applyNarrWord(pending.seg, pending.wi);
+      }
+    }
     // Focus: an ask beat is a card the learner works, shown (not hidden for a caption).
     if (this.focusMode && changedProperties.has('_step')) this._syncFocusCard();
     // Story's bubble is one reused element; replay its entrance on each new
@@ -2903,7 +2917,67 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
     return parts[Math.min(k, parts.length - 1)];
   }
 
+  /**
+   * Aligns a spoken narration segment against this beat's focus parts so
+   * multi-part comic Focus / Lens beats advance in sync with voice narration
+   * and highlight the spoken word within the active part.
+   */
+  _narrPartMap(seg, parts) {
+    const md = typeof this.stepMarkdown === 'function' ? this.stepMarkdown({ headings: false }) : '';
+    const m = this._narrPartMemo;
+    if (m && m.seg === seg && m.step === this._step && m.md === md && m.parts === parts) return m;
+    const spoken = segmentWordTexts(seg);
+    const printed = focusWords(md).map((w) => w.plain);
+    const partTotal = (parts[parts.length - 1]?.last ?? -1) + 1;
+    const map = spoken.length && printed.length ? alignWords(spoken, printed) : [];
+    let hits = 0;
+    for (let i = 0; i < map.length; i++) if (map[i] >= 0) hits++;
+    const aligned = spoken.length > 0 && hits / spoken.length >= 0.3;
+    const partOf = (wi) => {
+      if (!(wi >= 0) || !spoken.length || !(partTotal > 0)) return 0;
+      const pwi = aligned
+        ? Math.max(0, alignedIndexAt(map, wi))
+        : Math.min(partTotal - 1, Math.floor((wi * partTotal) / spoken.length));
+      let k = parts.findIndex((p) => pwi >= p.first && pwi <= p.last);
+      if (k < 0) {
+        k = 0;
+        for (let i = 0; i < parts.length; i++) if (parts[i].first <= pwi) k = i;
+      }
+      return k;
+    };
+    const spans = parts.map(() => [-1, -1]);
+    for (let wi = 0; wi < spoken.length; wi++) {
+      const k = partOf(wi);
+      if (spans[k][0] < 0) spans[k][0] = wi;
+      spans[k][1] = wi;
+    }
+    const entry = { seg, step: this._step, md, parts, aligned, partOf, spans, slices: [] };
+    this._narrPartMemo = entry;
+    return entry;
+  }
+
+  _applyNarrWord(seg, wi) {
+    const cur = this._narrProse();
+    if (this._narrWordEl && this._narrWordEl !== cur) this._narrWordEl.narrationWord?.(null, -1);
+    this._narrWordEl = cur || null;
+    if (!cur) return false;
+    const parts = seg && wi >= 0 ? this._focusPartsNow() : null;
+    if (parts && parts.length > 1) {
+      const info = this._narrPartMap(seg, parts);
+      const k = this._fPartStep === this._step && this._fPart >= 0 ? Math.min(this._fPart, parts.length - 1) : 0;
+      const [sFirst, sLast] = info.spans[k] || [-1, -1];
+      if (sFirst >= 0 && sLast >= sFirst && wi >= sFirst && wi <= sLast && Array.isArray(seg.words)) {
+        const slice = info.slices[k] || (info.slices[k] = { ...seg, words: seg.words.slice(sFirst, sLast + 1) });
+        return cur.narrationWord?.(slice, wi - sFirst) || false;
+      }
+      return cur.narrationWord?.(null, -1) || false;
+    }
+    return cur.narrationWord?.(seg, wi) || false;
+  }
+
   narrationWord(seg, wi) {
+    this._narrWordSeg = seg || null;
+    this._narrWordWi = wi;
     // The beat's segment (default voice: cue times share the scene clock).
     const fseg = seg ? (seg.defaultSeg || seg) : null;
     if (fseg !== this._narrFocusSeg) {
@@ -2911,10 +2985,29 @@ export class ContentBlock extends LookMixin(LessonModeMixin(ProgressiveDisclosur
       this._narrFocusMs = 0;
       this._narrFocusAt(0);
     }
-    const cur = this._narrProse();
-    if (this._narrWordEl && this._narrWordEl !== cur) this._narrWordEl.narrationWord?.(null, -1);
-    this._narrWordEl = cur || null;
-    return cur?.narrationWord?.(seg, wi) || false;
+    if (!seg) {
+      this._narrPendingWord = null;
+      return this._applyNarrWord(null, -1);
+    }
+    const parts = this._focusPartsNow();
+    if (parts && parts.length > 1) {
+      if (wi >= 0) {
+        const info = this._narrPartMap(seg, parts);
+        const k = info.partOf(wi);
+        if (k !== this._fPart || this._fPartStep !== this._step) {
+          this._fPart = k;
+          this._fPartStep = this._step;
+          this._narrPendingWord = { seg, wi };
+          this.requestUpdate();
+          return false;
+        }
+      } else if (this._fPartStep !== this._step) {
+        this._fPart = 0;
+        this._fPartStep = this._step;
+        this.requestUpdate();
+      }
+    }
+    return this._applyNarrWord(seg, wi);
   }
 
   /** The current beat's prose renderer (text slide), or null. */

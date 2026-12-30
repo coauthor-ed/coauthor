@@ -227,6 +227,8 @@ export class NarrationStrip extends PacerFollower(LitElement) {
       transform: rotate(-90deg); transform-origin: 12px 12px;
       animation: xpl-ring var(--xpl-ms, 2000ms) linear forwards;
     }
+    .strip .play.xplr .xpl-ring .trk { stroke: color-mix(in srgb, currentColor 30%, transparent); }
+    .strip .play.xplr .xpl-ring .run { stroke: currentColor; }
     @keyframes xpl-ring { to { stroke-dashoffset: 100; } }
     @media (prefers-reduced-motion: reduce) { .xpl-ring .run { animation: none; } }
     /* Q-90: mute, presenter, captions and keys. A pressed toggle is filled. */
@@ -426,21 +428,22 @@ export class NarrationStrip extends PacerFollower(LitElement) {
            aria-valuemax=${tl.length} aria-valuenow=${Math.max(1, cur + 1)}
            aria-valuetext=${`Beat ${Math.max(1, cur + 1)} of ${tl.length}`}
            @click=${(e) => this._scrubAt(e)} @keydown=${(e) => this._scrubKey(e)}>
-        ${s.focus && s.exploring ? html`<span class="xpl" aria-hidden="true">${s.exploreCountdown ? 'Resuming...' : 'Paused while you explore'}</span>` : ''}
+        ${s.exploring ? html`<span class="xpl" aria-hidden="true">${s.exploreCountdown ? 'Resuming...' : 'Paused while you explore'}</span>` : ''}
         ${tl.map((e, i) => html`<span class="seg ${i < cur ? 'past' : ''} ${i === cur ? 'now' : ''} ${i > 0 && tl[i - 1].blockIndex !== e.blockIndex ? 'block-start' : ''}"
             style="flex-grow:${Math.max(1, Math.round(e.ms / 1000))}"><i style=${i === cur ? `width:${(frac * 100).toFixed(1)}%` : ''}></i></span>`)}
       </div>
-      ${s.focus ? html`<span class="sr" role="status">${s.exploring ? (s.exploreCountdown ? 'Resuming' : 'Paused while you explore') : ''}</span>` : ''}`;
+      <span class="sr" role="status">${s.exploring ? (s.exploreCountdown ? 'Resuming' : 'Paused while you explore') : ''}</span>`;
   }
 
   render() {
     const s = this._s;
     if (!s) return nothing;
-    const playing = s.playing && !s.waiting;
+    const xpl = !!s.exploring;
+    const playing = s.playing && !s.waiting && !xpl;
     const cont = s.waiting === 'interact' || s.waiting === 'continue' || s.waiting === 'beat';
     const what = s.focus ? 'reading' : 'narration';
     const playLabel = s.waiting === 'interact' ? 'Skip and continue' : s.waiting === 'continue' ? 'Continue'
-      : s.waiting === 'beat' ? 'Next beat' : playing ? `Pause ${what}` : `Play ${what}`;
+      : s.waiting === 'beat' ? 'Next beat' : xpl ? 'Paused while you explore. Resume now' : playing ? `Pause ${what}` : `Play ${what}`;
     const waitText = s.waiting === 'answer' ? 'Answer to continue'
       : s.waiting === 'interact' ? (s.ack ? 'Got it' : 'Your turn: try it on the slide')
         : s.waiting === 'continue' ? 'Read the feedback, then continue'
@@ -457,9 +460,9 @@ export class NarrationStrip extends PacerFollower(LitElement) {
     const vNext = voices[(vi + 1) % (voices.length || 1)];
     return html`
       <div class="strip" role="toolbar" aria-label="Narration">
-        <button class="play ${cont ? 'cont' : ''}" aria-label=${playLabel} title=${playLabel} aria-pressed=${playing ? 'true' : 'false'}
+        <button class="play ${cont ? 'cont' : ''} ${xpl ? 'xplr' : ''}" aria-label=${playLabel} title=${xpl ? 'Resume now' : playLabel} aria-pressed=${playing ? 'true' : 'false'}
                 ?disabled=${s.waiting === 'answer'}
-                @click=${() => this._act(cont ? 'continue' : 'toggle')}>${playing ? ICONS.pause : ICONS.play}${s.waiting === 'continue' ? html`<span class="lbl">Continue</span>` : ''}</button>
+                @click=${() => this._act(cont ? 'continue' : xpl ? 'explore-resume' : 'toggle')}>${xpl ? this._xplIcon(s) : (playing ? ICONS.pause : ICONS.play)}${s.waiting === 'continue' ? html`<span class="lbl">Continue</span>` : ''}</button>
         <button aria-label="Previous beat" title="Previous beat" ?disabled=${!this.canBack} @click=${() => this._act('prev')}>${ICONS.prev}</button>
         <button aria-label="Next beat" title="Next beat" @click=${() => this._act('next')}>${ICONS.next}</button>
         ${this._renderScrub(s)}

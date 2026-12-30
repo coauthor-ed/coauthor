@@ -1261,6 +1261,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     this.moduleId = null;
 
     this._engine = null;
+    this._engineReady = false;
     // Consecutive misses per question, for cue:wrong vs cue:wrong-again. One
     // per element: AppShell reuses this element across lessons, so the key
     // carries the lessonId (see _handleCheck()).
@@ -1486,6 +1487,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
     if (this._engine) {
       this._engine.destroy();
       this._engine = null;
+      this._engineReady = false;
     }
   }
 
@@ -1825,6 +1827,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   async _initEngine() {
+    this._engineReady = false;
     this._destroyNarration();
     if (this._engine) {
       this._engine.destroy();
@@ -2013,6 +2016,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       // _narrationWanted). A phone held upright is offered it once.
       // The comic look on a phone reads in Focus only (Q-106 r3): never saved as the learner's choice.
       const focusing = !narrating && (getFocusPref(this.profileId) || this._comicPhone());
+      this._engineReady = true;
       if (focusing) this._startFocus(this._engine, seq);
       else {
         this._focusClassic(false);
@@ -2436,6 +2440,11 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
       const { errors } = checkSidecarShape(sidecar);
       if (errors.length) { console.warn('narration sidecar not used:', errors.slice(0, 3).join('; ')); this._narrationFailed(engine, seq); return; }
       const base = new URL(url, window.location.href);
+      if (this._narr) {
+        const loading = this._narrLoading;
+        this._destroyNarration({ keepGuided: this._comicPhone() });
+        this._narrLoading = loading;
+      }
       this._narr = new NarrationPacer(engine, sidecar, {
         audioBase: (rel) => new URL(rel, base).href,
         bus: EventBus,
@@ -2601,10 +2610,10 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   }
 
   /** Ends Focus (Read instead, the head toggle, Narrate): the lesson reads as before. */
-  _stopFocus({ remember = false } = {}) {
+  _stopFocus({ remember = false, keepGuided = false } = {}) {
     if (!this._narr?.focus) return;
     this._narr.setNarrated(false);
-    this._destroyNarration();
+    this._destroyNarration({ keepGuided });
     if (remember) setFocusPref(this.profileId, false);
     // A narrated lesson's Narrate button comes back (its sidecar loads on the first tap, Q-56).
     if (this._hasNarration()) this._narrAvail = true;
@@ -2733,7 +2742,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
    * learner never chose, back to the comic page.
    */
   _comicPhoneSync() {
-    if (!this._engine || this._focusStarting) return;
+    if (!this._engine || !this._engineReady || this._focusStarting) return;
     if (this._comicPhone()) {
       if (!this._narr && !this._narrLoading) { // narration loading: _comicNarrSync decides once it lands
         if (this._autoplay) this._engine.setAutoplay(false);
@@ -2764,7 +2773,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
   _comicNarrSyncNow() {
     const e = this._engine;
     const p = this._narr;
-    if (!e || !this.isConnected || this._focusStarting || this._narrLoading || p?.focus) return;
+    if (!e || !this._engineReady || !this.isConnected || this._focusStarting || this._narrLoading || p?.focus) return;
     const comic = this._comicPhone();
     if (p && comic && p.narrated) {
       if (!this._comicAudio) { this._comicAudio = true; e.setFocusMode(true); this.requestUpdate(); }
@@ -2908,7 +2917,7 @@ export class LessonSession extends LookMixin(GamificationMixin(LessonModeMixin(L
 
   async _toggleNarration() {
     // Narrate chosen while Focus runs: Focus steps aside for this lesson.
-    if (this._narr?.focus) this._stopFocus();
+    if (this._narr?.focus) this._stopFocus({ keepGuided: this._comicPhone() });
     if (!this._narr) {
       // Q-56: not loaded yet (narration was off at open): load, then narrate.
       if (!this._narrAvail || !this._engine) return;

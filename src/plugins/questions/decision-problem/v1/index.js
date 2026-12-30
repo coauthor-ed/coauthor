@@ -194,16 +194,16 @@ export class DecisionProblem extends QuestionBase {
   };
 
   static styles = [btn3dStyles, QuestionBase.styles, pathMapStyles, css`
-    .dp { container-type: inline-size; min-width: 0; display: grid; gap: var(--space-3); --fit-math-min: 12px; }
+    .dp { container-type: inline-size; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); --fit-math-min: 12px; }
 
     /* Stem (P-152): number chips (markdown-renderer .dp-n, coloured from here), option-3 Given list, assume line,
        the Find list drawn from final.parts (a tick per part once its step is done, never a value), Symbols folded. */
     :host { --dp-n-ink: var(--text-main); --dp-n-chg-ink: var(--dp-changed-ink); }
-    .dp-stem-x { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+    .dp-stem-x { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); margin-top: var(--space-2); }
     .dp-stem-k { margin: 0 0 2px; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: var(--fs-small); letter-spacing: 0.02em; color: var(--text-soft); }
     .dp-assume { color: var(--text-soft); }
     .dp-find { margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-panel); border-radius: var(--radius-md); }
-    .dp-find ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .dp-find ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .dp-find li { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; line-height: 1.45; }
     .dp-find li > markdown-renderer { flex: 1 1 auto; min-width: 0; }
     .dp-find-m { flex: none; width: 1.1em; height: 1.1em; align-self: center; display: inline-grid; place-items: center; border-radius: 50%;
@@ -214,7 +214,7 @@ export class DecisionProblem extends QuestionBase {
     .dp-sym { margin: 0; }
     .dp-sym > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: var(--space-2); font-weight: var(--fw-strong); color: var(--primary-color); }
     .dp-sym > summary:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
-    .dp-sym ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+    .dp-sym ul { margin: 0; padding-left: 1.2em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 
     /* Whole-screen composition (Stage 4 look pass).
        Side by side: the scene card (content-box) is exactly as wide as its height-fitted scene, so the text column gets the rest
@@ -276,15 +276,15 @@ export class DecisionProblem extends QuestionBase {
     .dp-card {
       padding: var(--space-4); background: var(--bg-surface);
       border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--lip-tile) var(--border-color);
-      display: grid; gap: var(--space-3); min-width: 0;
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0;
     }
     .dp-kicker { margin: 0; font-size: var(--fs-small); font-weight: var(--fw-strong); color: var(--text-muted); letter-spacing: 0.02em; }
-    .dp-story { margin: 0; color: var(--text-soft); line-height: var(--lh-body, 1.5); }
+    .dp-story { margin: 0; color: var(--text-soft); line-height: var(--lh-body, 1.5); min-width: 0; }
     .dp-story.spoken { color: var(--text-main); }
     .dp-ask { margin: 0; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: clamp(1.15rem, 4.2cqi, 1.45rem); line-height: 1.25; color: var(--text-main); outline: none; }
 
     /* Option cards: a one-column list (each method reads as one line) until the column is wide enough for a row */
-    .dp-opts { display: grid; gap: var(--space-3); grid-template-columns: 1fr; }
+    .dp-opts { display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
     @container (min-width: 860px) { .dp-opts { grid-template-columns: repeat(min(var(--dp-n, 3), 3), minmax(0, 1fr)); } }
     .dp-opt {
       position: relative; display: flex; align-items: flex-start; gap: var(--space-3); min-height: 72px; margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
@@ -314,7 +314,7 @@ export class DecisionProblem extends QuestionBase {
 
     /* Result sheet (in place of the cards): neutral, rimmed */
     .dp-sheet {
-      display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0;
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); min-width: 0;
       background: var(--bg-panel); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-lg);
       box-shadow: var(--press-1) var(--lip-color);
       animation: dp-in calc(var(--motion-base) * 1.6) var(--ease-spring) both;
@@ -329,8 +329,8 @@ export class DecisionProblem extends QuestionBase {
     .dp-verdict-word { font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: 1.3rem; color: var(--text-main); }
     .dp-verdict-opt { flex-basis: 100%; margin: 2px 0 0 48px; color: var(--text-soft); font-size: 0.92rem; line-height: 1.3; }
     .dp-verdict { flex-wrap: wrap; }
-    .dp-line { margin: 0; line-height: 1.5; color: var(--text-main); font-size: 1.02rem; }
-    .dp-follow { display: grid; gap: 4px; padding: var(--space-3); background: var(--bg-surface); border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-md); }
+    .dp-line { margin: 0; line-height: 1.5; color: var(--text-main); font-size: 1.02rem; min-width: 0; overflow-wrap: anywhere; }
+    .dp-follow { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; padding: var(--space-3); background: var(--bg-surface); border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-md); }
     .dp-follow-k { margin: 0; font-family: var(--font-heading); font-weight: var(--fw-heavy); color: var(--text-main); }
     .dp-watch { margin: 0; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-soft); font-size: var(--fs-small); }
     .dp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--primary-color); animation: dp-pulse 1s ease-in-out infinite; }
@@ -378,7 +378,7 @@ export class DecisionProblem extends QuestionBase {
       .dp-wi-cta .dp-tool { grid-column: 1 / -1; grid-row: 3; }
     }
     .dp-tray {
-      display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); min-width: 0;
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); min-width: 0;
       background: var(--bg-panel); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-xl, 22px) var(--radius-xl, 22px) var(--radius-md) var(--radius-md);
       box-shadow: var(--press-1) var(--lip-color);
       animation: dp-up calc(var(--motion-base) * 1.6) var(--ease-spring) both;
@@ -387,7 +387,7 @@ export class DecisionProblem extends QuestionBase {
     .dp-grab { justify-self: center; width: 44px; height: 5px; border-radius: 3px; background: var(--border-hover); }
     .dp-tray-h { margin: 0; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: 1.15rem; color: var(--text-main); outline: none; }
     .dp-tray-sub { margin: -6px 0 0; font-size: var(--fs-small); color: var(--text-soft); line-height: 1.35; }
-    .dp-lever { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+    .dp-lever { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
     .dp-lever legend { padding: 0; margin-bottom: 4px; font-weight: var(--fw-strong); color: var(--text-main); font-size: 0.95rem; }
     .dp-seg { display: flex; flex-wrap: wrap; gap: 6px; }
     .dp-seg .dp-chip { min-height: 44px; }
@@ -397,8 +397,8 @@ export class DecisionProblem extends QuestionBase {
     .dp-wi-key { margin: 0; display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); color: var(--text-soft); line-height: 1.4; }
     .dp-wi-sw { display: inline-block; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; border: 3px solid var(--sim-series-5-ink); flex: none; }
     .dp-wi-chg { color: var(--sim-series-5-ink); font-weight: var(--fw-heavy); }
-    .dp-wi-steps { display: grid; gap: var(--space-3); }
-    .dp-wi-step { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); min-width: 0; }
+    .dp-wi-steps { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-3); }
+    .dp-wi-step { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); min-width: 0; }
     .dp-wi-h { margin: 0; font-weight: var(--fw-strong); color: var(--text-main); }
     .dp-wi-step .dp-work li { animation: none; background: var(--bg-panel); }
     .dp-wi-step .dp-work li.fresh { border-left: 5px solid var(--sim-series-5-ink); }
@@ -408,8 +408,8 @@ export class DecisionProblem extends QuestionBase {
     .dp-wi-arrow { color: var(--text-soft); }
 
     /* Final answer */
-    .dp-parts { display: grid; gap: var(--space-3); }
-    .dp-part { display: grid; gap: 6px; margin: 0; padding: var(--space-3); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-panel); min-width: 0; }
+    .dp-parts { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-3); }
+    .dp-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: var(--space-3); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-panel); min-width: 0; }
     /* float: a floated legend is not the rendered legend, so it sits inside the panel as a grid row (long labels wrap there, not over the top border) */
     .dp-part legend { float: left; width: 100%; padding: 0; font-weight: var(--fw-strong); color: var(--text-main); }
     .dp-part-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -469,9 +469,9 @@ export class DecisionProblem extends QuestionBase {
     .dp-practice { margin: 0; font-size: var(--fs-small); color: var(--text-soft); }
 
     /* Worked lines: one per row, revealed in order (the equation, the values put in, each step, the result) */
-    .dp-chosen { margin: 0; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: 1.08rem; line-height: 1.35; color: var(--text-main); }
+    .dp-chosen { margin: 0; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: 1.08rem; line-height: 1.35; color: var(--text-main); min-width: 0; overflow-wrap: anywhere; }
     .dp-sheet-h { margin: 0; font-size: var(--fs-small); font-weight: var(--fw-strong); color: var(--text-muted); letter-spacing: 0.02em; outline: none; }
-    .dp-work { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: dpw; }
+    .dp-work { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: dpw; }
     .dp-work li {
       counter-increment: dpw; position: relative; padding: 8px 12px 8px 40px; min-width: 0; overflow-x: auto;
       background: var(--bg-surface); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md);
@@ -483,17 +483,17 @@ export class DecisionProblem extends QuestionBase {
       display: grid; place-items: center; font-family: var(--font-heading); font-weight: var(--fw-heavy); font-size: 0.8125rem;
       background: var(--bg-panel); color: var(--text-soft); border: var(--rule-w) solid var(--border-color);
     }
-    .dp-after { animation: dp-line calc(var(--motion-base) * 1.4) var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 520ms); display: grid; gap: var(--space-3); }
+    .dp-after { animation: dp-line calc(var(--motion-base) * 1.4) var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 520ms); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-3); }
     @keyframes dp-line { 0% { transform: translateY(6px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
     /* Answer: new numbers, hints, coaching */
-    .dp-new { margin: 0; padding: var(--space-3); background: var(--bg-panel); border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-md); line-height: 1.5; }
+    .dp-new { margin: 0; padding: var(--space-3); background: var(--bg-panel); border: var(--rule-w) dashed var(--border-hover); border-radius: var(--radius-md); line-height: 1.5; min-width: 0; }
     .dp-new-k { margin: 0 0 4px; font-family: var(--font-heading); font-weight: var(--fw-heavy); color: var(--text-main); }
-    .dp-hints { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-    .dp-hints li { padding: 6px 10px; border-left: 4px solid var(--primary-color); background: var(--bg-surface); border-radius: var(--radius-sm); line-height: 1.45; }
+    .dp-hints { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .dp-hints li { padding: 6px 10px; border-left: 4px solid var(--primary-color); background: var(--bg-surface); border-radius: var(--radius-sm); line-height: 1.45; min-width: 0; overflow-x: auto; }
     .dp-hint-btn { justify-self: start; }
-    .dp-coach { display: grid; gap: var(--space-3); }
-    .dp-coach-part { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-panel); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); min-width: 0; }
+    .dp-coach { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-3); }
+    .dp-coach-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); background: var(--bg-panel); border: var(--rule-w) solid var(--border-color); border-radius: var(--radius-md); min-width: 0; }
     .dp-coach-h { margin: 0; font-weight: var(--fw-strong); color: var(--text-main); }
     .dp-coach-say { margin: 0; line-height: 1.5; color: var(--text-main); }
     .dp-coach-k { margin: 0; font-size: var(--fs-small); font-weight: var(--fw-strong); color: var(--text-soft); }
@@ -1123,7 +1123,7 @@ export class DecisionProblem extends QuestionBase {
   /** One learner string (markdown + $...$ maths), rendered inline; the renderer sanitises it. */
   _md(s, block = false) {
     if (!s) return nothing;
-    return block ? html`<markdown-renderer .content=${s}></markdown-renderer>` : html`<markdown-renderer inline fit-math fit-scroll .content=${s}></markdown-renderer>`;
+    return block ? html`<markdown-renderer fit-math fit-scroll .content=${s}></markdown-renderer>` : html`<markdown-renderer inline fit-math fit-scroll .content=${s}></markdown-renderer>`;
   }
   _say(s) { return speakable(s); }
   /** The scene's moving thing, for the learner lines ("the solid car"): item hero { en }, else the neutral "run". */
@@ -1230,7 +1230,7 @@ export class DecisionProblem extends QuestionBase {
    *  once its step is done, never a value; none when the stem has its own ask) and Symbols, folded. */
   _renderStemBody(ps) {
     const sv = stemView(this._data, ps);
-    const md = (s) => html`<markdown-renderer .content=${s}></markdown-renderer>`;
+    const md = (s) => html`<markdown-renderer fit-math fit-scroll .content=${s}></markdown-renderer>`;
     const extra = sv.givens || sv.assume.trim() || sv.find.length || sv.symbols.length || sv.symbolsNote;
     return html`${md(sv.scene)}${extra ? html`<div class="dp-stem-x">
       ${sv.givens ? html`<div class="dp-given"><p class="dp-stem-k">Given</p>${md(sv.givens)}</div>` : nothing}
@@ -1381,7 +1381,7 @@ export class DecisionProblem extends QuestionBase {
     const part = step.part ? ` - part (${step.part})` : '';
     return html`<section class="dp-card" aria-labelledby="dp-ask">
       <p class="dp-kicker">${this._stepTitle(step.id)} of ${n}${part}</p>
-      ${story && !(this._focusMode && ps.view) ? html`<div class="dp-story ${this._narrated ? 'spoken' : ''}" data-narr-phrase="story"><markdown-renderer .content=${story}></markdown-renderer></div>` : nothing}
+      ${story && !(this._focusMode && ps.view) ? html`<div class="dp-story ${this._narrated ? 'spoken' : ''}" data-narr-phrase="story"><markdown-renderer fit-math fit-scroll .content=${story}></markdown-renderer></div>` : nothing}
       <h3 class="dp-ask" id="dp-ask" tabindex="-1">${this._md(this._fill(step.ask))}</h3>
       ${this._tray ? this._renderTray(ps) : ps.view ? this._renderSheet(ps) : this._renderOptions(ps, step)}
       ${this._renderTools(ps)}

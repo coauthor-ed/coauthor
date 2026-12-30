@@ -186,12 +186,12 @@ function makeFragmentEngine() {
       const el = curEl();
       const d = _fragmentSlideData || {};
       const st = el?.stepState?.() || { step: 0, steps: 1, done: true };
-      const isSocratic = /^socratic-episode@/.test(String(d.type || ''));
+      const isSocratic = /^socratic-(?:episode|tutor)@/.test(String(d.type || ''));
       const needsAnswer = isSocratic
         ? (st.done !== false && typeof el?.isAnswered === 'function' && !el.isAnswered())
         : (typeof el?.isAnswered === 'function' ? !el.isAnswered() : typeof el?.evaluate === 'function');
       const workCard = needsAnswer || typeof el?.evaluate === 'function'
-        || /^(poe-predict|mini-game|reflection|socratic-episode)@/.test(String(d.type || ''));
+        || /^(poe-predict|mini-game|reflection|socratic-episode|socratic-tutor)@/.test(String(d.type || ''));
       const showCard = !workCard && el?.focusCard?.() === true;
       return {
         blockIndex: _fragmentSeq,

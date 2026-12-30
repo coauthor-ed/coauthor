@@ -168,10 +168,10 @@ export const COLOR_TOKEN_MAP = {
   s6ink:       ['--sim-series-6-ink',   '#f87171'],
   s7ink:       ['--sim-series-7-ink',   '#22d3ee'],
   s8ink:       ['--sim-series-8-ink',   '#fb923c'],
-  fontBody:    ['--sim-font',           "'Nunito', system-ui, sans-serif"],
-  fontDisplay: ['--sim-font-display',   "'Fredoka', 'Nunito', system-ui, sans-serif"],
+  fontBody:    ['--sim-font',           "'Nunito Rupee', 'Nunito', system-ui, sans-serif"],
+  fontDisplay: ['--sim-font-display',   "'Nunito Rupee', 'Fredoka', 'Nunito', system-ui, sans-serif"],
   fontMono:    ['--sim-font-mono',      "'Nunito Rupee', 'Courier Prime', 'Courier New', monospace"],
-  fontNumeral: ['--sim-font-numeral',   "'Fredoka', 'Nunito', system-ui, sans-serif"],
+  fontNumeral: ['--sim-font-numeral',   "'Nunito Rupee', 'Fredoka', 'Nunito', system-ui, sans-serif"],
 };
 
 /** Resolve COLOR_TOKEN_MAP (or a scene's own extension of it) against the container. */
@@ -269,7 +269,9 @@ export function hsl(h, s, l, a = 1) {
 // -- Type, randomness, easing ---------------------------------------------------
 
 export function font(c, weight, px, display = false) {
-  return `${weight} ${px}px ${display ? c.fontDisplay : c.fontBody}`;
+  const fam = display ? c.fontDisplay : c.fontBody;
+  const withRupee = fam && !String(fam).includes('Nunito Rupee') ? `'Nunito Rupee', ${fam}` : fam;
+  return `${weight} ${px}px ${withRupee}`;
 }
 
 /** Seeded random in [0, 1): the same seed draws the same scene every mount. */

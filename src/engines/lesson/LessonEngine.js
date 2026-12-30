@@ -34,6 +34,7 @@ import {
 } from '../../core/branching/spine.js';
 import '../../ui/components/MediaWait.js';
 import { createActiveClock } from '../../core/activeClock.js';
+import { resolveRemediationConfig } from '../../core/socratic/socraticPersistence.js';
 
 const SAVE_DEBOUNCE_MS = 500;
 
@@ -60,6 +61,8 @@ export class LessonEngine {
     this._currentIndex = 0;         // linear mode
     this._currentNodeId = null;     // flow mode
     this._mountedEl = null;
+    this._remediationDrawerHost = null;
+    this._remediationEl = null;
     this._destroyed = false;
     this._renderSeq = 0;
     this._saveTimer = null;
@@ -163,6 +166,9 @@ export class LessonEngine {
       const firstTry = !this._firstTry.has(key);
       if (firstTry) this._firstTry.set(key, !!correct);
       this._recordAttempt({ correct: !!correct, score, firstTry });
+      if (!correct) {
+        this._maybeMountSocraticRemediation(signal);
+      }
     };
     EventBus.on('question:graded', this._gradedListener);
     // A poe-predict@1 submit is never Checked, so it never emits
@@ -233,6 +239,19 @@ export class LessonEngine {
     if (!this._isPreview && this.profileId) {
       Calibration.list(this.profileId).then((rows) => { this._ideaRows = rows.concat(this._ideaRows); }).catch(() => {});
       import('../../core/IdeaService.js').then((m) => m.IdeaService.catalog(this._bundleId)).then((c) => { this._ideaCatalog = c; }).catch(() => {});
+    }
+
+    // Non-blocking background warm-up when a lesson declares socraticRemediation
+    // items or socratic-tutor@1 blocks (structured turns never wait on this).
+    if (!this._isPreview && Array.isArray(this.lessonData.blocks)) {
+      const hasSocratic = this.lessonData.blocks.some(
+        (b) => b && (b.socraticRemediation || b.type === 'socratic-tutor@1')
+      );
+      if (hasSocratic) {
+        import('../../core/socratic/socraticEvalService.js')
+          .then((m) => m.warmupSocraticModels())
+          .catch(() => {});
+      }
     }
 
     // Determine mode
@@ -395,6 +414,9 @@ export class LessonEngine {
       // let it flush its skip/misconception records before unmount.
       if (typeof this._mountedEl?.onSkip === 'function' && typeof this._mountedEl?.isAnswered === 'function' && !this._mountedEl.isAnswered()) {
         try { await this._mountedEl.onSkip(); } catch { /* never block navigation */ }
+      }
+      if (typeof this._remediationEl?.onSkip === 'function' && typeof this._remediationEl?.isAnswered === 'function' && !this._remediationEl.isAnswered()) {
+        try { await this._remediationEl.onSkip(); } catch { /* never block navigation */ }
       }
       if (this._mode === 'linear' && this._detour) {
         await this._advanceDetour();
@@ -714,14 +736,14 @@ export class LessonEngine {
     const entry = this._currentEntry();
     const ref = entry?.blockRef || '';
     const blockId = this._blockData?.id ?? entry?.id ?? (ref ? String(ref).split('/').pop().replace(/\.json$/i, '') : null);
-    const isSocratic = /^socratic-episode@/.test(String(this._blockData?.type || ''));
+    const isSocratic = /^socratic-(?:episode|tutor)@/.test(String(this._blockData?.type || ''));
     const needsAnswer = isSocratic
       ? (done !== false && typeof el?.isAnswered === 'function' && !el.isAnswered())
       : (typeof el?.isAnswered === 'function' ? !el.isAnswered() : typeof el?.evaluate === 'function');
     // Focus: a card the learner works, or one only shown (a full-width scene,
     // an arcade cabinet: content-block focusCard), whose prose cues still run (E-F1).
     const workCard = needsAnswer || typeof el?.evaluate === 'function'
-      || /^(poe-predict|mini-game|reflection|socratic-episode)@/.test(String(this._blockData?.type || ''));
+      || /^(poe-predict|mini-game|reflection|socratic-episode|socratic-tutor)@/.test(String(this._blockData?.type || ''));
     const showCard = !workCard && el?.focusCard?.() === true;
     return {
       // A detour block has no spine index: a pacer keys on blockId, and a
@@ -745,6 +767,7 @@ export class LessonEngine {
       needsAnswer,
       // An ask beat inside a slide (content-block onAskBeat): one beat, not the block (P-094).
       ask: typeof el?.onAskBeat === 'function' && el.onAskBeat() === true,
+      hasSim: !!this._blockData?.simulation?.src,
       blockType: this._blockData?.type || null,
     };
   }
@@ -1170,6 +1193,8 @@ export class LessonEngine {
     }
     this.container.innerHTML = '';
     this._mountedEl = null;
+    this._remediationDrawerHost = null;
+    this._remediationEl = null;
 
     let blockData;
     let loadError = null;
@@ -1298,6 +1323,11 @@ export class LessonEngine {
       // contract; an async init() would report steps:0 on the first frame.
       this._blockData = await hydrateProseRefs(blockData.data ?? blockData, this._bundleId, blockData.type);
       if (this._destroyed || seq !== this._renderSeq) return;
+      if (!this._isPreview && (this._blockData?.socraticRemediation || this._blockData?.type === 'socratic-tutor@1')) {
+        import('../../core/socratic/socraticEvalService.js')
+          .then((m) => m.warmupSocraticModels())
+          .catch(() => {});
+      }
       // Clear again right before mount so two concurrent renders can never stack two blocks in container.
       this.container.innerHTML = '';
       const boundary = mountPlugin(blockData.type, this._blockData, this.container, ctx);
@@ -1763,5 +1793,66 @@ export class LessonEngine {
     document.removeEventListener('visibilitychange', this._visibilityListener);
     this.container.innerHTML = '';
     this._mountedEl = null;
+    this._remediationDrawerHost = null;
+    this._remediationEl = null;
+  }
+
+  /**
+   * Additive Mistake-Help drawer hook (`socraticRemediation`) — LessonEngine only
+   * (never runs in TestEngine exam mode). Preserves the initial `questionAttempts`
+   * record written by `_recordAttempt()` untouched, maps the selected option or
+   * wrong value to `initialMisconceptionId`, resolves `repairMode` (`"socratic"`
+   * vs `"direct-baseline"`), and mounts `socratic-tutor@1` via `mountPlugin()`.
+   */
+  async _maybeMountSocraticRemediation(signal) {
+    const q = this._mountedEl?._data || this._blockData;
+    const remCfg = resolveRemediationConfig(q, this.lessonData, signal);
+    if (!remCfg) return;
+
+    const seq = this._renderSeq;
+    try {
+      await BlockRegistry.loadPlugin('socratic-tutor@1');
+      if (this._destroyed || seq !== this._renderSeq) return;
+
+      if (this._remediationDrawerHost?.parentNode) {
+        this._remediationDrawerHost.remove();
+      }
+      const host = document.createElement('div');
+      host.className = 'st-remediation-drawer-host';
+      host.setAttribute('data-testid', 'socratic-remediation-drawer');
+      this.container.appendChild(host);
+      this._remediationDrawerHost = host;
+
+      const drawerData = {
+        id: `${q?.id || 'item'}-remediation`,
+        type: 'socratic-tutor@1',
+        drawer: true,
+        mode: 'remediation',
+        repairMode: remCfg.repairMode,
+        packRef: remCfg.packRef,
+        targetSkillId: remCfg.targetSkillId,
+        initialMisconceptionId: remCfg.initialMisconceptionId,
+        returnCheckCellId: remCfg.returnCheckCellId,
+        learnerFidelityTier: remCfg.learnerFidelityTier,
+        budgetOverrides: remCfg.budgetOverrides,
+        workbenches: remCfg.workbenches,
+        hostItemId: remCfg.hostItemId,
+        initialConfidence: signal?.confidence ?? null,
+      };
+      const drawerCtx = {
+        bundleId: this._bundleId,
+        profileId: this.profileId,
+        lessonId: this.lessonId,
+        chapterId: this.lessonData?.chapterId ?? null,
+        isPreview: !!this._isPreview,
+        questionKey: this._questionKeyNow(),
+        logCalibration: (kind, fields) => this._logCalibration(kind, fields),
+      };
+
+      const boundary = mountPlugin('socratic-tutor@1', drawerData, host, drawerCtx);
+      this._remediationEl = boundary?.firstElementChild ?? null;
+    } catch (err) {
+      ErrorReporter.reportError(err, { component: 'LessonEngine', op: 'mountSocraticRemediation' });
+    }
   }
 }

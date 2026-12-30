@@ -506,6 +506,16 @@
   }
 }
 
+@media (max-height: 500px) and (orientation: landscape) {
+  .ep-sim-area .q-sim-host-container canvas,
+  .ep-sim-area canvas {
+    max-height: calc(100svh - var(--lesson-sticky-header-h, 0px) - var(--lesson-chrome-bottom, 0px) - 80px);
+    width: auto !important;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+}
+
 @media (max-width: 600px), (max-height: 500px) and (orientation: landscape) {
   :host([focus-mode]) .ep-actions {
     position: sticky;

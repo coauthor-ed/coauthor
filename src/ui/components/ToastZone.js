@@ -23,13 +23,16 @@ export class ToastZone extends LitElement {
       z-index: 400;
       display: grid;
       gap: var(--space-3);
+      max-width: calc(100vw - 2 * var(--space-4));
+      box-sizing: border-box;
       pointer-events: none;
     }
     .toast {
       display: flex;
       align-items: center;
       gap: var(--space-3);
-      max-width: 320px;
+      max-width: min(320px, calc(100vw - 2 * var(--space-4)));
+      box-sizing: border-box;
       padding: var(--space-3) var(--space-4);
       background: var(--bg-surface);
       color: var(--text-main);
@@ -43,8 +46,8 @@ export class ToastZone extends LitElement {
     }
     .toast.out { animation: toast-out var(--motion-base) forwards; }
     .icon { font-size: 1.25em; line-height: 1; }
-    @keyframes toast-in  { from { transform: translateX(120%) scale(.85); opacity: 0; } }
-    @keyframes toast-out { to   { transform: translateX(130%) scale(.85); opacity: 0; } }
+    @keyframes toast-in  { from { transform: translateY(-14px) scale(.96); opacity: 0; } }
+    @keyframes toast-out { to   { transform: translateY(-12px) scale(.96); opacity: 0; } }
 
     /* theme.css's reduced-motion block cannot cross the shadow boundary. */
     @media (prefers-reduced-motion: reduce) {

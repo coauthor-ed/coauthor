@@ -290,7 +290,7 @@ export class QuestionExplanation extends LitElement {
       ${showInline ? html`
         <div class="qx-box">
           <h4>${mark ? html`<span>${mark}</span>` : ''} Explanation</h4>
-          <div class="qx-box-body"><markdown-renderer .content=${clean}></markdown-renderer></div>
+          <div class="qx-box-body"><markdown-renderer fit-math fit-scroll .content=${clean}></markdown-renderer></div>
         </div>
       ` : ''}
       ${hasSlide && this.isSlidePresentation() ? html`

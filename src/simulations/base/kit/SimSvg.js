@@ -268,7 +268,7 @@ export class SvgScene extends withClock(DomSimulation) {
     this.sv = svgStage(host, { height: (st) => this.stageHeight(st), label: this.constructor.ARIA_LABEL });
     this.sv.onResize(() => this.repaint());
     const wrap = this.sv.wrap;
-    this._pd = (e) => { if (typeof this.pointerDown === 'function' && this.pointerDown(this.sv.point(e)) !== false) { this._drag = true; try { wrap.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } } };
+    this._pd = (e) => { if (this._workbenchReadOnly) return; if (typeof this.pointerDown === 'function' && this.pointerDown(this.sv.point(e)) !== false) { this._drag = true; try { wrap.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } } };
     this._pm = (e) => { if (this._drag && this.pointerMove?.(this.sv.point(e))) this.repaint(); };
     this._pu = (e) => { if (!this._drag) return; this._drag = false; this.pointerUp?.(this.sv.point(e)); this.repaint(); };
     wrap.addEventListener('pointerdown', this._pd);

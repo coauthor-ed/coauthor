@@ -439,9 +439,23 @@ export class MarkdownRenderer extends LitElement {
    * doesn't fit at `MATH_FIT_MIN_PX` — better to scroll than to either clip
    * or shrink text into illegibility.
    */
+  _observeMathEl(el) {
+    if (!this._mathRO && typeof ResizeObserver === 'function') {
+      this._mathRO = new ResizeObserver((entries) => {
+        for (const e of entries) {
+          if (e.target.shadowRoot?.querySelector('[part="render"]')?.firstElementChild) {
+            this._shrinkMathDivToFit(e.target);
+          }
+        }
+      });
+      this._mathObserved = new WeakSet();
+    }
+    if (this._mathRO && !this._mathObserved.has(el)) { this._mathObserved.add(el); this._mathRO.observe(el); }
+  }
+
   _fitMathDivs(container) {
-    container.querySelectorAll('math-div').forEach((el) => this._waitForMathRender(el, 0));
-    if (this.fitMath) container.querySelectorAll('math-span').forEach((el) => this._waitForMathRender(el, 0));
+    container.querySelectorAll('math-div').forEach((el) => { this._observeMathEl(el); this._waitForMathRender(el, 0); });
+    if (this.fitMath) container.querySelectorAll('math-span').forEach((el) => { this._observeMathEl(el); this._waitForMathRender(el, 0); });
   }
 
   /** MathLive's math-div/math-span lazy-render via an IntersectionObserver
@@ -486,11 +500,7 @@ export class MarkdownRenderer extends LitElement {
     // The first measure can land before the math fonts load and widen the
     // formula, so re-fit whenever it changes size (shrinking only, so this
     // settles once it fits).
-    if (!this._mathRO && typeof ResizeObserver === 'function') {
-      this._mathRO = new ResizeObserver((entries) => entries.forEach((e) => this._shrinkMathSpanToFit(e.target)));
-      this._mathObserved = new WeakSet();
-    }
-    if (this._mathRO && !this._mathObserved.has(el)) { this._mathObserved.add(el); this._mathRO.observe(el); }
+    this._observeMathEl(el);
     const box = this.inline ? this.parentElement : this;
     if (!box) return;
     const cs = getComputedStyle(box);

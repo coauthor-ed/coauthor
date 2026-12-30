@@ -599,14 +599,14 @@ export const CourseSourceManager = {
 
   /**
    * Extracts the bundleId from a content-relative path of the shape
-   * `.../courses/<bundleId>/(lessons|blocks|questions|modules|tests|media|simulations)/...`
+   * `.../courses/<bundleId>/(lessons|blocks|questions|modules|tests|media|simulations|...|socratic-packs)/...`
    * — mirrors the `L0N` folder convention's own path matching
    * (`deriveMediaDir()` in authoring-app/modules/assets.js). Returns null
    * for anything that doesn't look like a course-bundle-owned path (e.g. an
    * engine-bundled `/src/simulations/...` scene, always local).
    */
   deriveBundleId(path) {
-    const m = String(path || '').match(/courses\/(.+?)\/(lessons|blocks|questions|modules|tests|media|simulations|explanations|banks|episodes|detours)\//);
+    const m = String(path || '').match(/courses\/(.+?)\/(lessons|blocks|questions|modules|tests|media|simulations|explanations|banks|episodes|detours|socratic-packs)\//);
     return m ? m[1] : null;
   },
 

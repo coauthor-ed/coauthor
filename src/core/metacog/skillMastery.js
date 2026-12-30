@@ -77,16 +77,19 @@ export function skillProjection(calibrationEvents = [], questionAttemptRows = []
     const visited = d.sourceNodeVisited !== false && d.sourceNodeId != null && d.performance !== 'unresolved';
     const isCorrect = d.performance === 'correct';
     const isSupported = d.masteryCredit === 'supported';
+    const isIndependentMasteryCheck = d.countsForIndependentMastery === true
+      && d.unassistedMasteryCheck === true
+      && isCorrect;
 
     ensure(d.skillId).push({
-      source: 'episode',
+      source: isIndependentMasteryCheck ? 'socratic-mastery-check' : 'episode',
       skillId: d.skillId,
       at,
       atMs,
       localDay,
       questionKey: d.questionKey ?? null,
       supported: isSupported,
-      countsForIndependentMastery: false,
+      countsForIndependentMastery: isIndependentMasteryCheck,
       correct: isCorrect,
       eligibleCheck: visited,
     });

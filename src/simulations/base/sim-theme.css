@@ -200,8 +200,8 @@ html[data-theme="dark"], :root {
   --sim-annot-tint:       #ff7d9333;
 
   /* Canvas text. Was hardcoded as "Inter, system-ui" in ~661 places. */
-  --sim-font:             'Nunito', system-ui, sans-serif;
-  --sim-font-display:     'Fredoka', 'Nunito', system-ui, sans-serif;
+  --sim-font:             'Nunito Rupee', 'Nunito', system-ui, sans-serif;
+  --sim-font-display:     'Nunito Rupee', 'Fredoka', 'Nunito', system-ui, sans-serif;
   --sim-font-mono:        'Nunito Rupee', 'Courier Prime', 'Courier New', ui-monospace, monospace;
   --sim-font-numeral:     var(--sim-font-display);  /* one big reading (.sim-numeral); plain sets a serif */
 }

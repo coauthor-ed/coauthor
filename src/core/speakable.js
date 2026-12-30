@@ -4,6 +4,8 @@
  * every announcement, so no caller announces raw TeX.
  */
 
+import { RX_INLINE_DOLLAR_MATH } from './markdown/mathMask.js';
+
 // \text-like groups first (their braces would stop the \frac match), then fractions from the inside out.
 const GROUPS = [
   [/\\textcolor\{[^{}]*\}/g, ''], [/\\color\{[^{}]*\}/g, ''],
@@ -41,13 +43,17 @@ export function texWords(tex) {
  * The $...$ / $$...$$ maths in a string as words; the rest is kept. strict (the announcer): a single-$ span
  * counts as maths only when it neither starts nor ends with a space (TeX convention), so "Rs 5 and $6" stays.
  */
-export function speakMath(str, { strict = false } = {}) {
+const RX_SPEAK_BLOCK = /(?<=(?:^|[^\\])(?:\\\\)*)\$\$([\s\S]+?)\$\$/g;
+const RX_SPEAK_INLINE = new RegExp(RX_INLINE_DOLLAR_MATH.source, 'g');
+
+export function speakMath(str) {
   const s = String(str ?? '');
   if (!s.includes('$')) return s;
-  return s.replace(/\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g, (all, a, b) => {
-    if (strict && b != null && /^\s|\s$/.test(b)) return all;
-    return ` ${texWords(a ?? b)} `;
-  }).replace(/[ \t]+/g, ' ').replace(/ ([.,;:!?])/g, '$1');
+  return s
+    .replace(RX_SPEAK_BLOCK, (_, a) => ` ${texWords(a)} `)
+    .replace(RX_SPEAK_INLINE, (_, b) => ` ${texWords(b)} `)
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ ([.,;:!?])/g, '$1');
 }
 
 /** A markdown + $...$ string as plain words for aria labels and A11yAnnouncer ("v^2" -> "v squared"). */

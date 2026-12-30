@@ -10,8 +10,8 @@
  * find sparkles, screen shake, uiSpring() snaps). A model's springs, physics, camera, morph, stage,
  * rig and draw-on run at full power (outBack(t, s) / outElastic(t, true) / --motion: model keep their own).
  */
-const SERIF = "'Antic Didone', 'Source Serif 4', Georgia, 'Times New Roman', serif";
-const SANS = "'Instrument Sans', 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif";
+const SERIF = "'Nunito Rupee', 'Antic Didone', 'Source Serif 4', Georgia, 'Times New Roman', serif";
+const SANS = "'Nunito Rupee', 'Instrument Sans', 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif";
 
 export default {
   id: 'plain',

@@ -312,6 +312,7 @@ export class NarrationPacer {
     // mini-game@1 announces a win as minigame:solved, never question:graded:
     // it answers the beat's 'answer' wait like a right answer.
     this._onGameSolved = () => this._onAnswer(true);
+    this._onSimComplete = (p) => this._onSimDone(p);
     // An ask beat (Q-135a) has no right answer: a tap answers its wait.
     this._onAsk = () => this._onAnswer(true);
     this._onSimActivity = (p) => this._simActivity(p);
@@ -322,7 +323,7 @@ export class NarrationPacer {
       this.bus.on('ask:answered', this._onAsk);
       this.bus.on('question:graded', this._onGraded);
       this.bus.on('minigame:solved', this._onGameSolved);
-      this.bus.on('contentblock:sim-complete', this._onGameSolved);
+      this.bus.on('contentblock:sim-complete', this._onSimComplete);
       this.bus.on('poe:prediction-submitted', this._onPredict);
       this.bus.on('cue:found', this._onInteract);
       this.bus.on('cue:game-solved', this._onInteract);
@@ -729,7 +730,7 @@ export class NarrationPacer {
       // Composite blocks (e.g. socratic-episode@1) step internally without emitting
       // `question:graded`, so their `needsAnswer` state toggles between input steps,
       // explain/ready-observe steps, and the final exit summary on the same block.
-      const isSocratic = /^socratic-episode@/.test(String(pos.blockType || ''));
+      const isSocratic = /^socratic-(?:episode|tutor)@/.test(String(pos.blockType || ''));
       if (this.narrated && isSocratic && this.waiting !== 'continue') {
         if (nextNeed) {
           this._answered = false;
@@ -777,7 +778,11 @@ export class NarrationPacer {
     const seg = findSegment(this.index, { block: pos.blockId, stepId: pos.stepId, stepIndex: pos.step });
     this._baseSeg = seg || null;
     if (this.focus) this._seg = this._focusSeg(pos, seg);
-    else this._seg = seg ? segmentForVoice(seg, this.voice) : timedSegment(pos.text || '', { block: pos.blockId, step: beatStepId(pos) });
+    else if (!seg && !String(pos.text || '').trim() && pos.hasSim) {
+      // A self-contained simulation/cutscene slide with no narration segment
+      // and no prose: hold until the scene signals completion (or learner taps Next).
+      this._seg = { block: pos.blockId, step: beatStepId(pos), text: '', words: [], cues: [], durationMs: 0, timed: true, quiet: true, awaitSim: true };
+    } else this._seg = seg ? segmentForVoice(seg, this.voice) : timedSegment(pos.text || '', { block: pos.blockId, step: beatStepId(pos) });
     // Focus pacing: the beat's phrases; Back from the next beat opens on the last one.
     this._phrases = this._computePhrases(this._seg);
     this._phrase = 0;
@@ -840,7 +845,7 @@ export class NarrationPacer {
       return { ...rest, heading: base.heading, focus: true };
     }
     const f = focusSegment(pos.md || pos.text || '', { ...base, wps: FOCUS_WORDS_PER_SEC });
-    if (!f.words.length) return { ...f, durationMs: 0, quiet: true };
+    if (!f.words.length) return { ...f, durationMs: 0, quiet: true, ...(pos.hasSim ? { awaitSim: true } : {}) };
     return f;
   }
 
@@ -961,7 +966,8 @@ export class NarrationPacer {
     this._clearExplore();
     this._stopRun();
     // Focus autoplay: a beat with no words (a picture) shows a while, then goes on.
-    if (this.focus && this.auto && seg.quiet && !this._quietDone && !isCard(this._pos) && !isHeading(seg)) {
+    // A self-contained simulation/cutscene (awaitSim) holds until it completes.
+    if (this.focus && this.auto && seg.quiet && !seg.awaitSim && !this._quietDone && !isCard(this._pos) && !isHeading(seg)) {
       this._timer = this.env.setTimeout(() => { this._timer = null; this._quietDone = true; this._finish(); }, AUTO_QUIET_MS / this.rate);
       this._emit();
       return;
@@ -1095,9 +1101,9 @@ export class NarrationPacer {
       // not done yet, or done so recently that the result still wants a look
       this.waiting = 'interact';
       if (this._interacted) this._startAck(this._ackUntil - this.env.now());
-    } else if ((this.presenter || (this.focus && (!this.auto || isCard(this._pos)))) && !isHeading(this._seg)) {
-      // Presenter (Q-90), and Focus (Q-105): hold on the beat's end state until Next or Play.
-      // Focus autoplay goes on by itself, except on a card (worked or shown).
+    } else if (this._seg?.awaitSim || ((this.presenter || (this.focus && (!this.auto || isCard(this._pos)))) && !isHeading(this._seg))) {
+      // Presenter (Q-90), Focus (Q-105), or a self-contained simulation/cutscene
+      // with no narration segment: hold until sim-complete, Next, or Play.
       this.waiting = 'beat';
       this._seekScene(this._offset);
     } else {
@@ -1114,6 +1120,25 @@ export class NarrationPacer {
     if (!this.narrated || !this.playing) return;
     this._breathFrom = breath && this._pos ? { key: blockKey(this._pos), t: this.env.now() } : null;
     this.engine.next?.({ auto: true });
+  }
+
+  _onSimDone(p = {}) {
+    if (!this.narrated) return;
+    if (this._seg?.awaitSim) {
+      if (p?.blockId && this._pos?.blockId && p.blockId !== this._pos.blockId) return;
+      if (this.waiting !== 'beat') return;
+      if (this.focus && !this.auto) return;
+      this._clearAfter();
+      this._afterTimer = this.env.setTimeout(() => {
+        this._afterTimer = null;
+        if (this.waiting !== 'beat' || !this._seg?.awaitSim) return;
+        this.waiting = null;
+        this._emit();
+        if (this.playing) this._advance();
+      }, AFTER_ANSWER_MS.right);
+      return;
+    }
+    this._onAnswer(true);
   }
 
   _onAnswer(right) {
@@ -1271,8 +1296,9 @@ export class NarrationPacer {
       this._armExplore(was !== held);
       return;
     }
-    // Only a running autoplay phrase pauses (a wait already holds; learner-paced never moves on).
-    if (!this.focus || !this.auto || !this.narrated || this.ended || !this.playing || this.waiting || this._hidPaused) return;
+    // Only a running autoplay phrase (Focus) or playing audio narration pauses
+    // (a wait already holds; learner-paced Focus never moves on).
+    if ((this.focus && !this.auto) || !this.narrated || this.ended || !this.playing || this.waiting || this._hidPaused) return;
     this._offset = this._mediaMs();
     this._stopRun();
     this._breathUntil = 0;
@@ -1315,19 +1341,25 @@ export class NarrationPacer {
   /** The view's resume tap: go on at once (also while a pointer is held). */
   resumeExplore() { this._resumeExplore(); }
 
-  /** Ends the explore pause: the paused time counts as reading time (its
-   *  cues fire now), and the phrase shows at least EXPLORE_MIN_REMAIN_MS more. */
+  /** Ends the explore pause: in silent Focus the paused time counts as reading
+   *  time (its cues fire now) and the phrase shows at least EXPLORE_MIN_REMAIN_MS
+   *  more; in audio narration the voice resumes from where it paused. */
   _resumeExplore() {
     const x = this._explore;
     if (!x) return;
     this._clearExplore();
     if (!this.narrated || !this.playing || this.waiting || this.ended) { this._emit(); return; }
-    const seg = this._seg;
-    const end = this.focus && !this._lastPhrase() ? this._phraseEnd(this._phrase) : (seg?.durationMs || 0);
-    const read = Math.max(0, this.env.now() - x.since) * this.rate;
-    const cap = Math.max(x.offset, end - EXPLORE_MIN_REMAIN_MS * this.rate);
-    this._offset = Math.min(x.offset + read, cap);
-    this._minLeftMs = seg && !seg.quiet ? EXPLORE_MIN_REMAIN_MS : 0;
+    if (this.focus) {
+      const seg = this._seg;
+      const end = !this._lastPhrase() ? this._phraseEnd(this._phrase) : (seg?.durationMs || 0);
+      const read = Math.max(0, this.env.now() - x.since) * this.rate;
+      const cap = Math.max(x.offset, end - EXPLORE_MIN_REMAIN_MS * this.rate);
+      this._offset = Math.min(x.offset + read, cap);
+      this._minLeftMs = seg && !seg.quiet ? EXPLORE_MIN_REMAIN_MS : 0;
+    } else {
+      this._offset = x.offset;
+      this._minLeftMs = 0;
+    }
     this._run(); // fires the cues before the new offset first (Focus catch-up)
   }
 
@@ -1353,7 +1385,7 @@ export class NarrationPacer {
       this.bus.off(SIM_BUSY, this._onSimBusy);
       this.bus.off('question:graded', this._onGraded);
       this.bus.off('minigame:solved', this._onGameSolved);
-      this.bus.off('contentblock:sim-complete', this._onGameSolved);
+      this.bus.off('contentblock:sim-complete', this._onSimComplete);
       this.bus.off('poe:prediction-submitted', this._onPredict);
       this.bus.off('ask:answered', this._onAsk);
       this.bus.off('cue:found', this._onInteract);

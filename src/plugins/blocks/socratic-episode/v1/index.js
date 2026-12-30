@@ -48,7 +48,7 @@ function locText(v, lang = 'en') {
   return '';
 }
 
-function deterministicShuffle(items, seedStr) {
+function deterministicShuffle(items, seedStr, { avoidIdentity = true } = {}) {
   const arr = items.map((it) => it.id);
   let h = 2166136261;
   for (let i = 0; i < seedStr.length; i++) {
@@ -65,8 +65,8 @@ function deterministicShuffle(items, seedStr) {
     const j = Math.floor(nextRand() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  // Avoid starting identically equal to the authored order when >= 3 items
-  if (arr.length >= 2 && arr.every((id, idx) => id === items[idx].id)) {
+  // For `order` nodes, avoid starting identically equal to the authored order.
+  if (avoidIdentity && arr.length >= 2 && arr.every((id, idx) => id === items[idx].id)) {
     [arr[0], arr[1]] = [arr[1], arr[0]];
   }
   return arr;
@@ -562,6 +562,15 @@ export class SocraticEpisodeBlock extends LookMixin(LitElement) {
           margin: 0 auto;
         }
       }
+      @media (max-height: 500px) and (orientation: landscape) {
+        .ep-sim-area .q-sim-host-container canvas,
+        .ep-sim-area canvas {
+          max-height: calc(100svh - var(--lesson-sticky-header-h, 0px) - var(--lesson-chrome-bottom, 0px) - 80px);
+          width: auto !important;
+          max-width: 100%;
+          margin: 0 auto;
+        }
+      }
       @media (max-width: 600px), (max-height: 500px) and (orientation: landscape) {
         :host([focus-mode]) .ep-actions {
           position: sticky;
@@ -923,8 +932,22 @@ export class SocraticEpisodeBlock extends LookMixin(LitElement) {
     this._justMovedOrderId = null;
     clearTimeout(this._moveHighlightTimer);
     if (node?.kind === 'order' && Array.isArray(node.items)) {
-      const seed = `${this._state?.episodeRunId || 'run'}:${this._activeNodeId()}:${this._state?.visits?.[this._activeNodeId()] || 1}`;
-      this._draftOrder = deterministicShuffle(node.items, seed);
+      const nodeId = this._activeNodeId();
+      const itemIds = new Set(node.items.map((it) => it.id));
+      // On retry of the same order node, preserve the learner's last submitted arrangement
+      // (or keep the same initial shuffle if they skipped via "I don't know") so cards never
+      // jump into a surprise new order after coaching.
+      const prevTurn = [...(this._state?.history || [])]
+        .reverse()
+        .find((t) => t.nodeId === nodeId && Array.isArray(t.response)
+          && t.response.length === node.items.length
+          && t.response.every((id) => itemIds.has(id)));
+      if (prevTurn) {
+        this._draftOrder = [...prevTurn.response];
+      } else {
+        const seed = `${this._state?.episodeRunId || 'run'}:${nodeId}`;
+        this._draftOrder = deterministicShuffle(node.items, seed);
+      }
     } else {
       this._draftOrder = [];
     }
@@ -1280,14 +1303,43 @@ export class SocraticEpisodeBlock extends LookMixin(LitElement) {
 
   // ---- Rendering ----
 
+  _isNeutralOption(opt) {
+    return /(^|-)(dont-know|not-sure|unsure|idk)$/.test(String(opt?.id || '').toLowerCase());
+  }
+
+  _orderedOptions(node, kindTag) {
+    const rawOpts = node?.options || [];
+    if (node?.shuffle === false || rawOpts.length <= 1) return rawOpts;
+    const shuffleable = [];
+    const pinnedBottom = [];
+    for (const opt of rawOpts) {
+      const txt = locText(opt.text);
+      const isAnchoredText = /\b(all|none) of (the above|these)\b/i.test(txt);
+      if (this._isNeutralOption(opt) || isAnchoredText) {
+        pinnedBottom.push(opt);
+      } else {
+        shuffleable.push(opt);
+      }
+    }
+    if (shuffleable.length <= 1) return [...shuffleable, ...pinnedBottom];
+    const nodeId = this._activeNodeId() || '';
+    const seed = `${this._state?.episodeRunId || 'run'}:${nodeId}:${kindTag}`;
+    const byId = new Map(shuffleable.map((o) => [o.id, o]));
+    const shuffled = deterministicShuffle(shuffleable, seed, { avoidIdentity: false })
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+    return [...shuffled, ...pinnedBottom];
+  }
+
   _renderChoice(node, readOnly, savedVal) {
     const selected = readOnly ? savedVal : this._draftChoice;
     const look = this._lookAttr();
+    const opts = this._orderedOptions(node, 'choice');
     return html`
       <div class="ep-options" role="radiogroup" aria-label="Choose an answer">
-        ${(node.options || []).map((opt, idx) => {
+        ${opts.map((opt, idx) => {
           const txt = locText(opt.text);
-          const isNeutral = opt.id === 'dont-know' || opt.id === 'unsure';
+          const isNeutral = this._isNeutralOption(opt);
           const isSelected = selected === opt.id;
           const letter = String.fromCharCode(65 + idx);
           return html`
@@ -1328,10 +1380,11 @@ export class SocraticEpisodeBlock extends LookMixin(LitElement) {
     const isDontKnow = readOnly && savedVal === 'dont-know';
     const selected = readOnly ? (Array.isArray(savedVal) ? savedVal : []) : this._draftMulti;
     const look = this._lookAttr();
+    const opts = this._orderedOptions(node, 'multi');
     return html`
       ${isDontKnow ? html`<div class="ep-inline-note" data-testid="ep-review-dk">You selected: I don't know yet.</div>` : nothing}
       <div class="ep-options" role="group" aria-label="Select all that apply">
-        ${(node.options || []).map((opt) => {
+        ${opts.map((opt) => {
           const txt = locText(opt.text);
           const isSelected = selected.includes(opt.id);
           return html`

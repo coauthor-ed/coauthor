@@ -5,12 +5,14 @@
  * shows it, content-block@1 drops it from its first beat), so both sides
  * agree on exactly one rule. Pure, no DOM, no lit.
  */
+import { RX_INLINE_DOLLAR_MATH } from './mathMask.js';
+
 const LEAD_RE = /^((?:\s*<!--[\s\S]*?-->)*\s*)(#{1,3})[ \t]+([^\n]*?)[ \t#]*(?:\r?\n|$)/;
 
 /** Inline markdown to plain text, for a title shown outside the renderer. */
 function plainText(md) {
   return md
-    .replace(/\$([^$]*)\$/g, '$1')
+    .replace(RX_INLINE_DOLLAR_MATH, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[*_`]/g, '')
     .replace(/\s+/g, ' ')

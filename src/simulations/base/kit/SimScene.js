@@ -446,6 +446,7 @@ function drawFrameInner(scene, ctx) {
 }
 
 function onPointer(scene, kind, e) {
+  if (scene._workbenchReadOnly) return;
   const cv = scene._canvas;
   if (!cv || !scene.colors) return;
   scene.animateFor();                              // pointer events grant no budget on their own

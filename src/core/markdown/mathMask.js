@@ -17,15 +17,30 @@
  * to import cleanly there.
  */
 
+// Fenced and inline code spans are shielded before masking so `$500` or `$HOME`
+// inside backticks never opens or closes a LaTeX expression.
+const RX_CODE_SPAN = /^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$|`[^`\n]+`/gm;
+
 // The three delimiters, in the order they are masked: $$...$$, \(...\), $...$.
 // Each opens only when it is not escaped: the lookbehind asks for an even run
 // of backslashes (none, or escaped backslashes) right before it, so \$ and
 // \\( are text. escapeTeacherText (core/assignment/build.js) relies on this:
 // it doubles every backslash and writes $ as \$, so typed text never opens an
 // expression.
+//
+// Single-$ inline math follows Pandoc / GFM currency disambiguation:
+//   1. Single-line only (multi-line equations use $$...$$ or \(...\)).
+//   2. No whitespace immediately after the opening $ or before the closing $.
+//   3. Closing $ cannot be immediately followed by an ASCII digit (so "$500 ...
+//      $100" and "$500 ... **$500**" never close math on the second price).
+//   4. Opening $ cannot be a standalone prose currency amount ($\d+ followed by
+//      optional closing punctuation/emphasis and whitespace + a plain word, e.g.
+//      "put $500 of cash ... ($r$)"), while digit-leading math ($500$, $500r$,
+//      $2 \times 3$, $16 + 49 = 65$, $100\%$) continues to match unchanged.
 const RX_BLOCK = /(?<=(?:^|[^\\])(?:\\\\)*)\$\$([\s\S]+?)\$\$/g;
 const RX_PAREN = /(?<=(?:^|[^\\])(?:\\\\)*)\\\(([\s\S]+?)\\\)/g;
-const RX_DOLLAR = /(?<=(?:^|[^\\])(?:\\\\)*)\$([^$]+?)\$/g;
+export const RX_INLINE_DOLLAR_MATH = /(?<=(?:^|[^\\])(?:\\\\)*)\$(?!\s)(?!(?:\d[\d,]*(?:\.\d+)?)(?:\*+|[,.;:?!)\]'"])?\s+[A-Za-z]{2,}\b)([^$\n]*?(?<!\s))\$(?!\d)/g;
+const RX_DOLLAR = RX_INLINE_DOLLAR_MATH;
 
 /**
  * @param {string} md
@@ -38,15 +53,22 @@ const RX_DOLLAR = /(?<=(?:^|[^\\])(?:\\\\)*)\$([^$]+?)\$/g;
  */
 export function maskMath(md, { inline = false } = {}) {
   const blocks = [];
+  const code = [];
   const push = (latex, displayMode, raw) => {
     blocks.push({ latex, displayMode, raw });
     return `%%%MATH${blocks.length - 1}%%%`;
   };
 
-  let text = String(md ?? '');
+  let text = String(md ?? '').replace(RX_CODE_SPAN, (m) => {
+    code.push(m);
+    return `%%%CODESPAN${code.length - 1}%%%`;
+  });
   text = text.replace(RX_BLOCK, (raw, p1) => push(p1, !inline, raw));
   text = text.replace(RX_PAREN, (raw, p1) => push(p1, false, raw));
   text = text.replace(RX_DOLLAR, (raw, p1) => push(p1, false, raw));
+  if (code.length) {
+    text = text.replace(/%%%CODESPAN(\d+)%%%/g, (_, i) => code[Number(i)]);
+  }
 
   return { text, blocks };
 }
@@ -81,10 +103,13 @@ export function restoreMath(text, blocks) {
  * _renderLineBody()/_renderStaticLineBody() for the pattern.
  */
 export function blankInsideMath(text) {
-  const idx = String(text ?? '').indexOf('___');
+  const src = String(text ?? '');
+  const idx = src.indexOf('___');
   if (idx === -1) return false;
+  // Replace code spans with equal-length spaces so character offsets stay exact.
+  const shielded = src.replace(RX_CODE_SPAN, (m) => ' '.repeat(m.length));
   const ranges = [];
-  const collect = (re) => { let m; while ((m = re.exec(text))) ranges.push([m.index, m.index + m[0].length]); };
+  const collect = (re) => { let m; while ((m = re.exec(shielded))) ranges.push([m.index, m.index + m[0].length]); };
   collect(new RegExp(RX_BLOCK.source, 'g'));
   collect(new RegExp(RX_PAREN.source, 'g'));
   collect(new RegExp(RX_DOLLAR.source, 'g'));

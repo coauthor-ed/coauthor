@@ -11,7 +11,7 @@
 // authoring-app's browser-side modules/validate.js).
 import { checkFigure } from './figure.js';
 
-const VALID_BLOCK_TYPES = ['text-block@1', 'content-block@1', 'poe-predict@1', 'poe-observe-sim@1', 'poe-explain@1', 'diagram-explore@1', 'reflection@1', 'mini-game@1', 'socratic-episode@1'];
+const VALID_BLOCK_TYPES = ['text-block@1', 'content-block@1', 'poe-predict@1', 'poe-observe-sim@1', 'poe-explain@1', 'diagram-explore@1', 'reflection@1', 'mini-game@1', 'socratic-episode@1', 'socratic-tutor@1'];
 
 /**
  * A `markdown`/`prompt` field and its `*Ref` alternative (docs/sprints/wip/
@@ -173,6 +173,34 @@ export function validateBlock(blockData) {
       errors.push('socratic-episode@1 needs an "authoring" object');
     }
     checkSimulationText(blockData, errors);
+  }
+  if (blockData.type === 'socratic-tutor@1') {
+    const ref = blockData.packRef;
+    const validRef = typeof ref === 'string' && ref.trim().endsWith('.json')
+      && !ref.startsWith('/') && !ref.includes('://') && !ref.split('/').includes('..');
+    if (!validRef) errors.push('socratic-tutor@1 needs a bundle-relative .json "packRef"');
+    if (blockData.mode !== undefined && blockData.mode !== 'mastery' && blockData.mode !== 'remediation') {
+      errors.push('socratic-tutor@1 "mode" must be "mastery" or "remediation"');
+    }
+    if (blockData.targetSkills !== undefined) {
+      if (!Array.isArray(blockData.targetSkills) || blockData.targetSkills.some((s) => typeof s !== 'string' || !s.trim())) {
+        errors.push('socratic-tutor@1 "targetSkills" must be an array of non-empty skill IDs');
+      }
+    }
+    if (blockData.workbenches !== undefined) {
+      if (!blockData.workbenches || typeof blockData.workbenches !== 'object' || Array.isArray(blockData.workbenches)) {
+        errors.push('socratic-tutor@1 "workbenches" must be an object mapping workbench keys to .js paths');
+      } else {
+        for (const [k, v] of Object.entries(blockData.workbenches)) {
+          const okPath = typeof v === 'string' && v.trim().endsWith('.js')
+            && !v.startsWith('/') && !v.includes('://') && !v.split('/').includes('..');
+          if (!okPath) errors.push(`socratic-tutor@1 workbenches["${k}"] must be a bundle-relative .js path`);
+        }
+      }
+    }
+    if (!blockData.authoring || typeof blockData.authoring !== 'object' || Array.isArray(blockData.authoring)) {
+      errors.push('socratic-tutor@1 needs an "authoring" object');
+    }
   }
 
   return { valid: errors.length === 0, errors, warnings };

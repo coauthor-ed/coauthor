@@ -8,11 +8,22 @@
 // Read-only. Exit 1 on any error.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateManifest } from './manifest.js';
 
 const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const REF_KEYS = new Set(['ref', 'blockRef', 'lessonRef', 'moduleRef', 'file', 'src', 'markdownRef', 'promptRef', 'episodeRef', 'summaryRef']);
+let _socraticValPromise = null;
+async function getSocraticValidator() {
+  if (!_socraticValPromise) {
+    _socraticValPromise = (async () => {
+      const p = path.join(ENGINE_ROOT, 'content-repo-template', 'validators', 'socratic-pack-validate.mjs');
+      if (!fs.existsSync(p)) return null;
+      return import(pathToFileURL(p).href);
+    })();
+  }
+  return _socraticValPromise;
+}
+const REF_KEYS = new Set(['ref', 'blockRef', 'lessonRef', 'moduleRef', 'file', 'src', 'markdownRef', 'promptRef', 'episodeRef', 'summaryRef', 'packRef']);
 const SCAN_DIRS = ['modules', 'lessons', 'blocks', 'questions', 'tests', 'episodes', 'detours'];
 const URL_RE = /^([a-z][a-z0-9+.-]*:)?\/\//i;
 const MAX_LINES = 30;
@@ -68,7 +79,7 @@ function stepIds(text) {
 }
 function dupes(arr) { return [...new Set(arr.filter((x, i) => arr.indexOf(x) !== i))]; }
 
-function checkBundle(bundleDirArg) {
+async function checkBundle(bundleDirArg) {
   const bundleDir = path.resolve(bundleDirArg);
   const errors = [];
   const warnings = [];
@@ -101,8 +112,31 @@ function checkBundle(bundleDirArg) {
       const rel = path.relative(bundleDir, file);
       const data = readJson(file, errors, rel);
       if (!data) continue;
-      if (dirName === 'blocks') addId('block', data.id, rel);
-      else if (dirName === 'questions') addId('question', data.id, rel);
+      if (dirName === 'blocks') {
+        addId('block', data.id, rel);
+        if (data.type === 'socratic-tutor@1') {
+          const sv = await getSocraticValidator();
+          if (sv) {
+            const st = await sv.validateSocraticTutorBlock(data, bundleDir);
+            st.errors.forEach((e) => errors.push(`${rel}: ${e}`));
+            st.warnings.forEach((w) => warnings.push(`${rel}: ${w}`));
+          } else {
+            warnings.push(`${rel}: socratic-pack-validate.mjs not present; skipped deep socratic-tutor@1 checks`);
+          }
+        }
+      } else if (dirName === 'questions') {
+        addId('question', data.id, rel);
+        if (data.socraticRemediation !== undefined) {
+          const sv = await getSocraticValidator();
+          if (sv) {
+            const sr = await sv.validateQuestionSocraticRemediation(data, bundleDir);
+            sr.errors.forEach((e) => errors.push(`${rel}: ${e}`));
+            sr.warnings.forEach((w) => warnings.push(`${rel}: ${w}`));
+          } else {
+            warnings.push(`${rel}: socratic-pack-validate.mjs not present; skipped deep socraticRemediation checks`);
+          }
+        }
+      }
       else if (dirName === 'modules') addId('module', data.id, rel);
       else if (dirName === 'lessons') {
         addId('lesson', data.id, rel);
@@ -140,6 +174,22 @@ function checkBundle(bundleDirArg) {
     const d = dupes(stepIds(fs.readFileSync(f, 'utf8')));
     if (d.length) warnings.push(`${path.relative(bundleDir, f)}: duplicate STEP ids ${d.join(', ')}`);
   }
+  // Validate any Socratic packs shipped under socratic-packs/*/pack.json
+  const socraticPacksDir = path.join(bundleDir, 'socratic-packs');
+  if (fs.existsSync(socraticPacksDir)) {
+    const sv = await getSocraticValidator();
+    for (const f of walkJson(socraticPacksDir)) {
+      if (path.basename(f) !== 'pack.json') continue;
+      const rel = path.relative(bundleDir, f);
+      if (sv) {
+        const sr = await sv.validateSocraticPackFile(f);
+        sr.errors.forEach((e) => errors.push(`${rel}: ${e}`));
+        sr.warnings.forEach((w) => warnings.push(`${rel}: ${w}`));
+      } else {
+        warnings.push(`${rel}: socratic-pack-validate.mjs not present; skipped deep pack lint`);
+      }
+    }
+  }
   return { bundleId, errors, warnings };
 }
 
@@ -148,7 +198,8 @@ const asJson = args.includes('--json');
 const dirs = args.filter((a) => a !== '--json');
 if (!dirs.length) { console.error('Usage: bundle-integrity.mjs <bundleDir> [<bundleDir>...] [--json]'); process.exit(2); }
 
-const results = dirs.map((d) => ({ dir: d, ...checkBundle(d) }));
+const results = [];
+for (const d of dirs) results.push({ dir: d, ...(await checkBundle(d)) });
 if (asJson) console.log(JSON.stringify(results, null, 2));
 else {
   for (const r of results) {
